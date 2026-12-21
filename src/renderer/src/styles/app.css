@@ -1218,6 +1218,19 @@ a:hover {
   font-size: 13px;
   color: var(--text-3);
 }
+.status-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
 
 /* Composer ----------------------------------------------------------- */
 
@@ -7330,6 +7343,17 @@ html[data-window='quick'] body {
 .usage-tile.cost .usage-tile-label,
 .usage-tile.cost .usage-tile-value {
   color: var(--accent);
+}
+
+.usage-last-turn {
+  margin-top: 12px;
+}
+
+.usage-last-turn h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
 }
 
 /* Plan limits in the Context panel (hermes-conduit issue 3847): the chat's provider whole, the others a line each. */

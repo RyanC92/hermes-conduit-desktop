@@ -1270,6 +1270,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 onBranch={chat.liveId && !running ? branchFrom : undefined}
                 onRemoveNote={removeNote}
                 replySpeeds={replySpeeds.rows}
+                averageTps={replySpeeds.rows ? chat.averageTps : undefined}
                 onLoadOlder={loadOlder}
                 onSeekRow={seekRow}
                 loadingOlder={loadingOlder}

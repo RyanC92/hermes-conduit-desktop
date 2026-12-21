@@ -12,6 +12,12 @@
  * OpenRouter picked a provider for it, for Settings > Chat > Show provider
  * ("via DeepInfra" after the speed): Hermes passes the response's serving
  * provider to the plugin's hook, which keeps it with the turn.
+ *
+ * While a turn runs, the status line's right side shows Hermes' own rolling
+ * figure instead (`avg_tps` on its usage ticks: the chat's last ten calls,
+ * first-token wait in): it is the only speed a live turn can show, since a
+ * provider reports a call's tokens only at its end. It rides the same
+ * Show reply speed switch as the rows and is never mixed into them.
  */
 import { t } from '../../../shared/i18n'
 import { dashboardProfilePath } from './dashboardProfile'

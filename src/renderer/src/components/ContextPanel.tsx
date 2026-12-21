@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { locale, t } from '@shared/i18n'
 import { contextBaselinePath, money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
+import { replySpeedLabel } from '../state/replySpeeds'
 import type { OpenChat } from '../state/useChat'
 import { Icon } from './icons'
 import { promptCacheClock } from '../state/promptCache'
@@ -176,9 +177,34 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                 <UsageTile label={t('Input')} value={count(usage.usage.input)} />
                 <UsageTile label={t('Output')} value={count(usage.usage.output)} />
                 {usage.usage.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.cacheRead)} /> : null}
+                {usage.usage.cacheWrite ? <UsageTile label={t('Cache writes')} value={count(usage.usage.cacheWrite)} /> : null}
+                {usage.usage.reasoning ? <UsageTile label={t('Reasoning')} value={count(usage.usage.reasoning)} /> : null}
+                {usage.usage.cacheRead && usage.usage.input + usage.usage.cacheRead + usage.usage.cacheWrite > 0 ? (
+                  <UsageTile label={t('Cache hit')} value={`${Math.round((usage.usage.cacheRead / (usage.usage.input + usage.usage.cacheRead + usage.usage.cacheWrite)) * 100)}%`} />
+                ) : null}
                 <UsageTile label={usage.usage.costStatus === 'estimated' ? t('Estimated cost') : t('Cost')} value={costText(usage.usage)} cost />
                 <UsageTile label={t('API calls')} value={count(usage.usage.apiCalls)} />
               </div>
+              {usage.usage.lastTurn ? (
+                <div className="usage-last-turn">
+                  <h4>{t('Last turn')}</h4>
+                  <div className="usage-tiles">
+                    {usage.usage.lastTurn.tokensPerSecond !== null ? (
+                      <UsageTile label={t('Speed')} value={replySpeedLabel(usage.usage.lastTurn.tokensPerSecond)} />
+                    ) : null}
+                    {usage.usage.lastTurn.ttftSeconds !== null ? (
+                      <UsageTile label={t('First token')} value={secondsLabel(usage.usage.lastTurn.ttftSeconds)} />
+                    ) : null}
+                    {usage.usage.lastTurn.cacheHitPercent !== null ? (
+                      <UsageTile label={t('Cache hit')} value={`${usage.usage.lastTurn.cacheHitPercent}%`} />
+                    ) : null}
+                    {usage.usage.lastTurn.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.lastTurn.cacheRead)} /> : null}
+                    {usage.usage.lastTurn.cacheWrite ? <UsageTile label={t('Cache writes')} value={count(usage.usage.lastTurn.cacheWrite)} /> : null}
+                    {usage.usage.lastTurn.prompt ? <UsageTile label={t('Input')} value={count(usage.usage.lastTurn.input)} /> : null}
+                    {usage.usage.lastTurn.prompt ? <UsageTile label={t('Output')} value={count(usage.usage.lastTurn.output)} /> : null}
+                  </div>
+                </div>
+              ) : null}
               {usage.usage.compressions || usage.usage.subagentRuns ? <span className="meta">{t("Includes the chat's compressions and the agents it started.")}</span> : null}
             </>
           ) : null}
@@ -248,6 +274,12 @@ function PromptCachePill({ warmUntil }: { warmUntil?: number }) {
       {live ? t('Prompt cache live · {time} left (until {clock})', { time: timeLeft ?? '', clock: promptCacheClock(warmUntil) }) : t('Prompt cache cold')}
     </span>
   )
+}
+
+/** A wait in seconds: "0.4s", "2.5s", whole past ten, as Hermes timed the first chunk. */
+function secondsLabel(value: number): string {
+  const amount = new Intl.NumberFormat(locale(), { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)
+  return t('{amount}s', { amount })
 }
 
 function costText(usage: SessionUsage): string {

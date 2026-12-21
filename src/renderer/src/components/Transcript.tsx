@@ -1652,6 +1652,7 @@ export function Transcript({
   onSeekRow,
   keepsPlace,
   replySpeeds,
+  averageTps,
   quoteDesk
 }: {
   state: TranscriptState
@@ -1707,6 +1708,12 @@ export function Transcript({
   keepsPlace?: (chat: string, leaving: boolean) => boolean
   /** Settings > Chat > Show reply speed: the chat's reply speeds, while it's on. */
   replySpeeds?: ReplySpeeds
+  /**
+   * Hermes' rolling tokens per second while the model writes, for the status
+   * line's right side beside the timer. Shown only while Show reply speed
+   * is on (the rows' switch), as on the phone; unset hides it.
+   */
+  averageTps?: number
   /** The chat's quote desk: the quotes waiting in its composer are marked in their replies (issue 1672). */
   quoteDesk?: QuoteDesk
 }) {
@@ -2320,8 +2327,15 @@ export function Transcript({
             // and orb are the Bots line's (liveDoing, orbForDoing), so the two never disagree.
             <div className="status-line" role="status">
               <Orb state={orbForDoing(liveDoing(state.items, state.status))} />
-              {liveDoing(state.items, state.status) ?? t('Working…')}
-              {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}
+              <span className="status-words">{liveDoing(state.items, state.status) ?? t('Working…')}</span>
+              <span className="status-right">
+                {typeof averageTps === 'number' && Number.isFinite(averageTps) && averageTps > 0 ? (
+                  <span className="time reply-speed" title={replySpeedSpoken(averageTps)} aria-label={replySpeedSpoken(averageTps)}>
+                    {replySpeedLabel(averageTps)}
+                  </span>
+                ) : null}
+                {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}
+              </span>
             </div>
           ) : null}
         </div>
