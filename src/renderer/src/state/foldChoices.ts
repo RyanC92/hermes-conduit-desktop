@@ -94,29 +94,46 @@ export function noteFoldToggle(chat: string | undefined, keys: string | string[]
 }
 
 /**
- * A worked section's keys: its first tool call's id (runKey, as its summary is kept), else a
- * section fingerprint from the turn's prompt and its settled words, and its first row's key.
- * The fingerprint is the same live and in history and stays local to its section.
+ * A worked section's keys: its first distinct tool call's id (runKey, as its summary is kept),
+ * and a section fingerprint from the turn's prompt occurrence, the section's ordinal in that
+ * turn, and its first settled note or thought. Both are the same live and in history, stay local
+ * to the section, and distinguish turns or sections that share the same words. The first row's
+ * key comes last. The section fingerprint stays as an alias when a tool call joins the section.
  */
-export function runFoldKeys(rowId: string, items: readonly WorkItem[], turnPrompt?: string): string[] {
-  const id = runKey(items.filter(isStep))
+export function runFoldKeys(
+  rowId: string,
+  items: readonly WorkItem[],
+  turnPrompt?: string,
+  turnOrdinal?: number,
+  sectionOrdinal?: number
+): string[] {
   const keys: string[] = []
+  const id = runKey(items.filter(isStep))
   if (id) keys.push(`steps:call:${id}`)
-  else {
-    const words = sectionWords(items)
-    if (words) keys.push(`steps:section:${hashWords(`${(turnPrompt ?? '').trim()}\u0000${words}`)}`)
-  }
+  const section = sectionFingerprint(items, turnPrompt, turnOrdinal, sectionOrdinal)
+  if (section) keys.push(`steps:section:${section}`)
   keys.push(`steps:${rowId}`)
   return keys
 }
 
-function sectionWords(items: readonly WorkItem[]): string | null {
-  const parts: string[] = []
+function sectionFingerprint(
+  items: readonly WorkItem[],
+  turnPrompt?: string,
+  turnOrdinal?: number,
+  sectionOrdinal?: number
+): string | null {
   for (const item of items) {
     if (item.kind === 'tool' || item.streaming) continue
-    const words = item.text.trim()
-    if (!words) continue
-    parts.push(item.kind === 'thinking' ? `thought:${words}` : `note:${words}`)
+    const text = item.text.trim()
+    if (!text) continue
+    const kind = item.kind === 'thinking' ? 'thought:' : 'note:'
+    const words = [
+      (turnPrompt ?? '').trim(),
+      String(turnOrdinal ?? 1),
+      String(sectionOrdinal ?? 0),
+      `${kind}${text}`
+    ].join('\u0000')
+    return hashWords(words)
   }
-  return parts.length ? parts.join('\u0000') : null
+  return null
 }

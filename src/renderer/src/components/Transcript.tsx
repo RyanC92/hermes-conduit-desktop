@@ -1522,7 +1522,7 @@ export function StepRun({
   const explain = live || !steps.length ? undefined : summaries.explain(steps)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = runFoldKeys(row.id, row.items, row.turnPrompt)
+  const foldKey = runFoldKeys(row.id, row.items, row.turnPrompt, row.turnOrdinal, row.sectionOrdinal)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
   // Keys can change as notes and calls join a running turn: a kept pick moves with them.
   const foldKeyText = foldKey.join(' ')

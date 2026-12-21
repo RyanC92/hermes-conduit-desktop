@@ -24,9 +24,18 @@ describe('foldRuns', () => {
     expect(run.type).toBe('steps')
     if (run.type !== 'steps') return
     expect(run.items.map(i => i.kind)).toEqual(['assistant', 'tool', 'assistant'])
-    expect(run).toMatchObject({ turnKey: 'u1', turnPrompt: 'hi', turnStartAt: 1000, turnEndAt: 72_000 })
+    expect(run).toMatchObject({ turnKey: 'u1', turnPrompt: 'hi', turnOrdinal: 1, sectionOrdinal: 0, turnStartAt: 1000, turnEndAt: 72_000 })
     expect(workedSpan(run)).toBe(71)
     expect(workedStart(run)).toBe(1000)
+  })
+  it('counts repeated prompts and sections so their worked keys stay distinct', () => {
+    const first = foldRuns([user('u1', 1000), note('n1', 2000), reply('r1'), user('u2', 5000), note('n2', 6000)])
+    const runs = first.filter(r => r.type === 'steps')
+    expect(runs[0]).toMatchObject({ turnOrdinal: 1, sectionOrdinal: 0 })
+    expect(runs[1]).toMatchObject({ turnOrdinal: 2, sectionOrdinal: 0 })
+    const twoSections = foldRuns([user('u1', 1000), note('n1', 2000), reply('r1'), note('n2', 4000)])
+    const sectionRuns = twoSections.filter(r => r.type === 'steps')
+    expect(sectionRuns).toMatchObject([{ turnOrdinal: 1, sectionOrdinal: 0 }, { turnOrdinal: 1, sectionOrdinal: 1 }])
   })
   it("prefers Hermes' own turn duration to timestamps", () => {
     const answer: TranscriptItem = { kind: 'assistant', key: 'a1', text: 'Done', at: 72_000, streaming: false, turnDuration: 45 }

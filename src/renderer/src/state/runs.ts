@@ -19,6 +19,10 @@ export interface WorkRow {
   turnKey?: string
   /** That message's words, seeding its worked sections’ live/history fold keys. */
   turnPrompt?: string
+  /** The occurrence of this turn's prompt among turns with the same prompt. */
+  turnOrdinal?: number
+  /** This worked section's ordinal among worked sections in its turn. */
+  sectionOrdinal?: number
   turnStartAt?: number
   turnEndAt?: number
   /** Hermes' own turn duration in seconds (`_turnDuration`). */
@@ -41,15 +45,31 @@ export function isWorkItem(item: TranscriptItem): item is WorkItem {
   return isStep(item) || (item.kind === 'assistant' && isProgressNote(item) && item.text.trim().length > 0)
 }
 
-function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number) {
+function userTurnOrdinals(items: TranscriptItem[]): Map<number, number> {
+  const counts = new Map<string, number>()
+  const ordinals = new Map<number, number>()
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    if (item.kind !== 'user' || item.steer) continue
+    const prompt = item.text.trim()
+    const ordinal = (counts.get(prompt) ?? 0) + 1
+    counts.set(prompt, ordinal)
+    ordinals.set(i, ordinal)
+  }
+  return ordinals
+}
+
+function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number, sectionOrdinal: number, turnOrdinals: ReadonlyMap<number, number>) {
   let turnKey: string | undefined
   let turnPrompt: string | undefined
+  let turnOrdinal: number | undefined
   let turnStartAt: number | undefined
   for (let i = runStart - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.kind === 'user' && !item.steer) {
       turnKey = item.key
       turnPrompt = item.text.trim()
+      turnOrdinal = turnOrdinals.get(i)
       turnStartAt = item.at
       break
     }
@@ -66,6 +86,8 @@ function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number) 
   return {
     ...(turnKey ? { turnKey } : {}),
     ...(turnPrompt ? { turnPrompt } : {}),
+    ...(turnOrdinal != null ? { turnOrdinal } : {}),
+    sectionOrdinal,
     ...(turnStartAt != null ? { turnStartAt } : {}),
     ...(turnEndAt != null ? { turnEndAt } : {}),
     ...(turnDurationS != null ? { turnDurationS } : {})
@@ -75,6 +97,8 @@ function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number) 
 /** The rows the transcript draws: runs of work items or reviews as one row each. */
 export function foldRuns(items: TranscriptItem[]): Row[] {
   const rows: Row[] = []
+  const turnOrdinals = userTurnOrdinals(items)
+  let sectionsInTurn = 0
   let i = 0
   while (i < items.length) {
     const item = items[i]!
@@ -87,8 +111,9 @@ export function foldRuns(items: TranscriptItem[]): Row[] {
         id: run[0]!.key,
         items: run,
         trailing: j === items.length,
-        ...turnDetails(items, i, j)
+        ...turnDetails(items, i, j, sectionsInTurn, turnOrdinals)
       })
+      sectionsInTurn++
       i = j
     } else if (item.kind === 'review') {
       let j = i
@@ -98,6 +123,7 @@ export function foldRuns(items: TranscriptItem[]): Row[] {
       else rows.push({ type: 'item', item })
       i = j
     } else {
+      if (item.kind === 'user' && !item.steer) sectionsInTurn = 0
       rows.push({ type: 'item', item })
       i++
     }

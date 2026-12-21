@@ -95,27 +95,59 @@ describe('folding a turn behind its worked row', () => {
     expect(host!.innerHTML).toContain('Worked for 1m 12s')
   })
 
-  it('keys a worked section by its prompt and settled words, independent of live/history ids', () => {
-    const keys = runFoldKeys('n1', [note('n1', 2000)], 'Check')
+  it('keys a worked section by its prompt occurrence, section ordinal and first settled words, independent of live/history ids', () => {
+    const keys = runFoldKeys('n1', [note('n1', 2000)], 'Check', 1, 0)
     expect(keys).toHaveLength(2)
     expect(keys[0]).toMatch(/^steps:section:/)
     expect(keys[1]).toBe('steps:n1')
     const liveKeys = runFoldKeys(
       'interim-1',
       [{ kind: 'assistant', key: 'interim-1', progressNote: true, text: 'Checking', streaming: false }],
-      'Check'
+      'Check',
+      1,
+      0
     )
-    const historyKeys = runFoldKeys('row-5', [note('row-5', 2000)], 'Check')
+    const historyKeys = runFoldKeys('row-5', [note('row-5', 2000)], 'Check', 1, 0)
     expect(liveKeys[0]).toBe(historyKeys[0])
   })
 
-  it('keeps two worked sections in one turn independent', () => {
+  it('keeps two worked sections in one turn independent even with identical words', () => {
     forgetFolds()
-    const first = runFoldKeys('n1', [note('n1', 2000, 'Checking')], 'Check')
-    const second = runFoldKeys('n2', [note('n2', 3000, 'Still checking')], 'Check')
+    const first = runFoldKeys('n1', [note('n1', 2000, 'Checking')], 'Check', 1, 0)
+    const second = runFoldKeys('n2', [note('n2', 3000, 'Checking')], 'Check', 1, 1)
     expect(first[0]).not.toBe(second[0])
     rememberFold('probe-chat', first, true)
     expect(foldChoice('probe-chat', second)).toBeUndefined()
+    forgetFolds()
+  })
+
+  it('keeps two turns with the same prompt and words independent', () => {
+    forgetFolds()
+    const first = runFoldKeys('n1', [note('n1', 2000, 'Checking')], 'Continue', 1, 0)
+    const second = runFoldKeys('n2', [note('n2', 3000, 'Checking')], 'Continue', 2, 0)
+    expect(first[0]).not.toBe(second[0])
+    rememberFold('probe-chat', first, true)
+    expect(foldChoice('probe-chat', second)).toBeUndefined()
+    forgetFolds()
+  })
+
+  it('keeps the section identity when notes grow, a tool joins or the preview leaves', () => {
+    forgetFolds()
+    const single = note('n1', 2000, 'Checking')
+    const grown = [single, note('n2', 3000, 'Still checking')]
+    const withTool = [
+      note('history-a', 2000, 'Checking'),
+      { kind: 'tool' as const, key: 't1', toolId: 'call_abcdef123456', name: 'terminal', status: 'done' as const, at: 3000 }
+    ]
+    const shrunk = [note('history-b', 4000, 'Checking')]
+    const keys = runFoldKeys('n1', [single], 'Check', 1, 0)
+    expect(runFoldKeys('interim-2', grown, 'Check', 1, 0)[0]).toBe(keys[0])
+    expect(runFoldKeys('tool-1', withTool, 'Check', 1, 0)).toContain(keys[0])
+    rememberFold('probe-chat', keys, false)
+    const joined = runFoldKeys('tool-1', withTool, 'Check', 1, 0)
+    expect(foldChoice('probe-chat', joined)).toBe(false)
+    rememberFold('probe-chat', joined, true)
+    expect(foldChoice('probe-chat', runFoldKeys('history-row', shrunk, 'Check', 1, 0))).toBe(true)
     forgetFolds()
   })
 
