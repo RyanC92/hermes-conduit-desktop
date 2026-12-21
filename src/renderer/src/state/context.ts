@@ -106,6 +106,7 @@ export interface LastTurn {
   output: number
   cacheRead: number
   cacheWrite: number
+  reasoning: number
   /** The prompt the turn was sent: billed uncached, served from cache and written to it. */
   prompt: number
   /** Share of the prompt served from cache, as a whole percent; null while nothing was cached or reported. */
@@ -125,8 +126,9 @@ export function parseLastTurn(raw: unknown): LastTurn | null {
   const output = int(object.output_tokens)
   const cacheRead = int(object.cache_read_tokens)
   const cacheWrite = int(object.cache_write_tokens)
+  const reasoning = int(object.reasoning_tokens)
   const prompt = input + cacheRead + cacheWrite
-  if (tokensPerSecond === null && ttftSeconds === null && prompt === 0 && output === 0) return null
+  if (tokensPerSecond === null && ttftSeconds === null && prompt === 0 && output === 0 && reasoning === 0) return null
   return {
     tokensPerSecond,
     ttftSeconds,
@@ -134,6 +136,7 @@ export function parseLastTurn(raw: unknown): LastTurn | null {
     output,
     cacheRead,
     cacheWrite,
+    reasoning,
     prompt,
     cacheHitPercent: prompt > 0 && cacheRead > 0 ? Math.min(100, Math.round((cacheRead / prompt) * 100)) : null
   }

@@ -77984,20 +77984,20 @@
     "zh-Hans": "缓存命中",
     "zh-Hant": "快取命中"
   },
-  "Last turn": {
-    "de": "Letzte Runde",
-    "es": "Último turno",
-    "fr": "Dernier tour",
-    "id": "Giliran terakhir",
-    "it": "Ultimo turno",
-    "ja": "最後のターン",
-    "ko": "마지막 턴",
-    "pl": "Ostatnia tura",
-    "pt-BR": "Último turno",
-    "ru": "Последний ход",
-    "tr": "Son tur",
-    "zh-Hans": "上一轮",
-    "zh-Hant": "上一輪"
+  "Last reply": {
+    "de": "Letzte Antwort",
+    "es": "Última respuesta",
+    "fr": "Dernière réponse",
+    "id": "Balasan terakhir",
+    "it": "Ultima risposta",
+    "ja": "直近の返信",
+    "ko": "최근 답변",
+    "pl": "Ostatnia odpowiedź",
+    "pt-BR": "Última respuesta",
+    "ru": "Последний ответ",
+    "tr": "Son yanıt",
+    "zh-Hans": "上一条回复",
+    "zh-Hant": "上一則回覆"
   },
   "First token": {
     "de": "Erstes Token",
@@ -78013,20 +78013,5 @@
     "tr": "İlk belirteç",
     "zh-Hans": "首 token",
     "zh-Hant": "首個 token"
-  },
-  "{amount}s": {
-    "de": "{amount}s",
-    "es": "{amount}s",
-    "fr": "{amount}s",
-    "id": "{amount}s",
-    "it": "{amount}s",
-    "ja": "{amount}s",
-    "ko": "{amount}s",
-    "pl": "{amount}s",
-    "pt-BR": "{amount}s",
-    "ru": "{amount}s",
-    "tr": "{amount}s",
-    "zh-Hans": "{amount}s",
-    "zh-Hant": "{amount}s"
   }
 }

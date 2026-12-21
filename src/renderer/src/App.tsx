@@ -5072,7 +5072,6 @@ function Shell({
                       onOpenCall={setOpenCall}
                       followedUp={followedUp}
                       replySpeeds={replySpeeds.rows}
-                      averageTps={replySpeeds.rows ? chat.averageTps : undefined}
                       pins={pinControls}
                       onReact={chat.liveId ? reactTo : undefined}
                       onBranch={chat.liveId && !running ? branchFrom : undefined}

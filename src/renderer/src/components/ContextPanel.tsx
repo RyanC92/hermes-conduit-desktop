@@ -47,6 +47,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
     let live = true
     // What another chat, model or draft read isn't this one's.
     setBreakdown(null)
+    setUsage({ kind: 'loading' })
     // A new chat before its first message: the plugin's measure of what it starts with (context.ts).
     const read = chat.liveId
       ? gateway.rpc('session.context_breakdown', { session_id: chat.liveId, ...(chat.profile ? { profile: chat.profile } : {}) })
@@ -186,8 +187,8 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                 <UsageTile label={t('API calls')} value={count(usage.usage.apiCalls)} />
               </div>
               {usage.usage.lastTurn ? (
-                <div className="usage-last-turn">
-                  <h4>{t('Last turn')}</h4>
+                <details className="usage-last-turn">
+                  <summary>{t('Last reply')}</summary>
                   <div className="usage-tiles">
                     {usage.usage.lastTurn.tokensPerSecond !== null ? (
                       <UsageTile label={t('Speed')} value={replySpeedLabel(usage.usage.lastTurn.tokensPerSecond)} />
@@ -200,10 +201,11 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                     ) : null}
                     {usage.usage.lastTurn.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.lastTurn.cacheRead)} /> : null}
                     {usage.usage.lastTurn.cacheWrite ? <UsageTile label={t('Cache writes')} value={count(usage.usage.lastTurn.cacheWrite)} /> : null}
-                    {usage.usage.lastTurn.prompt ? <UsageTile label={t('Input')} value={count(usage.usage.lastTurn.input)} /> : null}
-                    {usage.usage.lastTurn.prompt ? <UsageTile label={t('Output')} value={count(usage.usage.lastTurn.output)} /> : null}
+                    {usage.usage.lastTurn.input ? <UsageTile label={t('Input')} value={count(usage.usage.lastTurn.input)} /> : null}
+                    {usage.usage.lastTurn.output ? <UsageTile label={t('Output')} value={count(usage.usage.lastTurn.output)} /> : null}
+                    {usage.usage.lastTurn.reasoning ? <UsageTile label={t('Reasoning')} value={count(usage.usage.lastTurn.reasoning)} /> : null}
                   </div>
-                </div>
+                </details>
               ) : null}
               {usage.usage.compressions || usage.usage.subagentRuns ? <span className="meta">{t("Includes the chat's compressions and the agents it started.")}</span> : null}
             </>
@@ -278,8 +280,8 @@ function PromptCachePill({ warmUntil }: { warmUntil?: number }) {
 
 /** A wait in seconds: "0.4s", "2.5s", whole past ten, as Hermes timed the first chunk. */
 function secondsLabel(value: number): string {
-  const amount = new Intl.NumberFormat(locale(), { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)
-  return t('{amount}s', { amount })
+  const amount = new Intl.NumberFormat(locale(), { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 0.1 ? 3 : value < 10 ? 1 : 0 }).format(value)
+  return t('{count} s', { count: amount })
 }
 
 function costText(usage: SessionUsage): string {

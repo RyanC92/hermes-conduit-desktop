@@ -34,6 +34,15 @@ describe('the Context panel', () => {
     expect(money(0.0031, 'en-US')).toBe('$0.0031')
   })
 
+  it('keeps independent last-reply fields without borrowing chat totals or live speed', () => {
+    const last = (last_turn: unknown) => parseSessionUsage({ input_tokens: 15, avg_tps: 80, last_turn }).lastTurn
+    expect(last({ output_tokens: 85 })).toMatchObject({ output: 85, cacheHitPercent: null, tokensPerSecond: null })
+    expect(last({ reasoning_tokens: 9 })).toMatchObject({ reasoning: 9, output: 0 })
+    expect(last({ ttft_s: 0.025 })).toMatchObject({ ttftSeconds: 0.025 })
+    expect(last({ cache_read_tokens: 6, cache_write_tokens: 4, input_tokens: 2 })).toMatchObject({ cacheHitPercent: 50 })
+    expect(last({ tokens_per_s: true, ttft_s: -1, input_tokens: false, reasoning_tokens: NaN })).toBeNull()
+  })
+
   it('reads its last turn: speed, first-token wait and the prompt cache split', () => {
     const usage = parseSessionUsage({
       input_tokens: 1700, output_tokens: 170, cache_read_tokens: 3900, cache_write_tokens: 250,
@@ -43,7 +52,7 @@ describe('the Context panel', () => {
     expect(usage).toMatchObject({ cacheWrite: 250, reasoning: 12 })
     expect(usage.lastTurn).toEqual({
       tokensPerSecond: 42.5, ttftSeconds: 0.4, input: 100, output: 85, cacheRead: 1900, cacheWrite: 0,
-      prompt: 2000, cacheHitPercent: 95
+      reasoning: 0, prompt: 2000, cacheHitPercent: 95
     })
     // No kept turn, or nothing measured in it: no last turn to show.
     expect(parseSessionUsage({ input_tokens: 1 }).lastTurn).toBeNull()

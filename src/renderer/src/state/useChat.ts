@@ -457,12 +457,6 @@ export interface OpenChat {
   usage?: unknown
   /** Until when the prompt cache is warm (epoch seconds, 0 cold); unset while unknown (promptCache.ts). */
   cacheWarmUntil?: number
-  /**
-   * Hermes' rolling tokens per second (`avg_tps` on each `session.usage`
-   * tick: the chat's last ten calls, first-token wait in), for the status
-   * line while a turn runs; unset while Hermes has reported none.
-   */
-  averageTps?: number
 }
 
 /** The chat's settings from a session info Hermes sent (resume, create, `session.info`, a `config.set`). */
@@ -505,13 +499,6 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const usageOf = (frame: unknown): { usage?: unknown } => {
   const usage = (frame as { usage?: unknown } | null | undefined)?.usage
   return usage && typeof usage === 'object' ? { usage } : {}
-}
-
-/** Hermes' rolling speed a usage frame carries (`avg_tps` in its usage, else the frame's `tokens_per_s` counter), when it has a usable one. */
-const averageTpsOf = (frame: unknown): { averageTps?: number } => {
-  const payload = frame as { usage?: { avg_tps?: unknown }; tokens_per_s?: unknown } | null | undefined
-  const rate = payload?.usage?.avg_tps ?? payload?.tokens_per_s
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? { averageTps: rate } : {}
 }
 
 /**
@@ -881,7 +868,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           const cache = promptCacheReading({ usage })
           // The window Hermes sends with the chat's info (after a compression, a model switch) moves the ring, as on the phone.
           const context = contextFromUsage(usage)
-          setChat(c => ({ ...c, ...settings, ...usageOf(event.payload), ...averageTpsOf(event.payload), ...(context ? { context } : {}), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
+          setChat(c => ({ ...c, ...settings, ...usageOf(event.payload), ...(context ? { context } : {}), cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
           const info = event.payload as { pending?: unknown; running?: unknown; queue_held?: unknown } | undefined
           const rows = queueFrom(info?.pending, info)
           if (rows) {
@@ -894,8 +881,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (event.type === 'session.usage' || event.type === 'message.complete') {
           const usage = (event.payload as { usage?: unknown } | undefined)?.usage
           const context = contextFromUsage(usage)
-          if (context || (usage && typeof usage === 'object') || averageTpsOf(event.payload).averageTps !== undefined)
-            setChat(c => ({ ...c, ...usageOf(event.payload), ...averageTpsOf(event.payload), ...(context ? { context } : {}) }))
+          if (context || (usage && typeof usage === 'object')) setChat(c => ({ ...c, ...usageOf(event.payload), ...(context ? { context } : {}) }))
           // A keep-alive's frame moves the deadline on; a model switch, compaction or /new sends 0.
           const cache = promptCacheReading(event.payload)
           if (cache.kind !== 'unchanged') setChat(c => (c.cacheWarmUntil === applyPromptCache(c.cacheWarmUntil, cache) ? c : { ...c, cacheWarmUntil: applyPromptCache(c.cacheWarmUntil, cache) }))
