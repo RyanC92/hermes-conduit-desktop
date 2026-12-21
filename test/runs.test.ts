@@ -24,7 +24,7 @@ describe('foldRuns', () => {
     expect(run.type).toBe('steps')
     if (run.type !== 'steps') return
     expect(run.items.map(i => i.kind)).toEqual(['assistant', 'tool', 'assistant'])
-    expect(run).toMatchObject({ turnKey: 'u1', turnStartAt: 1000, turnEndAt: 72_000 })
+    expect(run).toMatchObject({ turnKey: 'u1', turnPrompt: 'hi', turnStartAt: 1000, turnEndAt: 72_000 })
     expect(workedSpan(run)).toBe(71)
     expect(workedStart(run)).toBe(1000)
   })

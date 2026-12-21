@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_DISPLAY, type ChatDisplay } from '../src/renderer/src/state/display'
-import { runFoldKeys } from '../src/renderer/src/state/foldChoices'
+import { foldChoice, forgetFolds, rememberFold, runFoldKeys } from '../src/renderer/src/state/foldChoices'
 import { lastRun } from '../src/renderer/src/state/stepSummaries'
 import { applyEvent, emptyTranscript, fromHistory, type AssistantItem, type TranscriptItem, type TranscriptState } from '../src/renderer/src/state/transcript'
 
@@ -95,8 +95,28 @@ describe('folding a turn behind its worked row', () => {
     expect(host!.innerHTML).toContain('Worked for 1m 12s')
   })
 
-  it('keys a worked section to its turn even when it starts with a progress note', () => {
-    expect(runFoldKeys('n1', [note('n1', 2000)], 'u1')).toEqual(['steps:turn:u1', 'steps:n1'])
+  it('keys a worked section by its prompt and settled words, independent of live/history ids', () => {
+    const keys = runFoldKeys('n1', [note('n1', 2000)], 'Check')
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toMatch(/^steps:section:/)
+    expect(keys[1]).toBe('steps:n1')
+    const liveKeys = runFoldKeys(
+      'interim-1',
+      [{ kind: 'assistant', key: 'interim-1', progressNote: true, text: 'Checking', streaming: false }],
+      'Check'
+    )
+    const historyKeys = runFoldKeys('row-5', [note('row-5', 2000)], 'Check')
+    expect(liveKeys[0]).toBe(historyKeys[0])
+  })
+
+  it('keeps two worked sections in one turn independent', () => {
+    forgetFolds()
+    const first = runFoldKeys('n1', [note('n1', 2000, 'Checking')], 'Check')
+    const second = runFoldKeys('n2', [note('n2', 3000, 'Still checking')], 'Check')
+    expect(first[0]).not.toBe(second[0])
+    rememberFold('probe-chat', first, true)
+    expect(foldChoice('probe-chat', second)).toBeUndefined()
+    forgetFolds()
   })
 
   it('bounds the last run with progress notes without counting them as steps', () => {

@@ -15,8 +15,10 @@ export interface WorkRow {
   id: string
   items: WorkItem[]
   trailing: boolean
-  /** The user message that started this turn, for a stable fold pick and its elapsed time. */
+  /** The user message that started this turn, for its elapsed time. */
   turnKey?: string
+  /** That message's words, seeding its worked sections’ live/history fold keys. */
+  turnPrompt?: string
   turnStartAt?: number
   turnEndAt?: number
   /** Hermes' own turn duration in seconds (`_turnDuration`). */
@@ -41,11 +43,13 @@ export function isWorkItem(item: TranscriptItem): item is WorkItem {
 
 function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number) {
   let turnKey: string | undefined
+  let turnPrompt: string | undefined
   let turnStartAt: number | undefined
   for (let i = runStart - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.kind === 'user' && !item.steer) {
       turnKey = item.key
+      turnPrompt = item.text.trim()
       turnStartAt = item.at
       break
     }
@@ -61,6 +65,7 @@ function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number) 
   }
   return {
     ...(turnKey ? { turnKey } : {}),
+    ...(turnPrompt ? { turnPrompt } : {}),
     ...(turnStartAt != null ? { turnStartAt } : {}),
     ...(turnEndAt != null ? { turnEndAt } : {}),
     ...(turnDurationS != null ? { turnDurationS } : {})

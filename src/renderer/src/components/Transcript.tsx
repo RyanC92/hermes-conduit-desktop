@@ -1522,7 +1522,7 @@ export function StepRun({
   const explain = live || !steps.length ? undefined : summaries.explain(steps)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = runFoldKeys(row.id, row.items, row.turnKey)
+  const foldKey = runFoldKeys(row.id, row.items, row.turnPrompt)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
   // Keys can change as notes and calls join a running turn: a kept pick moves with them.
   const foldKeyText = foldKey.join(' ')
@@ -1588,7 +1588,12 @@ function toolsSuffix(count: number): string {
 
 /** A running turn's line, its time counting up until the turn settles and its own span takes over. */
 function LiveWorkTitle({ since, tools }: { since: number | null; tools: number }) {
-  const time = since != null ? spanText(useElapsed(since), locale()) : null
+  if (since == null) return <>{`${t('Working…')}${toolsSuffix(tools)}`}</>
+  return <LiveWorkTime since={since} tools={tools} />
+}
+
+function LiveWorkTime({ since, tools }: { since: number; tools: number }) {
+  const time = spanText(useElapsed(since), locale())
   const text = `${time ? t('Working for {time}', { time }) : t('Working…')}${toolsSuffix(tools)}`
   return time ? (
     <span role="timer" aria-live="off">

@@ -44,9 +44,13 @@ export function thoughtFoldKeys(thought: { key: string; text: string; streaming?
   const rowKey = thought.key
   const words = thought.streaming ? '' : thought.text.trim()
   if (!words) return [rowKey]
+  return [rowKey, `thought:${hashWords(words)}`]
+}
+
+function hashWords(words: string): string {
   let hash = 5381
   for (let i = 0; i < words.length; i++) hash = ((hash << 5) + hash + words.charCodeAt(i)) | 0
-  return [rowKey, `thought:${words.length}:${hash >>> 0}`]
+  return `${words.length}:${hash >>> 0}`
 }
 
 export function foldChoice(chat: string | undefined, keys: string | string[]): boolean | undefined {
@@ -90,14 +94,29 @@ export function noteFoldToggle(chat: string | undefined, keys: string | string[]
 }
 
 /**
- * A worked section's keys: its first tool call's id (runKey, as its summary is kept), its turn's user
- * row (the same live and in history, kept as notes and steps join it), and its first row's key.
+ * A worked section's keys: its first tool call's id (runKey, as its summary is kept), else a
+ * section fingerprint from the turn's prompt and its settled words, and its first row's key.
+ * The fingerprint is the same live and in history and stays local to its section.
  */
-export function runFoldKeys(rowId: string, items: readonly WorkItem[], turnKey?: string): string[] {
+export function runFoldKeys(rowId: string, items: readonly WorkItem[], turnPrompt?: string): string[] {
   const id = runKey(items.filter(isStep))
   const keys: string[] = []
   if (id) keys.push(`steps:call:${id}`)
-  if (turnKey) keys.push(`steps:turn:${turnKey}`)
+  else {
+    const words = sectionWords(items)
+    if (words) keys.push(`steps:section:${hashWords(`${(turnPrompt ?? '').trim()}\u0000${words}`)}`)
+  }
   keys.push(`steps:${rowId}`)
   return keys
+}
+
+function sectionWords(items: readonly WorkItem[]): string | null {
+  const parts: string[] = []
+  for (const item of items) {
+    if (item.kind === 'tool' || item.streaming) continue
+    const words = item.text.trim()
+    if (!words) continue
+    parts.push(item.kind === 'thinking' ? `thought:${words}` : `note:${words}`)
+  }
+  return parts.length ? parts.join('\u0000') : null
 }
