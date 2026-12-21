@@ -1,0 +1,114 @@
+/** @vitest-environment happy-dom */
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_DISPLAY, type ChatDisplay } from '../src/renderer/src/state/display'
+import { runFoldKeys } from '../src/renderer/src/state/foldChoices'
+import { lastRun } from '../src/renderer/src/state/stepSummaries'
+import { applyEvent, emptyTranscript, fromHistory, type AssistantItem, type TranscriptItem, type TranscriptState } from '../src/renderer/src/state/transcript'
+
+const transcriptPath = '../src/renderer/src/components/Transcript'
+let Transcript: Parameters<typeof createElement>[0]
+let host: HTMLDivElement | null = null
+let root: Root | null = null
+
+beforeEach(async () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  ;(window as unknown as { conduit: unknown }).conduit = new Proxy({ platform: 'linux' } as Record<string, unknown>, {
+    get: (target, key: string) => (key in target ? target[key] : () => () => {})
+  })
+  Transcript ??= ((await import(/* @vite-ignore */ transcriptPath)) as { Transcript: typeof Transcript }).Transcript
+})
+
+afterEach(() => {
+  act(() => root?.unmount())
+  root = null
+  host?.remove()
+  host = null
+  vi.useRealTimers()
+})
+
+const user = (key: string, at: number): TranscriptItem => ({ kind: 'user', key, text: 'Hi', at })
+const note = (key: string, at: number, text = 'Checking'): AssistantItem => ({ kind: 'assistant', key, commentaryOf: 'row-5', text, at, streaming: false })
+const tool = (key: string, at: number): TranscriptItem => ({ kind: 'tool', key, toolId: 'call_abcdef123456', name: 'terminal', status: 'done', at, durationS: 1 })
+const answer = (key: string, at: number, text = 'Done.'): AssistantItem => ({ kind: 'assistant', key, text, at, streaming: false })
+
+function mount(items: TranscriptItem[], display?: ChatDisplay) {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  const state: TranscriptState = { ...emptyTranscript, items }
+  act(() =>
+    root!.render(
+      createElement(Transcript as never, {
+        state,
+        loading: false,
+        error: null,
+        ...(display ? { display } : {})
+      } as never)
+    )
+  )
+}
+
+const stepHead = () => host!.querySelector<HTMLButtonElement>('.step-run-head')!
+
+describe('folding a turn behind its worked row', () => {
+  it('folds progress notes and tools into one Worked for row and keeps the answer visible', () => {
+    mount([user('u1', 1000), note('n1', 2000), tool('t1', 3000), note('n2', 4000, 'Still checking'), answer('a1', 72_000)])
+    expect(host!.innerHTML).toContain('Worked for 1m 11s · 1 tool')
+    expect(host!.querySelector('.assistant[data-key="n1"]')).toBeNull()
+    expect(host!.querySelector('.assistant[data-key="a1"]')?.textContent).toContain('Done.')
+    expect(stepHead().getAttribute('aria-expanded')).toBe('false')
+
+    act(() => stepHead().click())
+    expect(stepHead().getAttribute('aria-expanded')).toBe('true')
+    expect(host!.textContent).toContain('Checking')
+    expect(host!.textContent).toContain('Still checking')
+    expect(host!.querySelector('.assistant[data-key="a1"]')?.textContent).toContain('Done.')
+  })
+
+  it('does not count hidden tool cards in the worked row', () => {
+    mount([user('u1', 1000), note('n1', 2000), tool('t1', 3000), answer('a1', 72_000)], { ...DEFAULT_DISPLAY, toolCards: false })
+    expect(host!.innerHTML).toContain('Worked for 1m 11s')
+    expect(host!.innerHTML).not.toContain('1 tool')
+    act(() => stepHead().click())
+    expect(host!.textContent).toContain('Checking')
+    expect(host!.textContent).toContain('Done.')
+  })
+
+  it('folds a live progress note and keeps the final reply visible', () => {
+    const liveNote: AssistantItem = { kind: 'assistant', key: 'n1', progressNote: true, text: 'Looking now.', at: 2000, streaming: false }
+    mount([user('u1', 1000), liveNote, answer('a1', 7000)])
+    expect(host!.innerHTML).toContain('Worked for 6s')
+    expect(host!.querySelector('.assistant[data-key="n1"]')).toBeNull()
+    expect(host!.querySelector('.assistant[data-key="a1"]')?.textContent).toContain('Done.')
+  })
+
+  it('reads Hermes’ turn duration from history and folds with it', () => {
+    const items = fromHistory([
+      { role: 'user', content: 'Check', row_id: 1, timestamp: 1_700_000_000 },
+      { role: 'assistant', content: '', row_id: 2, timestamp: 1_700_000_002, display_commentary: ['Checking'], _turnDuration: 72 },
+      { role: 'assistant', content: 'Done.', row_id: 3, timestamp: 1_700_000_075, _turnDuration: 72 }
+    ])
+    expect(items[1]).toMatchObject({ commentaryOf: 'row-2', turnDuration: 72 })
+    mount(items)
+    expect(host!.innerHTML).toContain('Worked for 1m 12s')
+  })
+
+  it('keys a worked section to its turn even when it starts with a progress note', () => {
+    expect(runFoldKeys('n1', [note('n1', 2000)], 'u1')).toEqual(['steps:turn:u1', 'steps:n1'])
+  })
+
+  it('bounds the last run with progress notes without counting them as steps', () => {
+    const run = lastRun([user('u1', 1000), tool('c1', 2000), note('n1', 3000), tool('c2', 4000), answer('a1', 5000)])
+    expect(run?.map(item => item.key)).toEqual(['c1', 'c2'])
+  })
+
+  it('marks a live message.interim row as a progress note', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    let state = applyEvent(emptyTranscript, { type: 'message.start' })
+    state = applyEvent(state, { type: 'message.interim', payload: { text: 'Looking now.', already_streamed: false } })
+    expect(state.items.at(-1)).toMatchObject({ kind: 'assistant', progressNote: true, text: 'Looking now.' })
+  })
+})

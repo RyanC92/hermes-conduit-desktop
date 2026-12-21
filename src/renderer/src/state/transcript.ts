@@ -49,6 +49,8 @@ export interface UserItem {
 export interface AssistantItem {
   /** The source row key for a projected progress note. Not itself a reply or reaction target. */
   commentaryOf?: string
+  /** A live message.interim note before history saves it under display_commentary. */
+  progressNote?: true
   kind: 'assistant'
   key: string
   text: string
@@ -60,6 +62,13 @@ export interface AssistantItem {
   rowId?: number
   /** Tapbacks on it, yours and the agent's, in the order they came (Hermes' display_metadata.reactions). */
   reactions?: Reaction[]
+  /** Hermes' own turn duration in seconds (`_turnDuration`), for the worked row. */
+  turnDuration?: number
+}
+
+/** Whether an assistant row is progress narration rather than a reply: saved commentary or a live interim note. */
+export function isProgressNote(item: { kind?: unknown; commentaryOf?: unknown; progressNote?: unknown } | null | undefined): boolean {
+  return !!item && item.kind === 'assistant' && !!(item.commentaryOf || item.progressNote)
 }
 
 /** One reaction on a reply: one per author, the same emoji again takes it back (Hermes' Tapback rules). */
@@ -110,7 +119,7 @@ export function applyingReaction(reactions: readonly Reaction[], emoji: string |
 /** What a reaction on `key` addresses: its row, or the newest reply while no turn writes newer rows; null when it can't be named yet. */
 export function reactionTarget(state: TranscriptState, key: string): { row_id: number } | { newest_role: 'assistant' } | null {
   const item = state.items.find(i => i.key === key)
-  if (!item || item.kind !== 'assistant' || item.commentaryOf || !item.text.trim()) return null
+  if (!item || item.kind !== 'assistant' || isProgressNote(item) || !item.text.trim()) return null
   if (item.rowId) return { row_id: item.rowId }
   const newest = [...state.items].reverse().find(i => i.kind === 'assistant')
   return !state.running && !state.newestUndrawn && newest?.key === key ? { newest_role: 'assistant' } : null
@@ -776,6 +785,9 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         break
       }
       case 'assistant': {
+        const turnDuration = typeof row._turnDuration === 'number' && Number.isFinite(row._turnDuration) && row._turnDuration >= 0
+          ? { turnDuration: row._turnDuration }
+          : {}
         // Hermes separates progress notes from reasoning for display. Even an empty projection wins.
         const thought = 'display_reasoning' in row ? row.display_reasoning : row.reasoning
         if (typeof thought === 'string' && thought.trim()) {
@@ -784,7 +796,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         if (Array.isArray(row.display_commentary)) {
           row.display_commentary.forEach((note, index) => {
             const shown = typeof note === 'string' ? silenceShown(note).trim() : ''
-            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, commentaryOf: key, text: shown, at, streaming: false })
+            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, commentaryOf: key, text: shown, at, streaming: false, ...turnDuration })
           })
         }
         // A reply that is only Hermes' silence marker shows nothing (issue 2700).
@@ -798,7 +810,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
             at,
             streaming: false,
             ...(row.row_id != null ? { rowId: row.row_id } : {}),
-            ...(reactions.length ? { reactions } : {})
+            ...(reactions.length ? { reactions } : {}),
+            ...turnDuration
           })
         break
       }
@@ -944,7 +957,7 @@ export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFro
  */
 function drewSinceTurn(items: TranscriptItem[], turnFrom: number | undefined): boolean {
   const from = turnFrom ?? items.map(i => i.kind).lastIndexOf('user') + 1
-  return items.slice(from).some(i => i.kind === 'assistant' && !i.commentaryOf)
+  return items.slice(from).some(i => i.kind === 'assistant' && !isProgressNote(i))
 }
 
 /**
@@ -1013,7 +1026,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (!text.trim() || payload.already_streamed === true) return { ...state, items: seal(state.items) }
       return {
         ...state,
-        items: [...seal(state.items), { kind: 'assistant', key: nextKey('a'), text, at: Date.now(), streaming: false }]
+        items: [...seal(state.items), { kind: 'assistant', key: nextKey('a'), text, at: Date.now(), streaming: false, progressNote: true }]
       }
     }
     case 'tool.start': {
@@ -1107,7 +1120,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (typeof finalRow === 'number' && Number.isInteger(finalRow) && finalRow > 0 && !items.some(i => i.kind === 'assistant' && i.rowId === finalRow)) {
         const at = items.map(i => i.kind === 'assistant').lastIndexOf(true)
         const last = items[at]
-        if (at > lastUser && at >= (state.turnFrom ?? 0) && last?.kind === 'assistant' && !last.commentaryOf && !last.rowId) items = items.map((item, i) => (i === at ? { ...last, rowId: finalRow } : item))
+        if (at > lastUser && at >= (state.turnFrom ?? 0) && last?.kind === 'assistant' && !isProgressNote(last) && !last.rowId) items = items.map((item, i) => (i === at ? { ...last, rowId: finalRow } : item))
       }
       // Tools the turn ended without finishing (a stop) aren't running any more.
       items = items.map(item => (item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'done' as const, durationS: item.durationS ?? ranFor(item) } : item))
@@ -1135,7 +1148,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       if (state.items.some(i => i.key === storedKey || (i.kind === 'assistant' && i.commentaryOf === storedKey))) return state
       const role = str(payload.role)
       if (role !== 'assistant' && role !== 'user') return state
-      const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' ? i.pending : i.commentaryOf))
+      const live = [...state.items].reverse().find(i => i.kind === role && !i.rowId && !(i.kind === 'user' ? i.pending : isProgressNote(i)))
       return live ? setReactions(state, live.key, reactions, rowId) : state
     }
     case 'user.message': {
@@ -1273,7 +1286,7 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   })
   let rest = text
   for (const item of state.items.slice(last + 1)) {
-    if (item.kind !== 'assistant' || item.commentaryOf) continue
+    if (item.kind !== 'assistant' || isProgressNote(item)) continue
     const said = item.text.trim()
     const ahead = rest.trimStart()
     if (!said) continue

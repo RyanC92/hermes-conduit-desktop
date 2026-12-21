@@ -116,12 +116,15 @@ describe('what is drawn while a step runs', () => {
     const draw = (live: boolean, items: unknown[]) =>
       renderToStaticMarkup(createElement(StepRun as never, { row: { type: 'steps', id: 'k1', items, trailing: true }, live, expandTools: false, summaries, children: null } as never))
     const running = draw(true, [step('k1', 'done', 10_000, 3), step('k2', 'running', 20_000)])
-    expect(running).toMatch(/2 steps(<!-- -->)? · (<!-- -->)?<span role="timer" aria-live="off">1\s?m,? 30\s?s<\/span>/)
+    expect(running).toContain('Working for 1m 30s · 2 tools')
+    expect(running).toContain('role="timer"')
     const settled = draw(false, [step('k1', 'done', 10_000, 3), step('k2', 'done', 20_000, 5)])
-    expect(settled).toMatch(/2 steps · 15\s?s/)
+    expect(settled).toContain('Worked for 15s · 2 tools')
     expect(settled).not.toContain('role="timer"')
-    // No step carries a time (a chat opened mid-turn on an older host): the count alone, as before.
-    expect(draw(true, [{ kind: 'thinking', key: 'h1', text: 'a', streaming: false }, { kind: 'thinking', key: 'h2', text: 'b', streaming: true }])).not.toContain('role="timer"')
+    // No step carries a time (a chat opened mid-turn on an older host): Working… without a timer.
+    const noTimes = draw(true, [{ kind: 'thinking', key: 'h1', text: 'a', streaming: false }, { kind: 'thinking', key: 'h2', text: 'b', streaming: true }])
+    expect(noTimes).toContain('Working…')
+    expect(noTimes).not.toContain('role="timer"')
   })
 
   it('the count is a timer the live region never reads out, and under a second it says nothing', async () => {
@@ -143,15 +146,20 @@ describe('what is drawn while a step runs', () => {
     const path = '../src/renderer/src/components/Transcript.tsx'
     const { Transcript } = (await import(/* @vite-ignore */ path)) as { Transcript: unknown }
     const { DEFAULT_DISPLAY } = await import('../src/renderer/src/state/display')
-    const draw = (items: unknown[], running: boolean) =>
+    const draw = (items: unknown[], running: boolean, expandTools = false) =>
       renderToStaticMarkup(
-        createElement(Transcript as never, { state: { items, running }, loading: false, error: null, display: { ...DEFAULT_DISPLAY, toolCards: true } } as never)
+        createElement(Transcript as never, {
+          state: { items, running },
+          loading: false,
+          error: null,
+          display: { ...DEFAULT_DISPLAY, toolCards: true, expandTools }
+        } as never)
       )
     const tool = (status: string, durationS?: number) => ({ kind: 'tool', key: 'a', toolId: 'a', name: 'terminal', status, at: 58_000, durationS })
     const timer = /<span class="time elapsed" role="timer" aria-live="off">42\s?s<\/span>/
     const live = draw([tool('running')], true)
     expect(live).toMatch(new RegExp(`Running a command.*${timer.source}`))
-    const done = draw([tool('done', 30.5)], false)
+    const done = draw([tool('done', 30.5)], false, true)
     expect(done).toContain('<span class="time">30.5s</span>')
     expect(done).not.toContain('role="timer"')
     // A call that settled with no time shows none, and counts no more.
@@ -159,7 +167,7 @@ describe('what is drawn while a step runs', () => {
 
     const thought = (streaming: boolean, durationS?: number) => ({ kind: 'thinking', key: 't', text: 'hmm', streaming, at: 58_000, durationS })
     expect(draw([thought(true)], true)).toMatch(new RegExp(`Thinking….*${timer.source}`))
-    const settled = draw([thought(false, 30.5)], false)
+    const settled = draw([thought(false, 30.5)], false, true)
     expect(settled).toMatch(/Thought.*<span class="time">30\.5s<\/span>/)
     expect(settled).not.toContain('role="timer"')
   })

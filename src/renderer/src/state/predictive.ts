@@ -9,7 +9,7 @@
  * on this computer too, sent only with that kind's questions and only to a
  * plugin that reports `predict-custom-instructions` (0.190+).
  */
-import type { TranscriptItem } from './transcript'
+import { isProgressNote, type TranscriptItem } from './transcript'
 
 export const PREDICT_CAPABILITY = 'predict'
 export const PREDICT_PATH = '/api/plugins/conduit_push/predict'
@@ -144,7 +144,7 @@ export function settledReplyItem(items: TranscriptItem[], running: boolean) {
   let index = items.length - 1
   while (items[index]?.kind === 'review') index--
   const last = items[index]
-  if (!last || last.kind !== 'assistant' || last.commentaryOf || last.streaming || !last.text.trim()) return null
+  if (!last || last.kind !== 'assistant' || isProgressNote(last) || last.streaming || !last.text.trim()) return null
   return last
 }
 

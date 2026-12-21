@@ -1,5 +1,5 @@
 /** Values the window reads from the open chat's transcript (transcriptStore.ts). */
-import type { TranscriptItem } from './transcript'
+import { isProgressNote, type TranscriptItem } from './transcript'
 
 /** The reply to the last message you sent, once it has words; null after a newer message of yours. */
 export function lastReplyOf(items: readonly TranscriptItem[]): string | null {
@@ -16,7 +16,7 @@ export function settledReplyOf(items: readonly TranscriptItem[]): string | null 
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.kind === 'user') return null
-    if (item.kind === 'assistant' && item.commentaryOf) continue
+    if (item.kind === 'assistant' && isProgressNote(item)) continue
     if (item.kind === 'assistant' && item.text.trim()) return item.text
   }
   return null
@@ -27,7 +27,7 @@ export function readableReplyOf(items: readonly TranscriptItem[]): string | null
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.kind === 'user') return null
-    if (item.kind === 'assistant' && item.commentaryOf && item.streaming) continue
+    if (item.kind === 'assistant' && isProgressNote(item) && item.streaming) continue
     if (item.kind === 'assistant' && item.text.trim()) return item.text
   }
   return null
@@ -39,7 +39,7 @@ export function lastFailureOf(items: readonly TranscriptItem[]): string | null {
     const item = items[i]!
     if (item.kind === 'user') return null
     if (item.kind === 'assistant') {
-      if (item.commentaryOf) continue
+      if (isProgressNote(item)) continue
       if (item.text.trim()) return null
     }
     if (item.kind === 'notice' && item.tone === 'error' && item.text.trim()) return item.text

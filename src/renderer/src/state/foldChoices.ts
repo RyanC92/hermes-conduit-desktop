@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import { isDistinct, runKey } from './stepSummaries'
+import { isStep, type WorkItem } from './runs'
 
 /**
  * The step runs and tool cards the reader opened or closed, per chat, kept while Conduit runs:
@@ -88,9 +89,15 @@ export function noteFoldToggle(chat: string | undefined, keys: string | string[]
   rememberFold(chat, keys, open)
 }
 
-/** A run's key: its first tool call's id (runKey, as its summary is kept), else its first row's key. */
-export function runFoldKeys(rowId: string, steps: Parameters<typeof runKey>[0]): string[] {
-  const id = runKey(steps)
-  // A run that began with thoughts moves its pick to the call's key as a call joins (StepRun).
-  return id ? [`steps:call:${id}`] : [`steps:${rowId}`]
+/**
+ * A worked section's keys: its first tool call's id (runKey, as its summary is kept), its turn's user
+ * row (the same live and in history, kept as notes and steps join it), and its first row's key.
+ */
+export function runFoldKeys(rowId: string, items: readonly WorkItem[], turnKey?: string): string[] {
+  const id = runKey(items.filter(isStep))
+  const keys: string[] = []
+  if (id) keys.push(`steps:call:${id}`)
+  if (turnKey) keys.push(`steps:turn:${turnKey}`)
+  keys.push(`steps:${rowId}`)
+  return keys
 }

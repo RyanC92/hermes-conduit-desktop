@@ -67,6 +67,9 @@ function show(items: TranscriptItem[]) {
       })
     )
   )
+  for (const button of [...host.querySelectorAll<HTMLButtonElement>('.step-run-head[aria-expanded="false"]')]) {
+    act(() => button.click())
+  }
 }
 
 const row = (key: string) => host!.querySelector<HTMLElement>(`.assistant[data-key="${key}"]`)!
