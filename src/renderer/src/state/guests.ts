@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import { GUEST_INVITE_PREFIX, GUEST_WEB_INVITE_PREFIX } from '../../../shared/guestTypes'
+import { familyTrustNote, joinSentences } from './guestCopy'
 
 export const GUESTS_CAPABILITY = 'guests'
 export const GUESTS_PATH = '/api/plugins/conduit_push/guests'
@@ -248,9 +249,9 @@ export const permissionsNote = (guest: string, bot: string, multiple = false) =>
     ? t("{guest} can do what these bots' permissions allow, on your Hermes and your keys.", { guest })
     : t("{guest} can do what {bot}'s permissions allow, on your Hermes and your keys.", { guest, bot })
 
-/** Before the invite code: the family trust, who can read the chats, and conditional model-provider processing. */
+/** Before the invite code: the family trust, who can read the chats, and conditional model-provider processing. The guest sits mid-sentence, so an unnamed guest takes the lowercase fallback. */
 export const shareRiskNote = (guest: string) =>
-  t("Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.", { guest })
+  joinSentences(familyTrustNote(), t('You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.', { guest: guest || t('your guest') }))
 
 const NONE: ReadonlySet<string> = new Set()
 

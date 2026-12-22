@@ -600,7 +600,7 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
           </div>
           <p className="meta">{modeText(mode, guestName, botName, shared.length > 1)}</p>
           <p className="meta">{permissionsNote(guestName, botName, shared.length > 1)}</p>
-          <p className="meta">{shareRiskNote(guestName)}</p>
+          <p className="meta">{shareRiskNote(trimmed)}</p>
           <h3>{t('Bots')}</h3>
           {shared.map((each) => {
             const state = guest ? guestBotStatus(guest, each.id, rosterIds) : (readiness.known(each.id) ? 'present' : 'missing')

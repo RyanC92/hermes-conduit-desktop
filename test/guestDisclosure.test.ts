@@ -232,13 +232,27 @@ describe('owner Share disclosures', () => {
     const host = await shareSheet(client, twoBots)
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Add another bot"]')!.click())
     await settle()
-    await act(async () => document.querySelectorAll<HTMLElement>('.conduit-select-menu [role=option]')[1]!.click())
+    const picker = host.querySelector<HTMLButtonElement>('button[aria-label="Add another bot"]')!
+    const menu = document.getElementById(picker.getAttribute('aria-controls')!)!
+    const option = [...menu.querySelectorAll<HTMLElement>('[role=option]')].find((o) => o.textContent?.trim() === 'Zhongli')!
+    await act(async () => option.click())
     await settle()
     const form = host.querySelector('form')!
     expect(form.textContent).toContain(SHARED_MANY)
     expect(form.textContent).toContain(PERMISSIONS_MANY)
     expect(form.textContent).toContain(SHARE_RISK)
     expect(form.textContent).not.toContain('these bots\'s')
+  })
+
+  it('shows the lowercase fallback in the risk note before a name is typed', async () => {
+    const { client } = ownerClient()
+    const { ShareWithGuestSheet } = await import(/* @vite-ignore */ OWNER_GUESTS) as { ShareWithGuestSheet: never }
+    await mount(createElement(ShareWithGuestSheet, { bots, owner: 'Eric', client, onClose: () => undefined } as never))
+    const form = document.querySelector('.guest-owner-sheet form')!
+    expect(form.textContent).toContain('its provider may also process what your guest sends.')
+    expect(form.textContent).not.toContain('what Your guest sends')
+    await typeInto(form.querySelector('input')!, 'Mei')
+    expect(form.textContent).toContain(SHARE_RISK)
   })
 
   it('keeps the notices when inviting another device for an existing guest', async () => {
@@ -307,10 +321,12 @@ describe('guest disclosure translations', () => {
 
   it('keeps the hosted-model processing explicitly conditional in every language, on Join and Share', () => {
     const strings = catalog as Record<string, Record<string, string>>
-    const join = "Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send."
-    const share = 'Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.'
+    const join = "Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send."
+    const share = 'You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.'
+    const trust = 'Guest Access is for family members who trust each other.'
     expect(strings[join]!.en).toBeUndefined()
     expect(strings[share]!.en).toBeUndefined()
+    expect(strings[trust]!.en).toBeUndefined()
     expect(joinTrustNote()).toBe(TRUST)
     expect(privacyNote()).toBe(JOIN_PRIVACY)
     expect(shareRiskNote('Mei')).toBe(SHARE_RISK)
@@ -319,15 +335,51 @@ describe('guest disclosure translations', () => {
     for (const language of LANGUAGES.filter((l) => l !== 'en')) {
       expect(strings[join]![language], `${language}: Join disclosure`).toMatch(conditional[language])
       expect(strings[share]![language], `${language}: Share disclosure`).toMatch(conditional[language])
+      expect(strings[trust]![language], `${language}: family trust sentence`).toBeTruthy()
       expect(strings[TRUST]![language], `${language}: trust line`).toBeTruthy()
     }
     try {
       for (const language of LANGUAGES.filter((l) => l !== 'en')) {
         setLanguage(language)
         expect(privacyNote(), `${language}: Join disclosure renders translated`).not.toBe(JOIN_PRIVACY)
+        expect(privacyNote(), `${language}: Join opens with the shared trust sentence`).toContain(strings[trust]![language]!)
         expect(joinTrustNote(), `${language}: trust line renders translated`).not.toBe(TRUST)
         expect(shareRiskNote('Mei'), `${language}: Share disclosure renders translated`).not.toBe(SHARE_RISK)
+        expect(shareRiskNote('Mei'), `${language}: Share opens with the shared trust sentence`).toContain(strings[trust]![language]!)
         expect(shareRiskNote('Mei')).toContain('Mei')
+      }
+    } finally { setLanguage('en') }
+  })
+
+  it('keeps the family trust sentence in one catalog key both disclosures open with', () => {
+    const strings = catalog as Record<string, Record<string, string>>
+    const trust = 'Guest Access is for family members who trust each other.'
+    for (const language of LANGUAGES.filter((l) => l !== 'en')) {
+      const sentence = strings[trust]![language]!
+      expect(sentence, `${language}: family trust sentence`).toBeTruthy()
+      const repeats = Object.entries(strings).filter(([key, entry]) => key !== trust && (entry[language] ?? '').startsWith(sentence))
+      expect(repeats.map(([key]) => key), `${language}: keys repeating the family trust sentence`).toEqual([])
+    }
+    try {
+      setLanguage('en')
+      expect(privacyNote()).toBe(`${trust} ${JOIN_PRIVACY.slice(trust.length + 1)}`)
+      expect(shareRiskNote('Mei')).toBe(`${trust} ${SHARE_RISK.slice(trust.length + 1)}`)
+    } finally { setLanguage('en') }
+  })
+
+  it('keeps the unnamed guest lowercase in the risk note in every language', () => {
+    const strings = catalog as Record<string, Record<string, string>>
+    const empty = 'Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what your guest sends.'
+    expect(strings['your guest']!.en).toBeUndefined()
+    expect(shareRiskNote('')).toBe(empty)
+    try {
+      for (const language of LANGUAGES.filter((l) => l !== 'en')) {
+        setLanguage(language)
+        const lower = strings['your guest']![language]!
+        const capital = strings['Your guest']![language]!
+        expect(lower, `${language}: lowercase fallback`).toBeTruthy()
+        expect(shareRiskNote(''), `${language}: risk note takes the lowercase fallback`).toContain(lower)
+        if (lower !== capital) expect(shareRiskNote(''), `${language}: risk note has no capitalized fallback`).not.toContain(capital)
       }
     } finally { setLanguage('en') }
   })

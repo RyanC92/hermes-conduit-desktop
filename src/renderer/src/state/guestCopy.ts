@@ -34,9 +34,15 @@ export function sharingTitle(owner: string | null, bots: readonly GuestBotRow[])
 /** Before accepting an invite: only join if the person running Hermes is trusted. */
 export const joinTrustNote = () => t('Only join if you trust who runs Hermes.')
 
+/** The family trust sentence both guest disclosures open with: one catalog key, so a wording change is edited once. */
+export const familyTrustNote = () => t('Guest Access is for family members who trust each other.')
+
+/** Two translated sentences as one line: a space after Latin punctuation, none after a CJK full stop. */
+export const joinSentences = (first: string, rest: string) => (/[。！？]$/.test(first) ? first + rest : `${first} ${rest}`)
+
 /** Who can read what a guest sends, before accepting an invite. */
 export const privacyNote = () =>
-  t("Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.")
+  joinSentences(familyTrustNote(), t("Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send."))
 
 /** A join that didn't go through, in the person's words. */
 export function joinErrorMessage(code: string, owner: string | null): string {

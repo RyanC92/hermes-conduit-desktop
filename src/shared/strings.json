@@ -78359,20 +78359,35 @@
     "zh-Hans": "只有在你信任运行 Hermes 的人时才加入。",
     "zh-Hant": "只有在你信任執行 Hermes 的人時才加入。"
   },
-  "Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.": {
-    "de": "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Privat hält deine Chats aus der Chatliste des Gastgebers in Conduit heraus. Wer den Host verwaltet, kann Nachrichten und Dateien, die dessen Maschine verarbeitet, trotzdem lesen. Nutzt der Host ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was du sendest.",
-    "es": "El acceso de invitado es para familiares que confían entre sí. Privado mantiene tus chats fuera de la lista de chats del anfitrión en Conduit. La persona que administra el host aún puede leer los mensajes y archivos que procesa su máquina. Si el host usa un modelo de IA alojado, su proveedor también puede procesar lo que envías.",
-    "fr": "L'accès invité est destiné aux membres de la famille qui se font confiance. Privé garde vos discussions hors de la liste de discussions de l'hôte dans Conduit. La personne qui administre l'hôte peut toujours lire les messages et fichiers que sa machine traite. Si l'hôte utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que vous envoyez.",
-    "id": "Akses tamu untuk anggota keluarga yang saling memercayai. Pribadi menjaga obrolan Anda tetap di luar daftar obrolan pemilik host di Conduit. Administrator host tetap dapat membaca pesan dan file yang diproses mesinnya. Jika host menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang Anda kirim.",
-    "it": "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Privato tiene le tue chat fuori dall'elenco chat dell'host in Conduit. Chi amministra l'host può comunque leggere messaggi e file che la sua macchina elabora. Se l'host usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invii.",
-    "ja": "ゲストアクセスは、互いに信頼し合う家族向けです。プライベートでは、あなたのチャットは Conduit のホストのチャット一覧に表示されません。ホストの管理者は、そのマシンが処理するメッセージやファイルを引き続き読むことができます。ホストがホスト型 AI モデルを使っている場合、そのプロバイダーもあなたが送る内容を処理することがあります。",
-    "ko": "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 비공개 채팅은 Conduit의 호스트 채팅 목록에 표시되지 않습니다. 호스트 관리자는 해당 컴퓨터가 처리하는 메시지와 파일을 여전히 읽을 수 있습니다. 호스트가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 회원님이 보내는 내용을 처리할 수 있습니다.",
-    "pl": "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Prywatne czaty pozostają poza listą czatów gospodarza w Conduit. Osoba zarządzająca hostem nadal może czytać wiadomości i pliki przetwarzane przez jej komputer. Jeśli host korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyłasz.",
-    "pt-BR": "O acesso de convidado é para familiares que confiam uns nos outros. Privado mantém suas conversas fora da lista de conversas do host no Conduit. A pessoa que administra o host ainda pode ler mensagens e arquivos que a máquina dela processa. Se o host usar um modelo de IA hospedado, o provedor também pode processar o que você envia.",
-    "ru": "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Приватное скрывает ваши чаты из списка чатов хозяина в Conduit. Администратор хоста всё равно может читать сообщения и файлы, которые обрабатывает его машина. Если хост использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что вы отправляете.",
-    "tr": "Misafir erişimi birbirine güvenen aile üyeleri içindir. Özel, sohbetlerinizi Conduit'te hostun sohbet listesinin dışında tutar. Host yöneticisi, makinesinin işlediği mesajları ve dosyaları yine de okuyabilir. Host, barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı da gönderdiklerinizi işleyebilir.",
-    "zh-Hans": "访客访问适用于互相信任的家庭成员。私密聊天不会出现在 Conduit 中主机的聊天列表里。主机管理员仍可读取其机器处理的消息和文件。如果主机使用托管 AI 模型，其提供商也可能处理你发送的内容。",
-    "zh-Hant": "訪客存取適用於互相信任的家庭成員。私密聊天不會出現在 Conduit 中主機的聊天清單裡。主機管理員仍可讀取其機器處理的訊息和檔案。如果主機使用託管 AI 模型，其供應商也可能處理你傳送的內容。"
+  "Guest Access is for family members who trust each other.": {
+    "de": "Der Gastzugang ist für Familienmitglieder, die einander vertrauen.",
+    "es": "El acceso de invitado es para familiares que confían entre sí.",
+    "fr": "L'accès invité est destiné aux membres de la famille qui se font confiance.",
+    "id": "Akses tamu untuk anggota keluarga yang saling memercayai.",
+    "it": "L'accesso ospite è per i familiari che si fidano l'uno dell'altro.",
+    "ja": "ゲストアクセスは、互いに信頼し合う家族向けです。",
+    "ko": "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다.",
+    "pl": "Dostęp gościa jest dla członków rodziny, którzy sobie ufają.",
+    "pt-BR": "O acesso de convidado é para familiares que confiam uns nos outros.",
+    "ru": "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу.",
+    "tr": "Misafir erişimi birbirine güvenen aile üyeleri içindir.",
+    "zh-Hans": "访客访问适用于互相信任的家庭成员。",
+    "zh-Hant": "訪客存取適用於互相信任的家庭成員。"
+  },
+  "Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.": {
+    "de": "Privat hält deine Chats aus der Chatliste des Gastgebers in Conduit heraus. Wer den Host verwaltet, kann Nachrichten und Dateien, die dessen Maschine verarbeitet, trotzdem lesen. Nutzt der Host ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was du sendest.",
+    "es": "Privado mantiene tus chats fuera de la lista de chats del anfitrión en Conduit. La persona que administra el host aún puede leer los mensajes y archivos que procesa su máquina. Si el host usa un modelo de IA alojado, su proveedor también puede procesar lo que envías.",
+    "fr": "Privé garde vos discussions hors de la liste de discussions de l'hôte dans Conduit. La personne qui administre l'hôte peut toujours lire les messages et fichiers que sa machine traite. Si l'hôte utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que vous envoyez.",
+    "id": "Pribadi menjaga obrolan Anda tetap di luar daftar obrolan pemilik host di Conduit. Administrator host tetap dapat membaca pesan dan file yang diproses mesinnya. Jika host menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang Anda kirim.",
+    "it": "Privato tiene le tue chat fuori dall'elenco chat dell'host in Conduit. Chi amministra l'host può comunque leggere messaggi e file che la sua macchina elabora. Se l'host usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invii.",
+    "ja": "プライベートでは、あなたのチャットは Conduit のホストのチャット一覧に表示されません。ホストの管理者は、そのマシンが処理するメッセージやファイルを引き続き読むことができます。ホストがホスト型 AI モデルを使っている場合、そのプロバイダーもあなたが送る内容を処理することがあります。",
+    "ko": "비공개 채팅은 Conduit의 호스트 채팅 목록에 표시되지 않습니다. 호스트 관리자는 해당 컴퓨터가 처리하는 메시지와 파일을 여전히 읽을 수 있습니다. 호스트가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 회원님이 보내는 내용을 처리할 수 있습니다.",
+    "pl": "Prywatne czaty pozostają poza listą czatów gospodarza w Conduit. Osoba zarządzająca hostem nadal może czytać wiadomości i pliki przetwarzane przez jej komputer. Jeśli host korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyłasz.",
+    "pt-BR": "Privado mantém suas conversas fora da lista de conversas do host no Conduit. A pessoa que administra o host ainda pode ler mensagens e arquivos que a máquina dela processa. Se o host usar um modelo de IA hospedado, o provedor também pode processar o que você envia.",
+    "ru": "Приватное скрывает ваши чаты из списка чатов хозяина в Conduit. Администратор хоста всё равно может читать сообщения и файлы, которые обрабатывает его машина. Если хост использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что вы отправляете.",
+    "tr": "Özel, sohbetlerinizi Conduit'te hostun sohbet listesinin dışında tutar. Host yöneticisi, makinesinin işlediği mesajları ve dosyaları yine de okuyabilir. Host, barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı da gönderdiklerinizi işleyebilir.",
+    "zh-Hans": "私密聊天不会出现在 Conduit 中主机的聊天列表里。主机管理员仍可读取其机器处理的消息和文件。如果主机使用托管 AI 模型，其提供商也可能处理你发送的内容。",
+    "zh-Hant": "私密聊天不會出現在 Conduit 中主機的聊天清單裡。主機管理員仍可讀取其機器處理的訊息和檔案。如果主機使用託管 AI 模型，其供應商也可能處理你傳送的內容。"
   },
   "{guest} can see all your chats with these bots, including past ones. You can see theirs too.": {
     "de": "{guest} sieht alle deine Chats mit diesen Bots, auch frühere. Du siehst auch die Chats dieser Person.",
@@ -78419,19 +78434,34 @@
     "zh-Hans": "{guest} 可以在你的 Hermes 上、用你的密钥做 {bot} 的权限允许的事。",
     "zh-Hant": "{guest} 可以在你的 Hermes 上、用你的金鑰做 {bot} 的權限允許的事。"
   },
-  "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.": {
-    "de": "Der Gastzugang ist für Familienmitglieder, die einander vertrauen. Du kannst Nachrichten und Dateien, die dein Hermes verarbeitet, weiterhin lesen, auch in privaten Chats. Nutzt dein Hermes ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was {guest} sendet.",
-    "es": "El acceso de invitado es para familiares que confían entre sí. Puedes seguir leyendo los mensajes y archivos que procesa tu Hermes, incluso en chats privados. Si tu Hermes usa un modelo de IA alojado, su proveedor también puede procesar lo que envía {guest}.",
-    "fr": "L'accès invité est destiné aux membres de la famille qui se font confiance. Vous pouvez toujours lire les messages et fichiers que votre Hermes traite, même dans les discussions privées. Si votre Hermes utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que {guest} envoie.",
-    "id": "Akses tamu untuk anggota keluarga yang saling memercayai. Anda tetap dapat membaca pesan dan file yang diproses Hermes Anda, bahkan di obrolan Pribadi. Jika Hermes Anda menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang dikirim {guest}.",
-    "it": "L'accesso ospite è per i familiari che si fidano l'uno dell'altro. Puoi comunque leggere messaggi e file che il tuo Hermes elabora, anche nelle chat Private. Se il tuo Hermes usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invia {guest}.",
-    "ja": "ゲストアクセスは、互いに信頼し合う家族向けです。あなたの Hermes が処理するメッセージやファイルは、プライベートチャットでも引き続き読むことができます。あなたの Hermes がホスト型 AI モデルを使っている場合、そのプロバイダーも {guest} が送る内容を処理することがあります。",
-    "ko": "게스트 액세스는 서로 신뢰하는 가족을 위한 기능입니다. 내 Hermes가 처리하는 메시지와 파일은 비공개 채팅에서도 여전히 읽을 수 있습니다. 내 Hermes가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 {guest}이(가) 보내는 내용을 처리할 수 있습니다.",
-    "pl": "Dostęp gościa jest dla członków rodziny, którzy sobie ufają. Nadal możesz czytać wiadomości i pliki przetwarzane przez Twój Hermes, nawet na czatach prywatnych. Jeśli Twój Hermes korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyła {guest}.",
-    "pt-BR": "O acesso de convidado é para familiares que confiam uns nos outros. Você ainda pode ler mensagens e arquivos que o seu Hermes processa, mesmo em conversas privadas. Se o seu Hermes usar um modelo de IA hospedado, o provedor também pode processar o que {guest} envia.",
-    "ru": "Гостевой доступ предназначен для членов семьи, которые доверяют друг другу. Вы по-прежнему можете читать сообщения и файлы, которые обрабатывает ваш Hermes, даже в приватных чатах. Если ваш Hermes использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что отправляет {guest}.",
-    "tr": "Misafir erişimi birbirine güvenen aile üyeleri içindir. Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı {guest} kişisinin gönderdiklerini de işleyebilir.",
-    "zh-Hans": "访客访问适用于互相信任的家庭成员。即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 {guest} 发送的内容。",
-    "zh-Hant": "訪客存取適用於互相信任的家庭成員。即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 {guest} 傳送的內容。"
+  "You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what {guest} sends.": {
+    "de": "Du kannst Nachrichten und Dateien, die dein Hermes verarbeitet, weiterhin lesen, auch in privaten Chats. Nutzt dein Hermes ein gehostetes KI-Modell, kann dessen Anbieter auch verarbeiten, was {guest} sendet.",
+    "es": "Puedes seguir leyendo los mensajes y archivos que procesa tu Hermes, incluso en chats privados. Si tu Hermes usa un modelo de IA alojado, su proveedor también puede procesar lo que envía {guest}.",
+    "fr": "Vous pouvez toujours lire les messages et fichiers que votre Hermes traite, même dans les discussions privées. Si votre Hermes utilise un modèle d'IA hébergé, son fournisseur peut aussi traiter ce que {guest} envoie.",
+    "id": "Anda tetap dapat membaca pesan dan file yang diproses Hermes Anda, bahkan di obrolan Pribadi. Jika Hermes Anda menggunakan model AI yang dihosting, penyedianya juga dapat memproses apa yang dikirim {guest}.",
+    "it": "Puoi comunque leggere messaggi e file che il tuo Hermes elabora, anche nelle chat Private. Se il tuo Hermes usa un modello IA ospitato, anche il suo fornitore può elaborare ciò che invia {guest}.",
+    "ja": "あなたの Hermes が処理するメッセージやファイルは、プライベートチャットでも引き続き読むことができます。あなたの Hermes がホスト型 AI モデルを使っている場合、そのプロバイダーも {guest} が送る内容を処理することがあります。",
+    "ko": "내 Hermes가 처리하는 메시지와 파일은 비공개 채팅에서도 여전히 읽을 수 있습니다. 내 Hermes가 호스팅된 AI 모델을 사용하는 경우, 해당 제공업체도 {guest}이(가) 보내는 내용을 처리할 수 있습니다.",
+    "pl": "Nadal możesz czytać wiadomości i pliki przetwarzane przez Twój Hermes, nawet na czatach prywatnych. Jeśli Twój Hermes korzysta z hostowanego modelu AI, jego dostawca może również przetwarzać to, co wysyła {guest}.",
+    "pt-BR": "Você ainda pode ler mensagens e arquivos que o seu Hermes processa, mesmo em conversas privadas. Se o seu Hermes usar um modelo de IA hospedado, o provedor também pode processar o que {guest} envia.",
+    "ru": "Вы по-прежнему можете читать сообщения и файлы, которые обрабатывает ваш Hermes, даже в приватных чатах. Если ваш Hermes использует размещённую ИИ-модель, её провайдер тоже может обрабатывать то, что отправляет {guest}.",
+    "tr": "Hermes'inizin işlediği mesajları ve dosyaları özel sohbetlerde bile yine okuyabilirsiniz. Hermes'iniz barındırılan bir yapay zeka modeli kullanıyorsa sağlayıcısı {guest} kişisinin gönderdiklerini de işleyebilir.",
+    "zh-Hans": "即使是在私密聊天中，你仍可读取你的 Hermes 处理的消息和文件。如果你的 Hermes 使用托管 AI 模型，其提供商也可能处理 {guest} 发送的内容。",
+    "zh-Hant": "即使是在私密聊天中，你仍可讀取你的 Hermes 處理的訊息和檔案。如果你的 Hermes 使用託管 AI 模型，其供應商也可能處理 {guest} 傳送的內容。"
+  },
+  "your guest": {
+    "de": "dein Gast",
+    "es": "tu invitado",
+    "fr": "votre invité",
+    "id": "tamu Anda",
+    "it": "il tuo ospite",
+    "ja": "あなたのゲスト",
+    "ko": "내 게스트",
+    "pl": "twój gość",
+    "pt-BR": "seu convidado",
+    "ru": "ваш гость",
+    "tr": "misafiriniz",
+    "zh-Hans": "你的访客",
+    "zh-Hant": "你的訪客"
   }
 }
