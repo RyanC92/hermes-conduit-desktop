@@ -271,6 +271,14 @@ describe('the look a drawn page is told, after the phone', () => {
     }
   })
 
+  it('does not search the open elements for every ignored foreign template close or breakout', () => {
+    const count = 40000
+    const ignored = `<svg><template><foreignObject><div>${'<svg>'.repeat(count)}${'</template>'.repeat(count)}<head>`
+    expect(scanTags(ignored).head).toBeNull()
+    const breakouts = `${'<svg><foreignObject>'.repeat(count)}${'<svg><b>'.repeat(count)}<head>`
+    expect(scanTags(breakouts).head).toBeNull()
+  })
+
   it('stops the implied list walk at a special <search>, so its <dd> stays open like the parser’s (issue #2256)', () => {
     const sample = '<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>'
     const html = `<!doctype html>${sample}<html><head></head><body>x</body></html>`

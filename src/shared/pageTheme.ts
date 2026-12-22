@@ -233,6 +233,9 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
   const nesting: { name: string; space: 'svg' | 'math' | 'html' }[] = []
   // how many of each name are on it, so a closing tag that matches none never searches it
   const nested = new Map<string, number>()
+  // where the SVG or MathML <template>s stand on it: a `</template>` that closes none of them leaves the
+  // stack as it is, so a run of them must not search it each time
+  const foreignTemplates: number[] = []
   // HTML elements open outside foreign content, oldest first, with the nesting depth they belong to
   // Same-name links avoid walking the whole stack on unmatched closes or repeated head checks.
   const openHTML: { name: string; start: number; depth: number; previous: number | undefined }[] = []
@@ -245,6 +248,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
   const pop = (depth: number) => {
     for (const entry of nesting.slice(depth)) nested.set(entry.name, (nested.get(entry.name) ?? 1) - 1)
     nesting.length = depth
+    while (foreignTemplates.length && foreignTemplates[foreignTemplates.length - 1] >= depth) foreignTemplates.pop()
     while (openHTML.length && openHTML[openHTML.length - 1].depth > depth) dropLastHTML()
   }
   const push = (name: string, space: 'svg' | 'math' | 'html') => {
@@ -252,7 +256,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
     nested.set(name, (nested.get(name) ?? 0) + 1)
   }
   const atForeignElement = () => nesting.length > 0 && openHTML.at(-1)?.depth !== nesting.length
-  const innermostHTMLDepth = () => nesting.map(entry => entry.space).lastIndexOf('html') + 1
+  const innermostHTMLDepth = () => nesting.findLastIndex(entry => entry.space === 'html') + 1
   const closeHTML = (name: string, depth: number) => {
     const index = lastHTML.get(name)
     if (index !== undefined && openHTML[index].start >= templateFloor() && openHTML[index].depth === depth) {
@@ -338,10 +342,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
         : {}
     // `</template>` closes a <template> of the SVG or MathML's own when no HTML element opened since stands
     // between, as any foreign end tag does, and the HTML template around it stays open
-    const foreignTemplate =
-      closing && name === 'template' && (nested.get(name) ?? 0) > 0
-        ? nesting.map(entry => entry.name).lastIndexOf(name)
-        : -1
+    const foreignTemplate = closing && name === 'template' ? (foreignTemplates.at(-1) ?? -1) : -1
     const closesForeignTemplate =
       foreignTemplate >= 0 && foreignTemplate >= Math.max(openHTML.at(-1)?.depth ?? 0, templates.at(-1)?.depth ?? 0)
     if (name === 'template' && !closesForeignTemplate) {
@@ -404,14 +405,17 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
     }
     if (closing) {
       if ((nested.get(name) ?? 0) > 0 && (name !== 'template' || closesForeignTemplate)) {
-        const open = nesting.map(entry => entry.name).lastIndexOf(name)
+        const open = nesting.findLastIndex(entry => entry.name === name)
         if (open >= 0) pop(open)
       }
     } else if (!selfClosing) {
       if (mathTextForeign) push(name, 'math')
       else if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
       else if (foreign && integrationPoint(name, space, attrs)) push(name, 'html')
-      else if (foreign && name === 'template') push(name, space)
+      else if (foreign && name === 'template') {
+        foreignTemplates.push(nesting.length)
+        push(name, space)
+      }
     }
     if (!closing && templates.length === 0 && nesting.length === 0 && !foreign && end >= (verifyFrom ?? 0)) {
       if (name === 'head' && found.head === null) found.head = end

@@ -23,7 +23,7 @@ export interface RecallBody {
 // not at all, especially in GA, which carries no delegation text. It only keeps
 // the words out of recall, never changes the mode. After the phone's `staysLocal`.
 const ASK_FIRST_WORDS =
-  /^(?:(?:hey|so|ok|okay|well) ){0,2}(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop (?:checking(?: with me)?|asking(?: me)?)(?: before(?: you)? send(?:ing)?(?: \w+){1,3} to hermes)?(?: please)?$|send directly\b)/
+  /^(?:(?:hey|so|ok|okay|well) ){0,2}(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before(?:(?: you)? send(?:ing)?\b|(?: \w+){1,6} (?:to|with) hermes(?: please)?$)|stop (?:checking(?: with me)?|asking(?: me)?)(?: before(?: you)? send(?:ing)?(?: \w+){0,3} to hermes)?(?: please)?$|send directly\b(?! to (?!hermes\b)))/
 
 /** A request to hear a reply again, or whether Hermes answered. Kept close to
  * the verb and its object so an ordinary question like "What did I say that

@@ -49,6 +49,7 @@ describe('guest invites', () => {
     const bots = [{ id: 'furina', name: 'Furina' }, { id: 'furina', name: 'Again' }, { id: '', name: 'Nobody' },
       { id: ' nahida', name: 'Padded' }, { id: 'mona', name: '  ' }, { id: 'zhongli' }, null, { id: 'zhongli', name: 'Zhongli' }]
     expect(parseGuestInvite(encode({ ...vector.fields, bots }))?.bots).toEqual([{ id: 'furina', name: 'Furina' }, { id: 'zhongli', name: 'Zhongli' }])
+    expect(parseGuestInvite(encode({ ...vector.fields, bots: [{ id: '', name: 'Nobody' }] }))?.bots).toEqual([])
   })
 
   it('expiry', () => {
