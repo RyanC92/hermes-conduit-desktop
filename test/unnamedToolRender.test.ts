@@ -31,7 +31,7 @@ it.each(fixtures)('shows a title while running and completed: $label', async ({ 
     const state = applyEvent(done, { type: 'message.complete', payload: {} })
     const title = (snapshot: typeof active) => {
       const markup = renderToStaticMarkup(createElement(Transcript, {
-        state: snapshot, loading: false, error: null, display: { ...DEFAULT_DISPLAY, toolCards: true }
+        state: snapshot, loading: false, error: null, display: { ...DEFAULT_DISPLAY, toolCards: true, expandTools: true }
       }))
       const match = markup.match(/<span class="card-title">([^<]*)<\/span>/)
       expect(match).not.toBeNull()
