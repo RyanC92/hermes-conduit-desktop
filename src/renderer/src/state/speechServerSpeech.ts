@@ -14,8 +14,8 @@
  *
  * A server still pointed at another model would answer the reply instead of
  * reading it, so each response's transcript is checked against the words
- * sent. The first mismatch fails the reading, and it goes to this computer's
- * voice instead.
+ * sent. The first mismatch fails the reading. Only a failure before playback
+ * can hand the whole reply to this computer’s voice.
  */
 import { t } from '../../../shared/i18n'
 import { dashboardProfileQuery } from './dashboardProfile'
@@ -270,7 +270,7 @@ function decodePcm(base64: string): Int16Array {
  * speaks with this computer's: `done` settles when it ends, rejecting with
  * why the server couldn't; `stop` ends it at once.
  */
-export function speakWithSpeechServer(text: string, profile?: string): { done: Promise<void>; stop: () => void } {
+export function speakWithSpeechServer(text: string, profile?: string): { done: Promise<void>; stop: () => void; readonly started: boolean } {
   const ctx = new AudioContext({ sampleRate: SPEAK_SAMPLE_RATE })
   // A context can start suspended (a Live call holding the audio device is
   // one way), and then everything scheduled into it waits for the next click
@@ -280,6 +280,7 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
     if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
   }
   wake()
+  let firstStart: number | undefined
   let playUntil = 0
   let lastEnds: Promise<void> = Promise.resolve()
   let id: string | null = null
@@ -304,6 +305,7 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
       source.connect(ctx.destination)
       const at = Math.max(ctx.currentTime + 0.02, playUntil)
       source.start(at)
+      firstStart ??= at
       playUntil = at + buffer.duration
       lastEnds = new Promise(resolve => (source.onended = () => resolve()))
     }
@@ -330,10 +332,16 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
     .then(() => (stopped ? undefined : lastEnds))
     .finally(() => {
       stopListening()
-      void ctx.close().catch(() => undefined)
+      // Finish shutting down queued sources before another voice can take over.
+      return ctx.close().catch(() => undefined)
     })
   return {
     done,
+    get started() {
+      // The audio clock freezes on suspension and close. A scheduled buffer
+      // may still be waiting, and a later suspension cannot undo playback.
+      return firstStart !== undefined && ctx.currentTime >= firstStart
+    },
     stop: () => {
       stopped = true
       reading.stop()
@@ -344,7 +352,7 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
 
 /**
  * Speaks with this computer's voice or the speech server, as the profile
- * picked. A speech server that can't speak the reply hands it to this
+ * picked. A speech server that fails before playback hands the reply to this
  * computer's voice, as the phone hands it to the iPhone's; `note` hears why.
  */
 export function speakHere(
@@ -357,18 +365,20 @@ export function speakHere(
 ): { done: Promise<void>; stop: () => void } {
   if (output === 'computer') return speakOnComputer(text, undefined, rate)
   let stopped = false
-  let current = speakWithSpeechServer(text, profile)
-  const done = current.done.catch((e: unknown) => {
-    if (stopped || !computerCanSpeak()) throw e
+  const server = speakWithSpeechServer(text, profile)
+  let stopCurrent = server.stop
+  const done = server.done.catch((e: unknown) => {
+    if (stopped || server.started || !computerCanSpeak()) throw e
     note(`Speech server failed (${e instanceof Error ? e.message : 'error'}); speaking with this computer’s voice`)
-    current = speakOnComputer(text, undefined, rate)
-    return current.done
+    const computer = speakOnComputer(text, undefined, rate)
+    stopCurrent = computer.stop
+    return computer.done
   })
   return {
     done,
     stop: () => {
       stopped = true
-      current.stop()
+      stopCurrent()
     }
   }
 }
