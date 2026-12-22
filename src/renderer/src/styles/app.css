@@ -9171,7 +9171,7 @@ a.file-link:hover {
 
 .voice-call-round.on {
   background: var(--text);
-  color: var(--surface);
+  color: var(--backdrop);
 }
 
 .voice-call-round.end {
