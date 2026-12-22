@@ -648,6 +648,39 @@ describe('owner guests', () => {
     hook.unmount()
   })
 
+  it('forgets per-guest hook state once a list no longer names the guest, keeping the others', async () => {
+    const useOwnerGuests = await ownerHook() as unknown as (c: unknown) => OwnerModel & {
+      revoke: (id: string, chats: boolean) => Promise<boolean>; stopAgain: (id: string) => Promise<boolean>
+    }
+    let listed = [row({}), row({ id: 'g_other', commands: false })]
+    let deletes = 0
+    const { client } = recorder((method) => {
+      if (method === 'GET') return { guests: listed }
+      if (method === 'PATCH') throw new Error('storage_unavailable: nope')
+      if (method === 'DELETE') { deletes += 1; throw new Error('run_still_going: still stopping') }
+      return { ok: true }
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    await hook.result().setCommands('g_mei', true)
+    await hook.result().setCommands('g_other', true)
+    await settle()
+    expect(Object.keys(hook.result().errors).sort()).toEqual(['g_mei', 'g_other'])
+    expect(await hook.result().revoke('g_mei', false)).toBe(false)
+    await settle()
+    expect(hook.result().stillStopping.g_mei).toBeTruthy()
+    listed = [row({ id: 'g_other', commands: false })]
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_other'])
+    expect(hook.result().errors.g_other).toBeTruthy()
+    expect(hook.result().stillStopping).toEqual({})
+    expect(await hook.result().stopAgain('g_mei')).toBe(false)
+    expect(deletes).toBe(1)
+    hook.unmount()
+  })
+
   it('refuses a bot draft whose confirmed grant moved before send, without setup or PATCH', async () => {
     const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
       load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>

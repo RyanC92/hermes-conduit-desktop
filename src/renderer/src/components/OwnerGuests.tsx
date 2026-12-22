@@ -29,6 +29,15 @@ const seen = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale
 const sameIds = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined) =>
   !a || !b ? !a && !b : JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
 
+/** A record without the ids a newer list no longer names; the same object when nothing went. */
+const withoutGone = <T,>(all: Record<string, T>, keep: ReadonlySet<string>) => {
+  const gone = Object.keys(all).filter((id) => !keep.has(id))
+  if (!gone.length) return all
+  const next = { ...all }
+  for (const id of gone) delete next[id]
+  return next
+}
+
 /** A queued change invalidated by an earlier conflict: never send it on a rebased draft. */
 class DraftConflict extends GuestsError {
   constructor() { super('grant_changed') }
@@ -100,6 +109,13 @@ export function useOwnerGuests(client: OwnerClient) {
       }
       updateGuests(() => next)
       confirmed.current = nextConfirmed
+      // A guest a newer list no longer names (revoked elsewhere) keeps no per-guest hook state.
+      // Its last conflict error stays: it is the only word on why the guest went.
+      const present = new Set(next.map((g) => g.id))
+      for (const map of [sending, generation, epochs, again, waiting]) {
+        for (const id of [...map.current.keys()]) if (!present.has(id)) map.current.delete(id)
+      }
+      setStillStopping((all) => withoutGone(all, present))
       if (mine === loads.current) {
         setLoadError(incomplete ? guestsMessage(new GuestsError('incomplete_roster')) : null)
       }
@@ -373,12 +389,15 @@ export function GuestSheet({ guest, bots, owner, model, onClose }: {
   const soleStatus = soleId ? guestBotStatus(guest, soleId, rosterIds) : null
   const soleProblem = soleStatus === 'stale' || soleStatus === 'missing'
   const replacements = bots.filter((b) => !guest.bots.includes(b.id))
+  // A live roster bot with the stale grant's own key is not a replacement the switch
+  // can use: the stale grant keeps that key, so only another bot (or revoke) repairs it.
+  const sameKeyReplacement = soleStatus === 'stale' && soleId !== null && rosterIds.includes(soleId)
   const replacementsChecked = replacements.every((b) => {
     const status = readiness.status(b.id)
     return status === 'ready' || status === 'blocked'
   })
   const anyReplacementReady = replacements.some((b) => readiness.status(b.id) === 'ready')
-  const soleNote = !soleProblem ? null : !replacements.length
+  const soleNote = !soleProblem ? null : !replacements.length && !sameKeyReplacement
     ? (soleStatus === 'stale'
       ? t('This is {name}’s only bot, and it is no longer on this host. Add a bot to this host, or revoke this guest’s access.', { name: guest.name })
       : t('This is {name}’s only bot, and it isn’t in this bot list. Add a bot to this host, or revoke this guest’s access.', { name: guest.name }))

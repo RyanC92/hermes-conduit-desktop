@@ -519,6 +519,23 @@ describe('owner readiness', () => {
     expect(read.mock.calls.filter((c) => c[0] === 'PATCH').at(-1)).toEqual(['PATCH', '/api/plugins/conduit_push/guests/g_sam', { bots: ['default'], grant_revision: 'rev-2' }])
   })
 
+  it('points a sole stale bot with a same-key live bot to another bot, not to adding one', async () => {
+    const read = vi.fn((method: string, path: string) => {
+      if (method === 'PATCH') return { guest: { ...row, bots: ['mei'], stale_bots: ['mei'], grant_revision: 'rev-2' } }
+      if (path.startsWith(SETUP_PATH)) return ready('mei')
+      return { guests: [{ ...row, bots: ['mei'], stale_bots: ['mei'], grant_revision: 'rev-1' }] }
+    })
+    const render = await show(target(read), undefined, true)
+    await render([{ id: 'mei', name: 'New Mei' }])
+    await click('.guest-owner-row')
+    await settle()
+    const note = document.querySelector('.guest-readiness-note')?.textContent ?? ''
+    expect(note).toContain('Set up another bot')
+    expect(note).toContain('remove this one')
+    expect(note).not.toContain('Add a bot to this host')
+    expect(document.body.textContent).not.toContain('New Mei')
+  })
+
   it('device invite checks a hidden live bot missing from the roster and sends the guest revision', async () => {
     const hidden = { ...row, bots: ['default', 'hidden'], stale_bots: [], grant_revision: 'rev-1' }
     const read = vi.fn((_method: string, path: string) => {
