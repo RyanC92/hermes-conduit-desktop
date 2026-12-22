@@ -156,7 +156,11 @@ async function harness() {
   }
   const flush = () => new Promise(resolve => setTimeout(resolve, 20))
   const ask = async (window: { webContents: unknown }, phrases: string[] | null) => {
+    const sentPhrases = () => env.sent.filter(s => s.channel === IPC.wakePhrases).length
+    const before = sentPhrases()
     listen(window, phrases)
+    // Starting the listener reads the model's file first, which a busy machine takes its time over.
+    if (phrases) await vi.waitFor(() => expect(sentPhrases()).toBeGreaterThan(before))
     await flush()
   }
   const classic = (window: typeof mainWindow, action: string) => {
@@ -193,9 +197,8 @@ describe('Classic has one microphone owner', () => {
     expect(env.windows.find(h.isListener)).toBeUndefined()
     if (reason === 'end') h.classic(h.mainWindow, 'end')
     else h.mainWindow.webContents.emit(reason)
-    await h.flush()
+    await vi.waitFor(() => expect(phrasesHeard(h.IPC)).toEqual([['hey ana one'], ['hey ana one']]))
     expect(env.windows.filter(h.isListener)).toHaveLength(1)
-    expect(phrasesHeard(h.IPC)).toEqual([['hey ana one'], ['hey ana one']])
   })
 })
 
