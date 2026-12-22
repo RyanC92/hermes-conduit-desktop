@@ -32699,20 +32699,20 @@
     "zh-Hans": "要发送的消息",
     "zh-Hant": "要傳送的訊息"
   },
-  "That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit.": {
-    "de": "Diese Adresse gehört zu einem gespeicherten Dashboard, das Conduit nicht entsperren kann. Überprüfe den Schlüsselbund deines Systems und starte Conduit neu.",
-    "es": "Esta dirección pertenece a un panel guardado que Conduit no puede desbloquear. Revisa el llavero del sistema y reinicia Conduit.",
-    "fr": "Cette adresse appartient à un tableau de bord enregistré que Conduit ne peut pas déverrouiller. Vérifiez le trousseau du système et redémarrez Conduit.",
-    "id": "Alamat ini milik dasbor tersimpan yang tidak dapat dibuka oleh Conduit. Periksa penyimpanan kunci sistem dan mulai ulang Conduit.",
-    "it": "Questo indirizzo appartiene a una dashboard salvata che Conduit non riesce a sbloccare. Controlla il portachiavi di sistema e riavvia Conduit.",
-    "ja": "このアドレスは、Conduit がロックを解除できない保存済みダッシュボードのものです。システムのキーリングを確認し、Conduit を再起動してください。",
-    "ko": "이 주소는 Conduit에서 잠금을 해제할 수 없는 저장된 대시보드의 주소입니다. 시스템 키링을 확인하고 Conduit을 다시 시작하세요.",
-    "pl": "Ten adres należy do zapisanego pulpitu, którego Conduit nie może odblokować. Sprawdź systemowy pęk kluczy i uruchom ponownie Conduit.",
-    "pt-BR": "Esse endereço pertence a um painel salvo que o Conduit não consegue desbloquear. Verifique o chaveiro do sistema e reinicie o Conduit.",
-    "ru": "Этот адрес принадлежит сохранённой панели, которую Conduit не может разблокировать. Проверьте системную связку ключей и перезапустите Conduit.",
-    "tr": "Bu adres, Conduit’in kilidini açamadığı kayıtlı bir panoya ait. Sistem anahtarlığını kontrol edip Conduit’i yeniden başlatın.",
-    "zh-Hans": "此地址属于 Conduit 无法解锁的已保存仪表板。请检查系统密钥环并重新启动 Conduit。",
-    "zh-Hant": "此位址屬於 Conduit 無法解鎖的已儲存儀表板。請檢查系統鑰匙圈並重新啟動 Conduit。"
+  "That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit, or sign in again at its exact saved address.": {
+    "de": "Diese Adresse gehört zu einem gespeicherten Dashboard, das Conduit nicht entsperren kann. Überprüfe den Schlüsselbund deines Systems und starte Conduit neu oder melde dich erneut unter genau der gespeicherten Adresse an.",
+    "es": "Esta dirección pertenece a un panel guardado que Conduit no puede desbloquear. Revisa el llavero del sistema y reinicia Conduit, o vuelve a iniciar sesión en su dirección guardada exacta.",
+    "fr": "Cette adresse appartient à un tableau de bord enregistré que Conduit ne peut pas déverrouiller. Vérifiez le trousseau du système et redémarrez Conduit, ou reconnectez-vous à son adresse enregistrée exacte.",
+    "id": "Alamat ini milik dasbor tersimpan yang tidak dapat dibuka oleh Conduit. Periksa penyimpanan kunci sistem dan mulai ulang Conduit, atau masuk lagi di alamat tersimpannya yang persis.",
+    "it": "Questo indirizzo appartiene a una dashboard salvata che Conduit non riesce a sbloccare. Controlla il portachiavi di sistema e riavvia Conduit, oppure accedi di nuovo al suo indirizzo salvato esatto.",
+    "ja": "このアドレスは、Conduit がロックを解除できない保存済みダッシュボードのものです。システムのキーリングを確認して Conduit を再起動するか、保存されている正確なアドレスでもう一度サインインしてください。",
+    "ko": "이 주소는 Conduit에서 잠금을 해제할 수 없는 저장된 대시보드의 주소입니다. 시스템 키링을 확인하고 Conduit을 다시 시작하거나 저장된 정확한 주소로 다시 로그인하세요.",
+    "pl": "Ten adres należy do zapisanego pulpitu, którego Conduit nie może odblokować. Sprawdź systemowy pęk kluczy i uruchom ponownie Conduit albo zaloguj się ponownie pod jego dokładnym zapisanym adresem.",
+    "pt-BR": "Esse endereço pertence a um painel salvo que o Conduit não consegue desbloquear. Verifique o chaveiro do sistema e reinicie o Conduit, ou entre novamente no endereço salvo exato dele.",
+    "ru": "Этот адрес принадлежит сохранённой панели, которую Conduit не может разблокировать. Проверьте системную связку ключей и перезапустите Conduit или войдите снова по её точному сохранённому адресу.",
+    "tr": "Bu adres, Conduit’in kilidini açamadığı kayıtlı bir panoya ait. Sistem anahtarlığını kontrol edip Conduit’i yeniden başlatın veya tam olarak kayıtlı adresinden yeniden oturum açın.",
+    "zh-Hans": "此地址属于 Conduit 无法解锁的已保存仪表板。请检查系统密钥环并重新启动 Conduit，或在其保存的确切地址重新登录。",
+    "zh-Hant": "此位址屬於 Conduit 無法解鎖的已儲存儀表板。請檢查系統鑰匙圈並重新啟動 Conduit，或在其儲存的確切位址重新登入。"
   },
   "That address is already saved as another dashboard, so the connection was not changed. Switch to it, or sign out of it first.": {
     "de": "Diese Adresse ist bereits als anderes Dashboard gespeichert, daher wurde die Verbindung nicht geändert. Wechsle zu ihm oder melde dich zuerst davon ab.",

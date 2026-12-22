@@ -548,7 +548,7 @@ export class Connection {
       const url = normalizeBaseUrl(request.url)
       moving = hostOnOtherScheme(this.hosts().map(host => host.url), url)
       // An exact re-login is still possible. A scheme move needs the original row.
-      if (hostOnOtherScheme(this.deps.store.lockedUrls?.() ?? [], url)) return { ok: false, error: t('That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit.') }
+      if (hostOnOtherScheme(this.deps.store.lockedUrls?.() ?? [], url)) return { ok: false, error: t('That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit, or sign in again at its exact saved address.') }
     } catch {
       // Not an address: the sign-in says so.
     }
@@ -588,7 +588,7 @@ export class Connection {
     const locked = this.deps.store.lockedUrls?.() ?? []
     if (locked.includes(url) || hostOnOtherScheme(locked, url)) {
       // No savedAs: the repair screen must not offer Switch to a locked dashboard.
-      return { ok: false, error: t('That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit.') }
+      return { ok: false, error: t('That address belongs to a saved dashboard that Conduit can’t unlock. Check your system keyring and restart Conduit, or sign in again at its exact saved address.') }
     }
     // Another host's address on the other scheme is that host's too (shared/hostAddress.ts).
     const owner = url === from ? null : this.deps.store.get?.(url) ? url : hostOnOtherScheme(this.hosts().map(host => host.url).filter(saved => saved !== from), url)

@@ -100,9 +100,45 @@ it.each([host.url, 'http://one.example'])('refuses an edit onto a locked host at
   const connection = new Connection({ store: createFileStore(), fetch, createSocket, onStatus: vi.fn(), onEvent: vi.fn() })
   const result = await connection.editHost(open.url, { url, method: 'open' })
   expect(result).toEqual({ ok: false, error: expect.stringContaining('keyring') })
-  if (url !== host.url) expect(await connection.signIn({ url, method: 'open' })).toMatchObject({ ok: false })
+  expect(result.ok ? '' : result.error).toContain('sign in again at its exact saved address')
+  if (url !== host.url) {
+    const refused = await connection.signIn({ url, method: 'open' })
+    expect(refused).toMatchObject({ ok: false })
+    expect(refused.ok ? '' : refused.error).toContain('sign in again at its exact saved address')
+  }
   expect(fetch).not.toHaveBeenCalled()
   expect(createSocket).not.toHaveBeenCalled()
+})
+
+it('lets an exact-address re-login of a locked host dial, keep the token in memory, and leave the old ciphertext for the keyring’s return', async () => {
+  const first = createFileStore()
+  first.save(host)
+  mock.backend.mockReturnValue('basic_text')
+  const store = createFileStore()
+  expect(store.list!()).toEqual([])
+  expect(store.lockedUrls!()).toEqual([host.url])
+  mock.encrypt.mockClear()
+  const fetch = vi.fn(async () => new Response(null, { status: 401 }))
+  const socketUrls: string[] = []
+  const createSocket = vi.fn((url: string) => {
+    socketUrls.push(url)
+    const socket = Object.assign(new EventTarget(), { readyState: 0, send: () => {}, close: () => {} })
+    setTimeout(() => {
+      socket.readyState = 1
+      socket.dispatchEvent(new Event('open'))
+    }, 0)
+    return socket as never
+  })
+  const connection = new Connection({ store, fetch, createSocket, onStatus: vi.fn(), onEvent: vi.fn() })
+  expect(await connection.signIn({ url: host.url, method: 'token', token: 'fresh' })).toEqual({ ok: true })
+  expect(socketUrls).toEqual(['wss://one.example/api/ws?token=fresh'])
+  expect(fetch).not.toHaveBeenCalled()
+  expect(mock.encrypt).not.toHaveBeenCalled()
+  expect(store.get!(host.url)).toMatchObject({ url: host.url, token: 'fresh' })
+  mock.backend.mockReturnValue('unknown')
+  const recovered = createFileStore()
+  expect(recovered.get!(host.url)).toMatchObject(host)
+  expect(recovered.get!(host.url)?.token).toBe('fixture')
 })
 
 it('honors sign-out after backend loss without discarding another host', () => {
