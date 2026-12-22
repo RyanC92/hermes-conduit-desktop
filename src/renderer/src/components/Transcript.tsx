@@ -3,7 +3,7 @@ import { useEnterSends } from '../state/returnKey'
 import { drawKeys } from '../state/drawKeys'
 import { chatScaleNow, keepPlaceOnScale, rescaledTop } from '../state/chatScale'
 import { flushSync } from 'react-dom'
-import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines, withoutDrawnCards } from '../state/media'
+import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
@@ -32,7 +32,7 @@ import { viewedType } from '@shared/viewFileRules'
 import { sentTime } from '../state/sentTime'
 import { passageRange } from '../state/passageRange'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, givenBackSource, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, quoteForms, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, givenBackSource, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -347,7 +347,8 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
       const next: { n: number; x: number; y: number }[] = []
       for (const mark of marks) {
         // Only a drawn row: a mark never opens the window or unpins the reader from the latest.
-        const row = drawnRowElement(container, mark.source)
+        const drawn = drawnRowElement(container, mark.source)
+        const row = drawn?.matches('.cron-report') ? drawn.querySelector<HTMLElement>('[data-quote-source]') : drawn
         if (!row) continue
         const range = mark.passage ? passageRange(row, mark.text, mark.at) : null
         if (mark.passage && !range) continue
@@ -860,7 +861,7 @@ interface ItemProps {
   face?: (moving: boolean) => React.ReactNode
   onQuote?: (request: QuoteRequest) => void
   /** The card's click for a quote, when the quoted reply is loaded. */
-  jump: (quote: string) => (() => void) | undefined
+  jump: (quote: string, before: string) => (() => void) | undefined
   /** ⋯'s Retry, on the newest reply while it answers the last message sent. */
   onRetry?: () => void
   /** ⋯'s Edit and resend on this message of yours. */
@@ -994,7 +995,7 @@ function FoldedMarkdown({ text, lines }: { text: string; lines: number }) {
 }
 
 /** A scheduled job's report the bot was only shown, after the phone's CronReportCard: folded to a preview, Show all opens it. */
-export function CronReportCard({ job, report, acted, at }: { job: string; report: string; acted?: boolean; at?: number }) {
+export function CronReportCard({ rowKey, job, report, acted, at }: { rowKey: string; job: string; report: string; acted?: boolean; at?: number }) {
   // Settings > Chat > Open reports in full sets where it starts; Show all and Show less still fold one.
   const opensInFull = useCronReportsOpenInFull()
   const [tapped, setTapped] = useState<boolean | null>(null)
@@ -1005,7 +1006,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
   const oneLine = acted && !open
   const meta = `${t('Scheduled job report')}${at ? ` · ${clock(at)}` : ''}`
   return (
-    <div className={oneLine ? 'cron-report one-line' : 'cron-report'}>
+    <div className={oneLine ? 'cron-report one-line' : 'cron-report'} data-key={rowKey}>
       <div className="cron-report-head">
         <Icon name="clock" />
         <strong>{job}</strong>
@@ -1019,7 +1020,7 @@ export function CronReportCard({ job, report, acted, at }: { job: string; report
       </div>
       {oneLine ? null : (
         <>
-          {report ? <div className="cron-report-body">{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
+          {report ? <div className="cron-report-body" data-quote-source={open ? rowKey : undefined}>{open ? <Reply text={shown} /> : <FoldedMarkdown text={folded} lines={6} />}</div> : null}
           <span className="meta">{meta}</span>
         </>
       )}
@@ -1259,8 +1260,8 @@ const Item = memo(function Item({
               <span className="reply-name">{inboundAuthor.name}</span>
             </span>
           ) : null}
-          {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
-          {parts ? <QuotedParts name={author} parts={parts.parts} onJump={jump} /> : null}
+          {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote, item.key)} /> : null}
+          {parts ? <QuotedParts name={author} parts={parts.parts} onJump={quote => jump(quote, item.key)} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
           <UserWords words={words} />
           {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
@@ -1430,7 +1431,7 @@ const Item = memo(function Item({
     case 'call':
       return <CallCard startedAt={item.startedAt} endedAt={item.endedAt} onOpen={onOpenCall ? () => onOpenCall(item.callId) : undefined} />
     case 'cron':
-      return <CronReportCard job={item.job} report={item.report} acted={item.acted} at={item.at} />
+      return <CronReportCard rowKey={item.key} job={item.job} report={item.report} acted={item.acted} at={item.at} />
     case 'event':
       return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
@@ -1635,6 +1636,17 @@ function ReviewRun({ count, children }: { count: number; children: React.ReactNo
   )
 }
 
+/** Sent cards and restored chips look in report bodies, never the job name or delivery wrapper. */
+function quoteSources(items: readonly TranscriptItem[], before?: string) {
+  const sources: { key: string; text: string; passageOnly?: boolean }[] = []
+  for (const item of items) {
+    if (item.key === before) break
+    if (item.kind === 'assistant' && !item.streaming) sources.push({ key: item.key, text: item.text })
+    if (item.kind === 'cron') sources.push({ key: item.key, text: cronReportMediaTags(item.report), passageOnly: true })
+  }
+  return sources
+}
+
 /** The reply's words are streaming in: they are the sign of life, and the status line steps aside, as on the phone. */
 function replyStreams(items: readonly TranscriptItem[]): boolean {
   const last = items[items.length - 1]
@@ -1750,7 +1762,7 @@ export function Transcript({
   // A quote given back with no row is marked on the reply it's found in (issue 4524).
   const quoteMarks = useMemo(() => {
     if (deskMarks.every(m => m.source)) return deskMarks
-    const replies = state.items.flatMap(i => (i.kind === 'assistant' && !i.streaming ? [{ key: i.key, text: i.text }] : []))
+    const replies = quoteSources(state.items)
     return deskMarks.flatMap((m): QuoteMark[] => {
       if (m.source) return [m]
       const found = givenBackSource(m.text, replies)
@@ -1996,24 +2008,13 @@ export function Transcript({
   latest.current = { ...latest.current, state, actions, onQuote, onCommand, onOpenCall, onReact, onBranch, retry, edit }
   const stable = useMemo(
     () => ({
-      jump: (quote: string) => {
-        const replies = latest.current.state.items.filter(i => i.kind === 'assistant')
-        // The whole reply, else the one a selected passage came from.
-        const forms = quoteForms(quote)
-        const target =
-          replies.find(i => {
-            const words = withoutDrawnCards(i.text)
-            return forms.some(form => sameQuotedText(words, form))
-          }) ??
-          replies.find(i => {
-            const words = withoutDrawnCards(i.text)
-            return forms.some(form => holdsPassage(words, form))
-          })
+      jump: (quote: string, before: string) => {
+        const target = givenBackSource(quote, quoteSources(latest.current.state.items, before))
         if (!target) return undefined
         return () => {
           // As a pin's jump does: the window it opens isn't given back as the reader at the bottom's.
           pinned.current = false
-          revealMessage(scroller.current, target.key)
+          revealMessage(scroller.current, target.source)
         }
       },
       quote: (request: QuoteRequest) => latest.current.onQuote?.(request),
@@ -2257,14 +2258,14 @@ export function Transcript({
   }
   latest.current.togglePin = togglePin
 
-  // Right-click on text selected in a finished reply: Copy, Quote, and Pin or Unpin for the passage.
+  // Right-click in a finished reply or expanded report: Copy and Quote. Only replies can be pinned.
   // Right-click on one of the chat's own notes: Copy and Remove (issue 3696).
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; at?: number; note?: true } | null>(null)
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), [])
   const onContextMenu = (e: React.MouseEvent) => {
     const selected = replySelection()
-    const item = selected && state.items.find(i => i.key === selected.key && i.kind === 'assistant')
-    if (selected && item && item.kind === 'assistant' && !item.streaming) {
+    const item = selected && state.items.find(i => i.key === selected.key)
+    if (selected && item && (item.kind === 'cron' || (item.kind === 'assistant' && !item.streaming))) {
       e.preventDefault()
       setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}) })
       return

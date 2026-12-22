@@ -38,6 +38,8 @@ describe('several quotes', () => {
       { key: 'r3', text: 'Also: rotate the keys every month.' }
     ]
     expect(givenBackSource('Whole answer', replies)).toEqual({ source: 'r2', passage: false })
+    const report = { key: 'report', text: 'Whole answer', passageOnly: true }
+    expect(givenBackSource('Whole answer', [...replies, report])).toEqual({ source: 'report', passage: true })
     expect(givenBackSource('the keys every', replies)).toEqual({ source: 'r3', passage: true })
     expect(givenBackSource('Rotate the keys every month.', replies)).toEqual({ source: 'r1', passage: false })
     expect(givenBackSource('nowhere at all', replies)).toBeNull()

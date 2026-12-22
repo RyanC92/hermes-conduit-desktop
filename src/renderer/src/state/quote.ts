@@ -314,12 +314,12 @@ export function ownWords(content: string): string {
  */
 export function givenBackSource(
   text: string,
-  replies: readonly { key: string; text: string }[]
+  replies: readonly { key: string; text: string; passageOnly?: boolean }[]
 ): { source: string; passage: boolean; at?: number } | null {
   const quotes = quoteForms(text)
   for (let i = replies.length - 1; i >= 0; i--) {
     const reply = withoutDrawnCards(replies[i]!.text)
-    if (quotes.some(quote => sameQuotedText(reply, quote))) return { source: replies[i]!.key, passage: false }
+    if (quotes.some(quote => sameQuotedText(reply, quote))) return { source: replies[i]!.key, passage: !!replies[i]!.passageOnly }
   }
   for (let i = replies.length - 1; i >= 0; i--) {
     const reply = withoutDrawnCards(replies[i]!.text)
