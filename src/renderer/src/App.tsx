@@ -1026,8 +1026,8 @@ function Shell({
       setLinkRequest({ url, at: Date.now() })
       setSection('settings')
     }
-    return window.conduit.onLinkUrl(open)
-  }, [openNewChatLink])
+    return window.conduit.onLinkUrl(status.url ?? '', open)
+  }, [openNewChatLink, status.url])
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})
   runShortcut.current = action => {
     // The Mac menu consumes these keys before the renderer sees keydown.

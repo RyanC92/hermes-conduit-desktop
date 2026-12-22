@@ -785,8 +785,9 @@ export interface ConduitApi {
   studioBesideNote(id: string, note: { frame: number; text: string; host: string; profile: string }): Promise<{ ok: boolean; why?: string }>
   /** A production changed (renders, agents, notes): the tab reads it again. */
   onStudioBesideChanged(listener: (id: string) => void): () => void
-  /** Pending and incoming Link invites and new chats, taken only by the main window. */
-  onLinkUrl(listener: (url: string) => void): () => void
+  /** Pending and incoming Link invites and new chats, taken only by the main window. `host` is the dashboard the
+   * subscription belongs to: a link taken for one host is not handed to another host's Shell (listenPending.ts). */
+  onLinkUrl(host: string, listener: (url: string) => void): () => void
   /** A ringing call as a system notification with Answer and Decline on it (issue 1391; main/callNotice.ts). */
   callNotice: {
     show(notice: CallNotice): void
