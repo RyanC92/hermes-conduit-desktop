@@ -2232,7 +2232,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
    */
   const reactingTo = useRef(new Map<string, number>())
   const react = useCallback(async (key: string, emoji: string | null) => {
-    const sid = liveId.current
+    let sid = liveId.current
+    const ticket = request.current
+    const { storedId: stored, profile } = chatRef.current
     const state = transcriptRef.current
     const target = reactionTarget(state, key)
     const item = state.items.find(i => i.key === key)
@@ -2243,10 +2245,45 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     const attempt = (reactingTo.current.get(key) ?? 0) + 1
     reactingTo.current.set(key, attempt)
     dispatch({ type: 'reactions', key, reactions: applyingReaction(previous, pick) })
+    const current = () => !gone.current && ticket === request.current && reactingTo.current.get(key) === attempt
+    const scope = profile ? { profile } : {}
+    const save = () => sendRpc<{ row_id?: unknown; reactions?: unknown }>('message.react', {
+      session_id: sid, ...scope, author: 'user', emoji: pick, ...target
+    })
+    // Only an explicit refusal proves the toggle didn't land. A lost answer is not safe to replay.
+    const missing = (e: unknown) => e instanceof GatewayError && e.code === 4001 && (
+      (e.reason ?? e.message) === 'not_found' || (e.reason == null && e.message.toLowerCase() === 'session not found')
+    )
+    let retried = false
     try {
-      // Name the profile that opened this live session so Hermes finds its chat.
-      const result = (await gateway.rpc('message.react', { session_id: sid, ...(chatRef.current.profile ? { profile: chatRef.current.profile } : {}), author: 'user', emoji: pick, ...target })) as { row_id?: unknown; reactions?: unknown }
-      if (liveId.current !== sid || reactingTo.current.get(key) !== attempt) return
+      const result = await save().catch(async error => {
+        if (!missing(error) || !current() || liveId.current !== sid || !stored || transcriptRef.current.running) throw error
+        const resumed = await sendRpc<ResumeResult>('session.resume', {
+          session_id: stored, ...scope, cols: 96, source: 'desktop', omit_messages: true
+        }).catch(() => null)
+        if (!current() || liveId.current !== sid || transcriptRef.current.running || !resumed?.session_id?.trim() ||
+            (resumed.stored_session_id != null && resumed.stored_session_id !== stored)) throw error
+        sid = resumed.session_id
+        liveId.current = sid
+        noteChatSession(stored, sid)
+        // Another device may have started a turn on the refreshed runtime.
+        // Include its prefix now and read back the whole exchange on completion.
+        followedLive.current = resumed.running === true
+        if (resumed.running === true) {
+          gapPending.current = true
+          // Even a turn with no delta yet owns its final row, never an earlier reply.
+          const drawn = transcriptRef.current
+          const joined = { ...drawn, running: true, turnFrom: drawn.items.length }
+          dispatch({ type: 'reset', state: withInflight(joined, resumed) })
+        }
+        setChat(c => ({ ...c, liveId: resumed.session_id }))
+        // A reset can hide the old row. Never substitute matching text or a moving newest reply.
+        const now = reactionTarget(transcriptRef.current, key)
+        if (!('row_id' in target) || !now || !('row_id' in now) || now.row_id !== target.row_id) throw error
+        retried = true
+        return save()
+      })
+      if (!current()) return
       const rowId = typeof result?.row_id === 'number' ? result.row_id : undefined
       // "The newest reply" is named when Hermes takes the call: keep the answer only for the reply it still is.
       if ('newest_role' in target && rowId) {
@@ -2259,13 +2296,16 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       }
       dispatch({ type: 'reactions', key, reactions: reactionsFrom(result?.reactions), rowId })
     } catch (e) {
-      if (liveId.current !== sid || reactingTo.current.get(key) !== attempt) return
+      if (!current()) return
       const now = transcriptRef.current.items.find(i => i.key === key)
       const others = (now?.kind === 'assistant' ? (now.reactions ?? []) : []).filter(r => r.author !== 'user')
       dispatch({ type: 'reactions', key, reactions: mine ? [...others, mine] : others })
-      dispatch({ type: 'notice', text: t("Your reaction wasn't saved. {error}", { error: e instanceof Error ? e.message : String(e) }), tone: 'error' })
+      const reason = missing(e)
+        ? retried ? t('Hermes can’t find this reply. Try a newer reply.') : t('Reopen this chat and try again.')
+        : e instanceof Error ? e.message : String(e)
+      dispatch({ type: 'notice', text: t("Your reaction wasn't saved. {error}", { error: reason }), tone: 'error' })
     }
-  }, [])
+  }, [sendRpc])
 
   /**
    * The stored page before the chat's drawn rows, drawn above them: the reader

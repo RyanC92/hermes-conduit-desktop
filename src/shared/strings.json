@@ -43139,6 +43139,36 @@
     "zh-Hans": "{name} 用 {emoji} 做出了回应",
     "zh-Hant": "{name} 以 {emoji} 回應"
   },
+  "Reopen this chat and try again.": {
+    "de": "Öffne diesen Chat erneut und versuche es noch einmal.",
+    "es": "Vuelve a abrir este chat e inténtalo de nuevo.",
+    "fr": "Rouvrez cette discussion et réessayez.",
+    "id": "Buka kembali obrolan ini dan coba lagi.",
+    "it": "Riapri questa chat e riprova.",
+    "ja": "このチャットを開き直して、もう一度お試しください。",
+    "ko": "이 채팅을 다시 열고 다시 시도하세요.",
+    "pl": "Otwórz ponownie ten czat i spróbuj jeszcze raz.",
+    "pt-BR": "Reabra esta conversa e tente novamente.",
+    "ru": "Откройте этот чат заново и повторите попытку.",
+    "tr": "Bu sohbeti yeniden açıp tekrar deneyin.",
+    "zh-Hans": "请重新打开此聊天并重试。",
+    "zh-Hant": "請重新開啟此聊天並再試一次。"
+  },
+  "Hermes can’t find this reply. Try a newer reply.": {
+    "de": "Hermes findet diese Antwort nicht. Versuche es mit einer neueren Antwort.",
+    "es": "Hermes no encuentra esta respuesta. Prueba con una más reciente.",
+    "fr": "Hermes ne trouve pas cette réponse. Essayez une réponse plus récente.",
+    "id": "Hermes tidak dapat menemukan balasan ini. Coba balasan yang lebih baru.",
+    "it": "Hermes non trova questa risposta. Prova con una più recente.",
+    "ja": "この返信は Hermes で見つかりません。新しい返信でお試しください。",
+    "ko": "Hermes에서 이 답변을 찾을 수 없습니다. 더 최근 답변에 시도하세요.",
+    "pl": "Hermes nie może znaleźć tej odpowiedzi. Spróbuj z nowszą odpowiedzią.",
+    "pt-BR": "O Hermes não encontra esta resposta. Tente uma mais recente.",
+    "ru": "Hermes не может найти этот ответ. Попробуйте более новый ответ.",
+    "tr": "Hermes bu yanıtı bulamıyor. Daha yeni bir yanıt deneyin.",
+    "zh-Hans": "Hermes 找不到此回复。请尝试更新的回复。",
+    "zh-Hant": "Hermes 找不到此回覆。請嘗試較新的回覆。"
+  },
   "Your reaction wasn't saved. {error}": {
     "de": "Deine Reaktion wurde nicht gespeichert. {error}",
     "es": "No se guardó tu reacción. {error}",
