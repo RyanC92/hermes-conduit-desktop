@@ -222,6 +222,25 @@ describe('the look a drawn page is told, after the phone', () => {
     expect(withPrelude(block, 'P')).toBe(block.replace('</head>', 'P</head>'))
   })
 
+  it('keeps a paragraph open past a <button> when a block starts, so the earlier CDATA head wins over a later head', () => {
+    const sample = '<svg><foreignObject><p><button><div></div><![CDATA[y > </foreignObject></svg><head>]]></button></p></foreignObject></svg>'
+    const page = `<!doctype html>${sample}<html><head></head><body>x</body></html>`
+    // `button` is in the parser's button scope, so the block start leaves <p> open: the CDATA is a bogus comment
+    // and its <head> is real. Without `button` in BUTTON_SCOPE the paragraph closes, the CDATA is text and the
+    // page's later head would be picked instead.
+    expect(scanTags(page).head).toBe(page.indexOf('<head>') + 6)
+    expect(withPrelude(page, 'P')).toBe(page.replace('<head>', '<head>P'))
+  })
+
+  it('places the prelude by the table paragraph rule: quirks mode keeps the paragraph, standards mode closes it', () => {
+    const sample = '<svg><foreignObject><p><table></table><![CDATA[y > </foreignObject></svg><head>]]></foreignObject></svg><html><head>'
+    // No doctype is quirks mode: <table> stays inside <p>, the CDATA is a bogus comment and the first head is real.
+    expect(scanTags(sample).head).toBe(sample.indexOf('<head>') + 6)
+    // A leading doctype is standards mode: <table> closes <p>, the CDATA is text and the page's own head wins.
+    const standard = `<!doctype html>${sample}`
+    expect(scanTags(standard).head).toBe(standard.lastIndexOf('<head>') + 6)
+  })
+
   it('handles deep blocks both without a paragraph and with one beyond a button boundary', () => {
     const blocks = '<div>'.repeat(40000)
     for (const prefix of ['', '<p><button>']) {
