@@ -26,6 +26,15 @@ function rule(selector: string): string {
 }
 
 describe('buttons draw in the app’s styles', () => {
+  it('keeps Live Pages card backgrounds on the plugin palette in either system appearance', () => {
+    // A single-palette plugin can supply white text even in light mode.
+    // Include overrides nested in media queries as well as the base rule.
+    const backgrounds = [...css.matchAll(/[^{}]*\.live-page-row\b[^{}]*\{([^{}]*)\}/g)]
+      .flatMap(([, body]) => [...body!.matchAll(/\bbackground(?:-color)?:\s*([^;}]+)/g)].map(match => match[1]!.trim()))
+    expect(backgrounds).toContain('var(--surface)')
+    for (const color of backgrounds) expect(color).toMatch(/^(?:transparent|var\(--[\w-]+\))$/)
+  })
+
   // Inbox, its feeds and Live Pages once used iconbtn and btn, which no stylesheet defined, so Chromium drew grey boxes.
   it('gives every button with a written class list at least one class a stylesheet defines', () => {
     const bare: string[] = []

@@ -84,14 +84,15 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     setWakeupsInput(null)
   }, [settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
 
-  // Hidden with Work or Coordination off: numbers not applied go, also the ones typed over a saved Custom pair.
+  // Hidden with Work or Coordination off: numbers not applied go, also the ones typed over a saved Custom pair. Only
+  // once that's saved: a save that fails brings them back.
   const budgetHidden = settings?.policy === 'off' || settings?.coordination === 'off'
   useEffect(() => {
-    if (!budgetHidden) return
+    if (!budgetHidden || saving) return
     setCustomBudgetOpen(false)
     setReadsInput(null)
     setWakeupsInput(null)
-  }, [budgetHidden])
+  }, [budgetHidden, saving])
 
   const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>): Promise<boolean> => {
     if (!settings || saving) return false

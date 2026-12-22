@@ -78463,5 +78463,35 @@
     "tr": "misafiriniz",
     "zh-Hans": "你的访客",
     "zh-Hant": "你的訪客"
+  },
+  "Gallery view": {
+    "de": "Galerieansicht",
+    "es": "Vista de galería",
+    "fr": "Vue galerie",
+    "id": "Tampilan galeri",
+    "it": "Vista galleria",
+    "ja": "ギャラリー表示",
+    "ko": "갤러리 보기",
+    "pl": "Widok galerii",
+    "pt-BR": "Visualização em galeria",
+    "ru": "Галерея",
+    "tr": "Galeri görünümü",
+    "zh-Hans": "画廊视图",
+    "zh-Hant": "圖庫顯示方式"
+  },
+  "List view": {
+    "de": "Listenansicht",
+    "es": "Vista de lista",
+    "fr": "Vue liste",
+    "id": "Tampilan daftar",
+    "it": "Vista elenco",
+    "ja": "リスト表示",
+    "ko": "목록 보기",
+    "pl": "Widok listy",
+    "pt-BR": "Visualização em lista",
+    "ru": "Список",
+    "tr": "Liste görünümü",
+    "zh-Hans": "列表视图",
+    "zh-Hant": "列表顯示方式"
   }
 }

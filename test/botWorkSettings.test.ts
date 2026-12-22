@@ -345,6 +345,15 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     expect(posts().every(call => !('watch_budget' in (call.body as object)))).toBe(true)
   })
 
+  it('keeps numbers not applied when turning coordination off fails', async () => {
+    serve({ [`${HOST_A}|worker`]: baseSettings({ watch_budget: { reads: 45, wakeups: 9 } }) }, { failNext: true })
+    const page = await render()
+    const reads = () => page.container.querySelector<HTMLInputElement>('input[aria-label="Helper Model Reads"]')!
+    await typeInto(reads(), '99')
+    await click(buttonWithText(page.container, 'Off')!)
+    expect(reads().value).toBe('99')
+  })
+
   it('treats a stale or missing echoed pair as an unsaved change, and retries on the same budget', async () => {
     const row = baseSettings()
     serve({ [`${HOST_A}|worker`]: row }, { stale: true })

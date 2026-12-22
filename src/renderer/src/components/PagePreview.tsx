@@ -220,7 +220,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 }
 
 /** A page over the whole window, with its name, the buttons its caller gives it and Done; Escape closes it. */
-export function PageFull({ url, name, onClose, children, storage, note, freezeAppearance }: { url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
+export function PageFull({ live, url, name, onClose, children, storage, note, freezeAppearance }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
@@ -234,7 +234,7 @@ export function PageFull({ url, name, onClose, children, storage, note, freezeAp
   }, [onClose])
   return (
     <OverWindow>
-      <div className="page-full" role="dialog" aria-label={name}>
+      <div className="page-full" data-live={live || undefined} role="dialog" aria-label={name}>
         <div className="page-full-head">
           <span className="page-preview-name">{name}</span>
           {children}

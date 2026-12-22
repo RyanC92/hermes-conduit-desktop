@@ -328,6 +328,7 @@ export function LivePageFull({
   if (presenting) return <PageFull key={presenting} freezeAppearance url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
+      live
       url={url}
       name={meta?.title ?? title}
       onClose={onClose}
@@ -525,6 +526,41 @@ const detail = (row: PageRow, now: Date): string => {
   return parts.join(' · ')
 }
 
+// Only use the ID for cover art. Opening a page is still the only way
+// the library requests its HTML or starts an interactive frame.
+function PageCover({ id }: { id: string }) {
+  let seed = 0
+  for (const letter of id) seed = (seed * 31 + letter.charCodeAt(0)) >>> 0
+  return <span aria-hidden="true" className={'page-cover tone-' + (seed % 5)}>
+    <svg viewBox="0 0 320 104" preserveAspectRatio="xMidYMid slice">
+      {seed % 3 === 0 ? (
+        <g fill="currentColor">
+          {[0, 1, 2, 3, 4].map(i => (
+            <circle key={i} cx={100 + i * 41} cy="52" r="70" opacity=".21" />
+          ))}
+          <circle cx="100" cy="52" r="28" fill="white" opacity=".8" />
+        </g>
+      ) : seed % 3 === 1 ? (
+        <g stroke="currentColor" fill="none" opacity=".65">
+          {Array.from({ length: 14 }, (_, i) => (
+            <path key={i} transform={`translate(0 ${i * 6})`} d="M-5 15Q68 -42 154 9T330 -4" />
+          ))}
+        </g>
+      ) : (
+        <>
+          <circle cx={65 + (seed % 185)} cy="44" r="24" fill="white" opacity=".78" />
+          <path d="M0 78Q52 24 138 65T320 27V104H0Z" fill="currentColor" opacity=".24" />
+          <path d="M0 54Q92 115 192 65T320 74V104H0Z" fill="currentColor" opacity=".42" />
+          <path d="M0 102Q74 53 171 83T320 67V104H0Z" fill="currentColor" opacity=".67" />
+        </>
+      )}
+    </svg>
+    <Icon name="file" />
+  </span>
+}
+
+const layoutKey = 'conduit.livePages.list'
+
 /**
  * The Live Pages section: every store's pages, the one changed last first,
  * each row naming whose it is when it isn't the profile in use's. A store that
@@ -549,6 +585,13 @@ export function LivePages({
   onCreatePresentation?: () => void
   children?: ReactNode
 }) {
+  const [compact, setCompact] = useState(() => {
+    try { return localStorage.getItem(layoutKey) === '1' } catch { return false }
+  })
+  function layout(list: boolean) {
+    setCompact(list)
+    try { localStorage.setItem(layoutKey, list ? '1' : '0') } catch { /* In-memory only. */ }
+  }
   const [reads, setReads] = useState<Record<string, Read>>({})
   const [farStores, setFarStores] = useState<PageStore[]>([])
   const [loading, setLoading] = useState(false)
@@ -663,10 +706,22 @@ export function LivePages({
         </div>
         {children}
         {rows.length > 0 || query ? (
-          <label className="chatlist-search ws-search live-pages-search">
-            <Icon name="search" />
-            <input type="search" value={query} placeholder={t('Search Live Pages')} aria-label={t('Search Live Pages')} onChange={event => setQuery(event.target.value)} />
-          </label>
+          <div className="page-library-tools">
+            <label className="chatlist-search live-pages-search">
+              <Icon name="search" />
+              <input type="search" value={query} placeholder={t('Search Live Pages')} aria-label={t('Search Live Pages')} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <div className="page-layout">
+              <button type="button" className="page-view" aria-label={t('Gallery view')} title={t('Gallery view')}
+                aria-pressed={!compact} onClick={() => layout(false)}><Icon name="grid" /></button>
+              <button type="button" className="page-view" aria-label={t('List view')} title={t('List view')}
+                aria-pressed={compact} onClick={() => layout(true)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                  <path d="M5 6h14M5 12h14M5 18h14" />
+                </svg>
+              </button>
+            </div>
+          </div>
         ) : null}
         {!connected && rows.length === 0 ? (
           <div className="empty">{t('Connect to Hermes to see your Live Pages.')}</div>
@@ -696,22 +751,18 @@ export function LivePages({
             <p className="meta">{t('Ask Hermes for a tracker, a checklist or a calculator and it can publish one here.')}</p>
           </div>
         ) : (
-          <ul className="inbox-list live-pages-list" role="list">
+          <ul className="live-pages-list" data-layout={compact ? 'list' : 'gallery'} role="list">
             {shown.map(row => (
-              <li key={row.key} className="inbox-row live-page-row">
-                <button className="inbox-row-main" onClick={() => setOpen(row)}>
-                  <span className="live-page-glyph" aria-hidden="true">
-                    <Icon name="window" />
-                  </span>
-                  <span className="inbox-row-body">
-                    <span className="inbox-row-top">
-                      <span className="inbox-row-title live-page-title">{row.page.title}</span>
-                    </span>
-                    {row.page.description ? <span className="inbox-row-preview">{row.page.description}</span> : null}
-                    <span className="inbox-row-preview live-page-detail">{detail(row, now)}</span>
+              <li key={row.key} className="live-page-row">
+                <button className="page-entry" onClick={() => setOpen(row)}>
+                  <PageCover id={row.page.id} />
+                  <span className="page-summary">
+                    <span className="live-page-title" dir="auto">{row.page.title}</span>
+                    {row.page.description && <span className="page-description" dir="auto">{row.page.description}</span>}
+                    <span className="live-page-detail">{detail(row, now)}</span>
                   </span>
                 </button>
-                <button className="staged-remove inbox-read-toggle" aria-label={t('Delete {title}', { title: row.page.title })} title={t('Delete')} onClick={() => void remove(row)}>
+                <button className="page-remove" aria-label={t('Delete {title}', { title: row.page.title })} title={t('Delete')} onClick={() => void remove(row)}>
                   <Icon name="trash" />
                 </button>
               </li>
