@@ -44624,6 +44624,21 @@
     "zh-Hans": "显示或隐藏边栏",
     "zh-Hant": "顯示或隱藏側邊欄"
   },
+  "Show or Hide Side Panel": {
+    "de": "Seitenbereich ein- oder ausblenden",
+    "es": "Mostrar u ocultar el panel lateral",
+    "fr": "Afficher ou masquer le panneau latéral",
+    "id": "Tampilkan atau Sembunyikan Panel Samping",
+    "it": "Mostra o nascondi il pannello laterale",
+    "ja": "サイドパネルの表示/非表示",
+    "ko": "사이드 패널 보기/숨기기",
+    "pl": "Pokaż lub ukryj panel boczny",
+    "pt-BR": "Mostrar ou ocultar o painel lateral",
+    "ru": "Показать или скрыть боковую панель",
+    "tr": "Yan paneli göster veya gizle",
+    "zh-Hans": "显示或隐藏侧面板",
+    "zh-Hant": "顯示或隱藏側面板"
+  },
   "Side panel": {
     "de": "Seitenbereich",
     "es": "Panel lateral",

@@ -92,6 +92,7 @@ import { screenKey } from '@shared/screenWindows'
 import { useHostChatState } from '../state/pluginHostState'
 import { awaitingResponse } from '../state/transcript'
 import { useChatFolder } from './ChatFolder'
+import { glyphs, shortcutFor } from '../state/shortcuts'
 import { useQuoteDesk } from '../state/quoteDesk'
 import { useSeesBotChat } from '../state/botsUnread'
 
@@ -455,6 +456,27 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     setPanelOpen(tab)
     writeBotPanelTab(panelBot, tab)
   }, [panelBot])
+  const togglePanel = () => openTab(shownTab ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]!)
+  const togglePanelRef = useRef(togglePanel)
+  togglePanelRef.current = togglePanel
+  // ⌘⇧B (Ctrl+Shift+B) toggles a chat window's side panel, as the main window's; a pane without one ignores it.
+  useEffect(() => {
+    if (embedded) return
+    const mac = window.conduit.platform === 'darwin'
+    const onKey = (event: KeyboardEvent) => {
+      if (mac || shortcutFor(event, false) !== 'toggle-side-panel') return
+      event.preventDefault()
+      togglePanelRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    const offMenu = window.conduit.onMenu(action => {
+      if (action === 'toggle-side-panel') togglePanelRef.current()
+    })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      offMenu()
+    }
+  }, [embedded])
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: browserBot,
@@ -1206,8 +1228,9 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
             panelTabs.length
               ? {
                   label: shownTab ? t('Hide side panel') : t('Show side panel'),
+                  title: `${shownTab ? t('Hide side panel') : t('Show side panel')} (${glyphs('toggle-side-panel', window.conduit.platform === 'darwin')})`,
                   on: !!shownTab,
-                  onClick: () => openTab(shownTab ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]!),
+                  onClick: togglePanel,
                   dot: workDot && shownTab !== 'work' ? workDot : null
                 }
               : undefined

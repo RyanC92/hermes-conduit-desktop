@@ -44,6 +44,17 @@ export async function tellDockedRecord(frame: DockedFrame | null): Promise<boole
   }
 }
 
+/** Passes ⌘⇧B to the docked chat's page, whose header toggles its side panel. False when the page isn't there. */
+export async function tellDockedSidePanel(frame: DockedFrame | null): Promise<boolean> {
+  if (!frame) return false
+  try {
+    await frame.send(IPC.menu, 'toggle-side-panel')
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Another combined dashboard's chat opened in place (the phone's no-switch
  * open, stage 2): a far Chats row, a far bot's Bot Chat or a far wait opens

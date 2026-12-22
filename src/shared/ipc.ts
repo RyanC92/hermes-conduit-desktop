@@ -824,6 +824,8 @@ export type MenuAction =
   | 'record'
   | 'toggle-sidebar'
   | 'toggle-workbench'
+  /** ⌘⇧B: the side panel beside the chat. */
+  | 'toggle-side-panel'
   | 'go-1'
   | 'go-2'
   | 'go-3'

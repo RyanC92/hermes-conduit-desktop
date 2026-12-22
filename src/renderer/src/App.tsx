@@ -332,7 +332,7 @@ import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
-import { SCALES, applyScale, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
+import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
 import { pressRecord, recordsHere } from './state/recordKey'
 import { ShortcutsSheet } from './components/ShortcutsSheet'
 import { HotkeySetting } from './components/HotkeySetting'
@@ -384,7 +384,7 @@ import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
 import { usePanelPresence } from './state/panelMotion'
 import { farChatWindow } from './state/farChatWindow'
-import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, type DockedChat, type DockedFrame } from './components/DockedChat'
+import { DockedChatPane, tellDockedLiveCall, tellDockedRecord, tellDockedShown, tellDockedSidePanel, type DockedChat, type DockedFrame } from './components/DockedChat'
 import { DockedPulseFrame } from './components/DockedPulse'
 import { keepsBotChatPlace } from './state/chatPlaces'
 import { botSideScroll, ScrollPane, useBackScroll, useShownAgain } from './state/keptScroll'
@@ -1061,6 +1061,10 @@ function Shell({
       }
     } else if (action === 'toggle-workbench') {
       if (workbenchOn && section === 'chats' && (chatFolder || benchShown) && !dockedRef.current) showBench(!benchShown)
+    } else if (action === 'toggle-side-panel') {
+      if (section !== 'chats') return
+      if (dockedRef.current) void tellDockedSidePanel(dockedFrame.current)
+      else if (panelTabs.length) togglePanel()
     } else if (action === 'search') {
       // On Settings, Search finds a setting: Settings' own field, from any of its pages.
       if (section === 'settings') {
@@ -1999,6 +2003,7 @@ function Shell({
     setStudioPanelOpen(tab === 'studio')
     setPaneOpen(paneOfTab(tab))
   }
+  const togglePanel = () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0])
   const openTabRef = useRef(openTab)
   openTabRef.current = openTab
   // The tab is remembered per bot (Eric, 2026-12-05): moving to another bot brings back the tab it was left on, or
@@ -5035,8 +5040,9 @@ function Shell({
                   panelTabs.length
                     ? {
                         label: shownTab && !benchShown ? t('Hide side panel') : t('Show side panel'),
+                        title: `${shownTab && !benchShown ? t('Hide side panel') : t('Show side panel')} (${glyphs('toggle-side-panel', window.conduit.platform === 'darwin')})`,
                         on: !!shownTab && !benchShown,
-                        onClick: () => openTab(shownTab && !benchShown ? null : panelTabs.includes(lastTab.current) ? lastTab.current : panelTabs[0]),
+                        onClick: togglePanel,
                         dot: workDot && shownTab !== 'work' ? workDot : null
                       }
                     : undefined

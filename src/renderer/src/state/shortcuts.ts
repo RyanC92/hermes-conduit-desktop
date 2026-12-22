@@ -1,7 +1,7 @@
 /**
  * Conduit's keyboard shortcuts, after the phone's catalog: ⌘N New Chat, ⌘F
  * Search, ⌘⇧N New Window, ⌘. Stop, ⌘, Settings, ⌘1 to ⌘7 the sections, ⌘+ ⌘− ⌘0 (and Ctrl with the scroll wheel) the chat's
- * text size, ⌘\ the chat list, ⌘B the workbench, ⌘⇧R Record (⌘↩ while recording sends the voice message)
+ * text size, ⌘\ the chat list, ⌘B the workbench, ⌘⇧B the side panel, ⌘⇧R Record (⌘↩ while recording sends the voice message)
  * and ⌘/ or ⌘K this list. The Mac's menu bar holds them there; Windows
  * has no menu bar, so the window reads Ctrl and the same key.
  */
@@ -44,7 +44,9 @@ const KEYS: Partial<Record<MenuAction, string[]>> = {
 const SHIFT_KEYS: Partial<Record<MenuAction, string[]>> = {
   record: ['r'],
   // A saved Hermes in a window of its own, as browsers open a new window (a window per Hermes, stage 2b).
-  'new-window': ['n']
+  'new-window': ['n'],
+  // The side panel beside a chat, as ⌘B is the workbench.
+  'toggle-side-panel': ['b']
 }
 
 /** Every key the catalog holds, as `shift+key` for a shifted one: no two actions may share one (shortcuts.test.ts). */
@@ -177,6 +179,7 @@ export function shortcutGroups(
         row(t('Show or Hide Sidebar'), 'toggle-sidebar'),
         // The workbench beside a chat with a folder, and its terminals, as an editor's keys.
         row(t('Show or Hide Workbench'), 'toggle-workbench'),
+        row(t('Show or Hide Side Panel'), 'toggle-side-panel'),
         { title: t('Show or Hide Terminals'), keys: [mac ? '⌘`' : 'Ctrl+`'] },
         // The tabs over the chat column (issue 423): Ctrl on a Mac too, as its browsers take it.
         { title: t('Next Tab'), keys: [mac ? '⌃⇥' : 'Ctrl+Tab'] },

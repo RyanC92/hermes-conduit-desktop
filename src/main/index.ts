@@ -2699,6 +2699,12 @@ function macMenu(): Menu {
     if (front && !front.isDestroyed() && (chatBrowserWindows.has(front) || quickAsk.owns(front))) front.webContents.send(IPC.menu, action)
     else command(action)()
   }
+  // The side panel toggle goes to a chat window in front, whose own header has its panel; else the dashboard or main window's.
+  const toggleSidePanel = () => {
+    const front = BrowserWindow.getFocusedWindow()
+    if (front && !front.isDestroyed() && chatBrowserWindows.has(front)) front.webContents.send(IPC.menu, 'toggle-side-panel')
+    else command('toggle-side-panel')()
+  }
   const go = currentRailSections.slice(0, DEFAULT_RAIL_SECTIONS.length).map((section, i) => ({
     label: railSectionLabel(section),
     accelerator: i < 9 ? `Cmd+${i + 1}` : undefined,
@@ -2743,6 +2749,7 @@ function macMenu(): Menu {
         { type: 'separator' },
         { label: t('Show or Hide Sidebar'), accelerator: 'Cmd+\\', click: command('toggle-sidebar') },
         { label: t('Show or Hide Workbench'), accelerator: 'Cmd+B', click: command('toggle-workbench') },
+        { label: t('Show or Hide Side Panel'), accelerator: 'Cmd+Shift+B', click: toggleSidePanel },
         { type: 'separator' },
         ...go,
         { type: 'separator' },
