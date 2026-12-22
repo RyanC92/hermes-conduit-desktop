@@ -41,6 +41,23 @@ describe('predictive replies', () => {
     expect(repliesBody('s1', 9, 'English', 'fast')).toEqual({ session_id: 's1', kind: 'replies', count: 5, language: 'English', model: 'fast', wait_s: 20 })
   })
 
+  it('skips only trailing reviews, never a new message or an unsettled reply', () => {
+    const answer: TranscriptItem = { kind: 'assistant', key: 'a', text: 'Done', streaming: false }
+    const review: TranscriptItem = { kind: 'review', key: 'r', summary: 'Memory updated', details: [] }
+    expect(settledReply([answer, review], false)).toBe('0:4:Done')
+    expect(settledReply([review], false)).toBeNull()
+    expect(settledReply([answer, review], true)).toBeNull()
+    const boundaries: TranscriptItem[] = [
+      { kind: 'user', key: 'u', text: 'Again' },
+      { kind: 'notice', key: 'n', text: 'Failed', tone: 'error' },
+      { ...answer, key: 'b', streaming: true },
+      { ...answer, key: 'b', commentaryOf: 'row' },
+      { ...answer, key: 'b', text: ' ' }
+    ]
+    for (const boundary of boundaries) expect(settledReply([answer, boundary, review], false)).toBeNull()
+    expect(settledReply([answer, review, boundaries[0], { ...answer, key: 'b' }, review], false)).toBe('1:4:Done')
+  })
+
   it('keys only a settled reply', () => {
     const user: TranscriptItem = { kind: 'user', key: 'u', text: 'hi' } as TranscriptItem
     const reply: TranscriptItem = { kind: 'assistant', key: 'a', text: 'Hello there', streaming: false }

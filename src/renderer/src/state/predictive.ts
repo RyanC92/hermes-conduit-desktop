@@ -138,15 +138,20 @@ export function guesses(answer: unknown): string[] {
     .map(g => g.text)
 }
 
-/**
- * The settled reply a chat ends on, as the key its guesses are kept under;
- * null while a turn runs, or when the chat ends on anything but a reply
- * (a notice, a failed turn, your own message).
- */
-export function settledReply(items: TranscriptItem[], running: boolean): string | null {
+/** Background reviews don't end a conversation. Stop at every other row, including notices and errors. */
+export function settledReplyItem(items: TranscriptItem[], running: boolean) {
   if (running) return null
-  const last = items[items.length - 1]
+  let index = items.length - 1
+  while (items[index]?.kind === 'review') index--
+  const last = items[index]
   if (!last || last.kind !== 'assistant' || last.commentaryOf || last.streaming || !last.text.trim()) return null
+  return last
+}
+
+/** The key a settled reply's guesses are kept under. */
+export function settledReply(items: TranscriptItem[], running: boolean): string | null {
+  const last = settledReplyItem(items, running)
+  if (!last) return null
   const text = last.text.trim()
   return `${items.filter(i => i.kind === 'user').length}:${text.length}:${text.slice(-120)}`
 }
