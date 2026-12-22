@@ -1166,7 +1166,8 @@ export class Connection {
     let response = await send()
     if (response.status === 401 && saved.method === 'password' && saved.username && saved.password && this.saved === saved) {
       await this.renewPassword(saved, sentWith)
-      response = await send()
+      // Signing out or switching host while the sign-in was out: the old host is no longer ours to call.
+      if (this.saved === saved) response = await send()
     } else if (response.status === 401 && saved.method === 'oidc' && (method === 'GET' || method === 'HEAD')) {
       await this.oidcAccess(saved, true)
       response = await send()
@@ -1585,6 +1586,8 @@ export class Connection {
           if (!(error instanceof AuthError && error.signedOut) || !saved.username || !saved.password || this.saved !== saved) throw error
           // The session ran out: sign in again with the saved password.
           await this.renewPassword(saved, sentWith)
+          // Signing out or switching host while the sign-in was out: no ticket on the old host.
+          if (this.saved !== saved) throw error
           return send()
         }
       }

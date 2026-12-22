@@ -700,6 +700,59 @@ describe('the connection', () => {
     expect(h.saved()?.cookies).toEqual({ hermes_session: 'fresh' })
   })
 
+  it.each(['logout', 'switch'])('does not send a request again when %s interrupts its password renewal', async action => {
+    let release!: (response: Response) => void
+    const held = new Promise<Response>(resolve => { release = resolve })
+    let holdLogin = false
+    const h = harness({ reply: (path, cookie) => {
+      if (holdLogin && path === '/auth/password-login') return held
+      if (path === '/api/write') return cookie.includes('hermes_session=s1') ? json({ detail: 'invalid_or_expired_session' }, 401) : json({ ok: true })
+    } })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => h.connection.current().phase === 'open')
+    holdLogin = true
+    const pending = h.connection.http('POST', '/api/write', { x: 1 })
+    await until(() => h.log.filter(path => path === '/auth/password-login').length === 2)
+    if (action === 'logout') h.connection.signOut()
+    else {
+      holdLogin = false
+      await h.connection.signIn({ url: 'https://other', method: 'password', username: 'eric', password: 'pw' })
+    }
+    release(json({ ok: true }, 200, { 'Set-Cookie': 'hermes_session=renewed' }))
+    await expect(pending).rejects.toMatchObject({ code: 401 })
+    expect(h.log.filter(path => path === '/api/write')).toHaveLength(1)
+    if (action === 'logout') expect(h.saved()).toBeNull()
+    else expect(h.saved()).toMatchObject({ url: 'https://other', cookies: { hermes_session: 's2' } })
+  })
+
+  it.each(['logout', 'switch'])('mints no socket ticket on the old host when %s interrupts a password renewal', async action => {
+    let release!: (response: Response) => void
+    const held = new Promise<Response>(resolve => { release = resolve })
+    let holdLogin = false
+    let expired = false
+    const h = harness({ reply: (path, cookie) => {
+      if (holdLogin && path === '/auth/password-login') return held
+      if (expired && path === '/api/auth/ws-ticket' && cookie.includes('hermes_session=s1')) return json({ detail: 'invalid_or_expired_session' }, 401)
+    } })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    await until(() => h.connection.current().phase === 'open')
+    expired = true
+    holdLogin = true
+    const pending = h.connection.openSocket('/api/plugins/example')
+    await until(() => h.log.filter(path => path === '/auth/password-login').length === 2)
+    if (action === 'logout') h.connection.signOut()
+    else {
+      holdLogin = false
+      await h.connection.signIn({ url: 'https://other', method: 'password', username: 'eric', password: 'pw' })
+    }
+    release(json({ ok: true }, 200, { 'Set-Cookie': 'hermes_session=renewed' }))
+    await expect(pending).rejects.toThrow()
+    expect(h.sentHeaders.filter(headers => (headers.get('Cookie') ?? '').includes('renewed'))).toHaveLength(0)
+    expect(h.sockets.filter(socket => socket.url.startsWith('wss://h/'))).toHaveLength(1)
+    if (action === 'logout') expect(h.saved()).toBeNull()
+    else expect(h.saved()).toMatchObject({ url: 'https://other', cookies: { hermes_session: 's2' } })
+  })
+
   it('signs in once for the requests a restart refused together, and sends each again with the new session', async () => {
     let session = 0
     let live = ''
