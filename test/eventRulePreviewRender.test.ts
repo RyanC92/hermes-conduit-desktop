@@ -145,3 +145,53 @@ it('sends the sample trimmed, without blank fields, and holds the fields while a
   expect(text.disabled).toBe(false)
   expect(pane.querySelector('[role="status"]')?.textContent).toBe('This rule matches.')
 })
+
+it('invalidates a Test Rule verdict on successful rules refresh but keeps the sample', async () => {
+  const { BotEvents } = await import(/* @vite-ignore */ COMPONENT)
+  const draft = { id: 'er_draft', source: 'slack', delivery: 'wake' }
+  let reads = 0
+  let decide: (value: unknown) => void = () => {}
+  let previews = 0
+  const http = vi.fn(async (method: string) => {
+    if (method === 'GET') {
+      reads++
+      if (reads === 2) throw new Error('Temporary read failure')
+      return { ok: true, result: {
+        supported: true, supports_preview: true,
+        rules: reads === 1 ? [draft] : [{ ...draft, id: `er_earlier_${reads}` }, draft]
+      } }
+    }
+    previews++
+    if (previews === 2) return new Promise(resolve => { decide = resolve })
+    return { ok: true, result: { ok: true, outcome: previews === 1 ? 'match' : 'shadowed' } }
+  })
+  Object.assign(window.conduit, { httpOutcome: http })
+  await act(async () => root.render(createElement(BotEvents, { host: 'alpha', bot: 'Ops', botName: 'Ops' })))
+  await act(async () => node.querySelector<HTMLButtonElement>('.bot-holds-list button')!.click())
+  const pane = node.querySelector<HTMLDetailsElement>('details.bot-event-editor')!
+  pane.open = true
+  const sample = pane.querySelector('textarea')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(sample, 'Synthetic example')
+    sample.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const run = () => act(async () => pane.querySelector('button')!.click())
+  const refresh = () => act(async () => [...node.querySelectorAll('button')].find(b => b.textContent === 'Refresh')!.click())
+  const verdict = () => pane.querySelector('[role="status"]')?.textContent
+  await run()
+  expect(verdict()).toBe('This rule matches.')
+  await refresh()
+  expect(verdict()).toBe('This rule matches.')
+  await refresh()
+  expect(verdict()).toBe('')
+  expect(sample.value).toBe('Synthetic example')
+  await run()
+  await refresh()
+  await act(async () => decide({ ok: true, result: { ok: true, outcome: 'match' } }))
+  expect(verdict()).toBe('')
+  expect(node.contains(sample)).toBe(true)
+  expect(sample.value).toBe('Synthetic example')
+  await run()
+  expect(verdict()).toBe('An earlier rule matches first.')
+  expect(http.mock.calls.map(([method]) => method)).toEqual(['GET', 'POST', 'GET', 'GET', 'POST', 'GET', 'POST'])
+})

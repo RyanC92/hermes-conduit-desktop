@@ -57,6 +57,7 @@ function HostEvents({ bot, botName, pageHost }: { bot: string; botName: string; 
     return (method, path, body) => send(method, path, body)
   }, [pageHost])
   const [rules, setRules] = useState<EventRules | null>(null)
+  const [previewRevision, setPreviewRevision] = useState(0)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [editing, setEditing] = useState<EventRule | null>(null)
@@ -72,6 +73,7 @@ function HostEvents({ bot, botName, pageHost }: { bot: string; botName: string; 
       if (generation.current === mine) {
         loaded.current = true
         setRules(read)
+        setPreviewRevision(mine)
       }
     } catch (e) {
       if (generation.current !== mine) return
@@ -132,6 +134,7 @@ function HostEvents({ bot, botName, pageHost }: { bot: string; botName: string; 
               sources={rules.sources}
               webhookRoutes={rules.webhookRoutes}
               botName={botName}
+              previewRevision={previewRevision}
               onPreview={rules.supportsPreview ? (rule, sample) => previewEventRule(http, bot, rule, sample) : undefined}
               onCancel={() => setEditing(null)}
               onSave={async rule => {
@@ -195,6 +198,7 @@ function RuleEditor({
   onCancel,
   onSave,
   onPreview,
+  previewRevision,
   onRemove
 }: {
   rule: EventRule
@@ -204,6 +208,7 @@ function RuleEditor({
   onCancel: () => void
   onSave: (rule: EventRule) => Promise<void>
   onPreview?: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>
+  previewRevision: number
   onRemove?: () => Promise<void>
 }) {
   const [rule, setRule] = useState(start)
@@ -352,7 +357,7 @@ function RuleEditor({
         <input type="checkbox" role="switch" checked={rule.enabled} disabled={busy} onChange={e => change({ enabled: e.target.checked })} />
         {t('On')}
       </label>
-      {onPreview && draft.source ? <EventRulePreview key={previewPaneKey(draft.source)} rule={draft} test={onPreview} disabled={busy} /> : null}
+      {onPreview && draft.source ? <EventRulePreview key={previewPaneKey(draft.source)} rule={draft} test={onPreview} disabled={busy} revision={previewRevision} /> : null}
       <div className="bot-hold-head">
         {onRemove ? (
           <button className="secondary" disabled={busy} onClick={() => void remove()}>
@@ -398,16 +403,19 @@ const PREVIEW_LABELS: Record<PreviewOutcome | 'failed', () => string> = {
   failed: () => t('Couldn’t test the rule.')
 }
 
-export function EventRulePreview({ rule, test, disabled }: {
+export function EventRulePreview({ rule, test, disabled, revision = 0 }: {
   rule: EventRule
   test: (rule: EventRule, sample: EventSample) => Promise<PreviewOutcome>
   disabled: boolean
+  revision?: number
 }) {
   const [sample, setSample] = useState<EventSample>({})
   const [testing, setTesting] = useState(false)
   const [answer, setAnswer] = useState<{ key: string; outcome: PreviewOutcome | 'failed' } | null>(null)
   const sent = sentSample(sample)
-  const key = JSON.stringify([rule.id, ruleFields(rule), sent])
+  // The server also checks earlier saved rules. A successful refresh changes
+  // that context without discarding the sample or remounting the pane.
+  const key = JSON.stringify([revision, rule.id, ruleFields(rule), sent])
   const field = (key: keyof EventSample, label: string) => (
     <input type="text" autoComplete="off" aria-label={label} placeholder={label}
       disabled={disabled || testing} value={sample[key] ?? ''} maxLength={200}
