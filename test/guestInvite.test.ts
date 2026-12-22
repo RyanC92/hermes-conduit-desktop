@@ -45,6 +45,12 @@ describe('guest invites', () => {
     expect(parseGuestInvite(encode({ ...fields, owner: '  ' }))?.owner).toBeNull()
   })
 
+  it('leaves out bots it cannot use and still opens (phone issue 5195)', () => {
+    const bots = [{ id: 'furina', name: 'Furina' }, { id: 'furina', name: 'Again' }, { id: '', name: 'Nobody' },
+      { id: ' nahida', name: 'Padded' }, { id: 'mona', name: '  ' }, { id: 'zhongli' }, null, { id: 'zhongli', name: 'Zhongli' }]
+    expect(parseGuestInvite(encode({ ...vector.fields, bots }))?.bots).toEqual([{ id: 'furina', name: 'Furina' }, { id: 'zhongli', name: 'Zhongli' }])
+  })
+
   it('expiry', () => {
     const invite = parseGuestInvite(vector.url)!
     expect(inviteExpired(invite, invite.exp - 1)).toBe(false)

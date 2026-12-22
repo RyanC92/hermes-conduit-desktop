@@ -37,6 +37,19 @@ export interface GuestInvite {
   bots: GuestBot[]
 }
 
+/**
+ * The bots of an invite or a welcome a guest can use. One with no name, no id or a padded one, and a second
+ * with an id already there, is left out rather than ending a join that can't be tried again; `guest.bots`
+ * refuses the whole answer instead, keeping the saved list. After the phone's `GuestBot.usable`.
+ */
+export function usableBots(bots: GuestBot[]): GuestBot[] {
+  const ids = new Set<string>()
+  return bots.filter(bot => isUsableBot(bot) && !ids.has(bot.id) && ids.add(bot.id))
+}
+
+/** IDs match grants verbatim: padding is refused, never trimmed into another grant. */
+export const isUsableBot = (bot: GuestBot): boolean => !!bot.id && bot.id === bot.id.trim() && !!bot.name.trim()
+
 /** The invite inside pasted or opened text, if there is one. */
 export function parseGuestInvite(text: string): GuestInvite | null {
   const payload = INVITE_PATTERN.exec(text)?.[1] ?? ''
@@ -69,7 +82,7 @@ export function parseGuestInvite(text: string): GuestInvite | null {
     return r && typeof r.id === 'string' && typeof r.name === 'string' ? [{ id: r.id, name: r.name }] : []
   })
   const ownerName = owner.trim()
-  return { owner: ownerName || null, mailbox, inbox, sign, seal, invite, token, secret, exp, bots: list }
+  return { owner: ownerName || null, mailbox, inbox, sign, seal, invite, token, secret, exp, bots: usableBots(list) }
 }
 
 export const inviteExpired = (invite: Pick<GuestInvite, 'exp'>, nowSeconds = Date.now() / 1000) => invite.exp <= nowSeconds

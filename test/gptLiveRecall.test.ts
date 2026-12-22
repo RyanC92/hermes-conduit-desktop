@@ -394,6 +394,11 @@ describe('local controls that are not memory questions', () => {
     'Would you please stop checking',
     'Hermes, would you please stop checking',
     'stop asking me',
+    'stop asking me before sending things to Hermes',
+    'Please stop checking with me before you send things to Hermes',
+    'Hey Hermes, ask me first',
+    'Okay, so stop asking me',
+    'Well, send directly please',
     'send directly',
     'read the last reply',
     'Could you read the last reply?',
@@ -416,6 +421,8 @@ describe('local controls that are not memory questions', () => {
     'read the file and fix it',
     // Only bare "stop checking" switches ask-first; an instruction with an object still searches.
     'stop checking the weather every morning',
+    'So, what did I say that upset him?',
+    'stop asking me before breakfast',
     // "I read back then" is not a read-back request.
     'What did the article I read back then say?',
     // A mounted GA probe delegated "update the job" as an ordinary request:

@@ -204,6 +204,28 @@ describe('the look a drawn page is told, after the phone', () => {
     }
   })
 
+  // where Chromium's own parser puts each page's head
+  it('keeps an HTML template open past an SVG or MathML </template> or a </body> in it (phone issue 5174)', () => {
+    const tail = '<html><head></head><body>x</body></html>'
+    const fake = '<![CDATA[y > </template><html><head>]]>'
+    for (const sample of [
+      '<template><svg><template></template></svg><head></template>',
+      `<template><svg><template></template>${fake}</svg></template>`,
+      '<template><svg><template><g></template></svg><head></template>',
+      // an integration point is an SVG element: with nothing open in it, the end tag passes through it
+      `<template><svg><template><foreignObject></template>${fake}</svg></template>`,
+      `<template><math><template></template>${fake}</math></template>`,
+      `<template><svg></body>${fake}</svg></template>`,
+      // these still close the HTML template: an HTML element stands in between, or the SVG one closed itself
+      '<template><svg><template><foreignObject><div></template>',
+      '<template><svg><template/></template>',
+      // </p> still leaves the SVG inside a template
+      '<template><svg></p><script>var s = "</template><head>";</script></template>'
+    ]) {
+      expect(withPrelude(`<!doctype html>${sample}${tail}`, 'P')).toBe(`<!doctype html>${sample}<html><head>P</head><body>x</body></html>`)
+    }
+  })
+
   it('does not leak template-local elements when a foreign ancestor closes below the saved floor', () => {
     for (const prefix of ['', '<!doctype html>']) {
       for (const count of [1, 2]) {

@@ -20,9 +20,10 @@ export interface RecallBody {
 
 // Natural speech for the ask-first switch (DELEGATED_ASK_FIRST_RULE): the
 // model's "Mode: ask first" / "Mode: send directly" marker can arrive late or
-// not at all, especially in GA, which carries no delegation text.
+// not at all, especially in GA, which carries no delegation text. It only keeps
+// the words out of recall, never changes the mode. After the phone's `staysLocal`.
 const ASK_FIRST_WORDS =
-  /^(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop checking(?: please)?$|stop asking(?: me)?(?: please)?$|send directly\b)/
+  /^(?:(?:hey|so|ok|okay|well) ){0,2}(?:(?:please|hermes|can you|could you|would you|will you) ){0,2}(?:please )?(?:from now on |always )?(?:ask me first\b|check with me before\b|stop (?:checking(?: with me)?|asking(?: me)?)(?: before(?: you)? send(?:ing)?(?: \w+){1,3} to hermes)?(?: please)?$|send directly\b)/
 
 /** A request to hear a reply again, or whether Hermes answered. Kept close to
  * the verb and its object so an ordinary question like "What did I say that

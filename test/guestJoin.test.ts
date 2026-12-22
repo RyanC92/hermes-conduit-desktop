@@ -47,6 +47,16 @@ describe('join as guest', () => {
     expect(mailbox.acks.length).toBeGreaterThan(0)
   })
 
+  it('a welcome with bots it cannot use leaves them out and still joins (phone issue 5195)', async () => {
+    const { mailbox, store, clock } = fixture()
+    mailbox.respond = (o) => welcomeFor(o).map(([kind, body]) => [kind, { ...body,
+      bots: [{ id: 'furina', name: 'Furina' }, { id: 'furina', name: 'Again' }, { id: 'nahida ', name: 'Padded' }, { id: 'mona', name: '' }] }])
+    await joinAsGuest(testInvite(), 'Mac', store, mailbox, clock)
+    const saved = store.access(OWNER.inbox)!
+    expect(saved.guestId).toBe('g_mei')
+    expect(saved.bots).toEqual([{ id: 'furina', name: 'Furina' }])
+  })
+
   it('a join left before its welcome stays gone', async () => {
     const { mailbox, store, clock } = fixture()
     mailbox.respond = (o) => {

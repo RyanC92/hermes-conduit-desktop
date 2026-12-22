@@ -113,7 +113,7 @@ const MATH_TEXT_INTEGRATION = new Set(['mi', 'mo', 'mn', 'ms', 'mtext'])
 const BREAKOUT = new Set(
   'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' ')
 )
-/** Breakout end tags the parser takes out of SVG whatever is open. */
+/** Breakout end tags the parser takes out of SVG whatever is open; in a template it ignores `</body>`. */
 const ALWAYS_OPEN = new Set(['p', 'br', 'body'])
 /** HTML elements that never stay open. */
 const VOID = new Set('area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr'.split(' '))
@@ -336,7 +336,15 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
       ((name === 'font' && foreignBefore) || (name === 'annotation-xml' && spaceBefore === 'math'))
         ? tagAttributes(html, cursor, end)
         : {}
-    if (name === 'template') {
+    // `</template>` closes a <template> of the SVG or MathML's own when no HTML element opened since stands
+    // between, as any foreign end tag does, and the HTML template around it stays open
+    const foreignTemplate =
+      closing && name === 'template' && (nested.get(name) ?? 0) > 0
+        ? nesting.map(entry => entry.name).lastIndexOf(name)
+        : -1
+    const closesForeignTemplate =
+      foreignTemplate >= 0 && foreignTemplate >= Math.max(openHTML.at(-1)?.depth ?? 0, templates.at(-1)?.depth ?? 0)
+    if (name === 'template' && !closesForeignTemplate) {
       if (!closing) {
         // HTML ignores the self-closing flag on <template/>; a foreign <template> is not an HTML template
         if (!foreignBefore) templates.push({ depth: nesting.length, start: at })
@@ -364,7 +372,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
     if (
       foreignBefore &&
       ((!closing && (BREAKOUT.has(name) || fontBreakout)) ||
-        (closing && (ALWAYS_OPEN.has(name) || (name !== 'template' && hasOpenHTML(name)))))
+        (closing && ((ALWAYS_OPEN.has(name) && (name !== 'body' || templates.length === 0)) || (name !== 'template' && hasOpenHTML(name)))))
     ) {
       pop(innermostHTMLDepth())
     }
@@ -395,7 +403,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
       }
     }
     if (closing) {
-      if ((nested.get(name) ?? 0) > 0) {
+      if ((nested.get(name) ?? 0) > 0 && (name !== 'template' || closesForeignTemplate)) {
         const open = nesting.map(entry => entry.name).lastIndexOf(name)
         if (open >= 0) pop(open)
       }
@@ -403,6 +411,7 @@ function scanPageTags(html: string, verifyFrom: number | null): { head: number |
       if (mathTextForeign) push(name, 'math')
       else if (FOREIGN.has(name)) push(name, name as 'svg' | 'math')
       else if (foreign && integrationPoint(name, space, attrs)) push(name, 'html')
+      else if (foreign && name === 'template') push(name, space)
     }
     if (!closing && templates.length === 0 && nesting.length === 0 && !foreign && end >= (verifyFrom ?? 0)) {
       if (name === 'head' && found.head === null) found.head = end

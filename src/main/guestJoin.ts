@@ -12,7 +12,7 @@ import { fromB64u } from './pairCrypto'
 import { guestInbox, newGuestKeys, openEnvelope, sealEnvelope, type OpenedEnvelope } from './roomEnvelope'
 import { GuestMailboxError, isToken, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { isJoined, type GuestAccess, type GuestAccessStore } from './guestAccess'
-import { inviteExpired, type GuestBot, type GuestInvite } from './guestInvite'
+import { inviteExpired, usableBots, type GuestBot, type GuestInvite } from './guestInvite'
 import { avatarOf, featuresOf } from '../shared/guestFiles'
 
 /** The sender the owner's lane sends into the guest's inbox as. */
@@ -178,7 +178,8 @@ export async function finishJoin(saved: GuestAccess, store: GuestAccessStore, ma
         access.guestId = b.guest
         access.sendToken = b.token
         if (typeof b.owner === 'string' && b.owner) access.ownerName = b.owner
-        access.bots = botsOf(b.bots) ?? access.bots
+        const bots = botsOf(b.bots)
+        if (bots) access.bots = usableBots(bots)
         access.features = featuresOf(b.features)
         access.pendingJoin = null
       } else if (opened.kind === 'guest.reply' && b.ok === false) {
