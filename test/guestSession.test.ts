@@ -127,7 +127,10 @@ describe('guest session', () => {
 
   it('rejects the entire roster if any row is invalid or repeated, without changing stored bots or features', async () => {
     const valid = { id: 'mei', name: 'Mei' }
-    for (const bots of [[{}], [valid, {}], [valid, valid], [{ id: '', name: 'Mei' }], [{ id: 'mei', name: '  ' }]]) {
+    for (const bots of [
+      [{}], [valid, {}], [valid, valid], [{ id: '', name: 'Mei' }], [{ id: 'mei', name: '  ' }],
+      [{ id: 'mei ', name: 'Mei' }], [valid, { id: 'mei ', name: 'Mei' }], [{ id: ' mei', name: 'Mei' }],
+    ]) {
       const { session, store } = fixture(o => o.kind === 'guest.bots' ? ok(o, { bots, features: ['files'] }) : [])
       session.start()
       try {
@@ -138,6 +141,17 @@ describe('guest session', () => {
         expect(store.access(OWNER.inbox)?.features).toEqual(before?.features)
       } finally { session.stop() }
     }
+  })
+
+  it('keeps a padded display name exactly as sent while a padded id is rejected', async () => {
+    const bots = [{ id: 'mei', name: '  Mei  ' }]
+    const { session, store } = fixture(o => o.kind === 'guest.bots' ? ok(o, { bots, features: ['files'] }) : [])
+    session.start()
+    try {
+      expect(await session.refreshBots()).toBe(true)
+      expect(session.access.bots).toEqual(bots)
+      expect(store.access(OWNER.inbox)?.bots).toEqual(bots)
+    } finally { session.stop() }
   })
 
   it('a resent request keeps its req and takes one answer', async () => {

@@ -279,9 +279,12 @@ export class GuestSession {
   private async botsReply(bot?: string): Promise<{ bots: GuestBot[]; features: string[]; classic: unknown }> {
     const data = await this.request('guest.bots', bot ? { classic_bot: bot } : {})
     // A malformed/partial answer must not read as "all bots gone"; keep what was known.
+    // A padded id is refused rather than trimmed: ids are matched against grants verbatim,
+    // so trimming could remap a grant. Display names are kept exactly as the owner sent them.
     const bots = botsOf(data.bots)
     if (!Array.isArray(data.bots) || !bots || bots.length !== data.bots.length
-      || bots.some(bot => !bot.id.trim() || !bot.name.trim()) || new Set(bots.map(bot => bot.id)).size !== bots.length) {
+      || bots.some(bot => !bot.id.trim() || bot.id !== bot.id.trim() || !bot.name.trim())
+      || new Set(bots.map(bot => bot.id)).size !== bots.length) {
       throw new GuestRequestError('unavailable')
     }
     return { bots, features: featuresOf(data.features), classic: data.classic }
