@@ -8,38 +8,51 @@ vi.mock('../src/renderer/src/state/speechOutput', () => ({
 }))
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
 
 const text = 'First sentence. Second sentence.'
 
-async function start(state = 'running') {
+async function start(state = 'running', note?: (step: string) => void) {
   let send!: (event: Record<string, unknown>) => void
   const starts: number[] = []
+  const sources: { onended: (() => void) | null }[] = []
+  let unsubscribed = 0
   const ctx = {
     state,
     currentTime: 2,
     resume: async () => {},
     close: vi.fn(async () => {}),
     createBuffer: () => ({ duration: 1, copyToChannel() {} }),
-    createBufferSource: () => ({ connect() {}, start: (at: number) => starts.push(at) })
+    createBufferSource: () => {
+      const source = { connect() {}, start: (at: number) => starts.push(at), onended: null as null | (() => void) }
+      sources.push(source)
+      return source
+    }
   }
   vi.stubGlobal('AudioContext', class { constructor() { return ctx } })
   vi.stubGlobal('window', { conduit: {
     liveSend() {}, liveClose() {},
     onLive(fn: typeof send) {
       send = event => fn({ id: 's1', ...event })
-      return () => {}
+      return () => { unsubscribed++ }
     },
     liveOpen: async () => ({ ok: true, id: 's1' })
   } })
-  const spoken = speakHere(text, 'server', undefined, undefined, 1.25)
+  const spoken = speakHere(text, 'server', undefined, note, 1.25)
   await Promise.resolve()
   send({ type: 'open' })
   const chunk = () => send({ type: 'binary', data: new Uint8Array(48000) })
   const drop = () => send({ type: 'close', reason: 'Disconnected' })
-  return { ctx, starts, spoken, chunk, drop }
+  // The server reads one sentence back: its audio, its matching transcript, then the response's end.
+  const say = (words: string) => {
+    send({ type: 'message', data: JSON.stringify({ type: 'response.output_audio_transcript.delta', delta: words }) })
+    chunk()
+    send({ type: 'message', data: JSON.stringify({ type: 'response.done' }) })
+  }
+  return { ctx, starts, sources, spoken, chunk, drop, say, unsubscribed: () => unsubscribed }
 }
 
 it('does not replay a reply after the first frame starts', async () => {
@@ -84,4 +97,86 @@ it('does not revive a stopped reading while a disconnect is settling', async () 
   spoken.stop()
   await expect(spoken.done).rejects.toThrow('Disconnected')
   expect(speakOnComputer).not.toHaveBeenCalled()
+})
+
+it('settles and unsubscribes when Stop ends the wait on a suspended context’s last audio', async () => {
+  const { ctx, spoken, say, unsubscribed } = await start('suspended')
+  say('First sentence.')
+  say('Second sentence.')
+  // The stream is complete and the drain wait for its last source has begun.
+  await new Promise(resolve => setTimeout(resolve, 0))
+  spoken.stop()
+  const outcome = await Promise.race([
+    spoken.done.then(() => 'settled', () => 'rejected'),
+    new Promise(resolve => setTimeout(() => resolve('hung'), 100))
+  ])
+  expect(outcome).toBe('settled')
+  expect(speakOnComputer).not.toHaveBeenCalled()
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+  expect(unsubscribed()).toBe(1)
+})
+
+it('fails with a useful reason when the sound stays blocked after the last sentence', async () => {
+  vi.useFakeTimers()
+  const notes: string[] = []
+  const { ctx, spoken, say, unsubscribed } = await start('suspended', step => notes.push(step))
+  say('First sentence.')
+  say('Second sentence.')
+  await vi.advanceTimersByTimeAsync(10_000)
+  await spoken.done
+  expect(notes.join('\n')).toMatch(/sound is blocked/)
+  expect(speakOnComputer).toHaveBeenCalledExactlyOnceWith(text, undefined, 1.25)
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+  expect(unsubscribed()).toBe(1)
+})
+
+it('drains once when a suspended context resumes and its last source ends', async () => {
+  vi.useFakeTimers()
+  const { ctx, sources, spoken, say, unsubscribed } = await start('suspended')
+  say('First sentence.')
+  say('Second sentence.')
+  await vi.advanceTimersByTimeAsync(1_000)
+  ctx.state = 'running'
+  ctx.currentTime = 3
+  sources.at(-1)!.onended!()
+  await expect(spoken.done).resolves.toBeUndefined()
+  expect(speakOnComputer).not.toHaveBeenCalled()
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+  expect(unsubscribed()).toBe(1)
+  // The wait is over: no timer left to fail or close the context again.
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+})
+
+it('lets done wait for the close Stop began before another voice can take over', async () => {
+  const { ctx, spoken, say } = await start('suspended')
+  say('First sentence.')
+  say('Second sentence.')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  let release!: () => void
+  ctx.close = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+  spoken.stop()
+  let settled = false
+  void spoken.done.then(() => { settled = true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(settled).toBe(false)
+  release()
+  await spoken.done
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+})
+
+it('rejects without falling back when a running context never ends its last source', async () => {
+  vi.useFakeTimers()
+  const notes: string[] = []
+  const { ctx, spoken, say, unsubscribed } = await start('running', step => notes.push(step))
+  say('First sentence.')
+  say('Second sentence.')
+  ctx.currentTime = 5
+  const outcome = expect(spoken.done).rejects.toThrow(/sound is blocked/)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await outcome
+  expect(notes).toEqual([])
+  expect(speakOnComputer).not.toHaveBeenCalled()
+  expect(ctx.close).toHaveBeenCalledTimes(1)
+  expect(unsubscribed()).toBe(1)
 })

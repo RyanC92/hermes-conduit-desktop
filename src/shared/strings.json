@@ -44159,6 +44159,21 @@
     "zh-Hans": "你的语音服务器停止了朗读。",
     "zh-Hant": "你的語音伺服器停止了朗讀。"
   },
+  "Couldn’t play the reply: this computer’s sound is blocked. Click anywhere to allow it.": {
+    "de": "Die Antwort konnte nicht abgespielt werden: Der Ton dieses Computers ist blockiert. Klicke irgendwo, um ihn zu erlauben.",
+    "es": "No se pudo reproducir la respuesta: el sonido de este ordenador está bloqueado. Haz clic en cualquier parte para permitirlo.",
+    "fr": "Impossible de lire la réponse : le son de cet ordinateur est bloqué. Cliquez n’importe où pour l’autoriser.",
+    "id": "Balasan tidak dapat diputar: suara komputer ini diblokir. Klik di mana saja untuk mengizinkannya.",
+    "it": "Impossibile riprodurre la risposta: l’audio di questo computer è bloccato. Fai clic in un punto qualsiasi per consentirlo.",
+    "ja": "返答を再生できませんでした: このコンピュータの音声がブロックされています。許可するには任意の場所をクリックしてください。",
+    "ko": "답장을 재생하지 못했습니다: 이 컴퓨터의 소리가 차단되어 있습니다. 허용하려면 아무 곳이나 클릭하세요.",
+    "pl": "Nie można odtworzyć odpowiedzi: dźwięk tego komputera jest zablokowany. Kliknij w dowolnym miejscu, aby go włączyć.",
+    "pt-BR": "Não foi possível reproduzir a resposta: o som deste computador está bloqueado. Clique em qualquer lugar para permiti-lo.",
+    "ru": "Не удалось воспроизвести ответ: звук этого компьютера заблокирован. Щёлкните в любом месте, чтобы разрешить его.",
+    "tr": "Yanıt oynatılamadı: bu bilgisayarın sesi engellendi. İzin vermek için herhangi bir yere tıklayın.",
+    "zh-Hans": "无法播放回复：此电脑的声音已被阻止。请点击任意位置以允许。",
+    "zh-Hant": "無法播放回覆：此電腦的聲音已被封鎖。請點擊任意位置以允許。"
+  },
   "Could not open the speech stream.": {
     "de": "Der Sprachstream konnte nicht geöffnet werden.",
     "es": "No se pudo abrir el flujo de voz.",

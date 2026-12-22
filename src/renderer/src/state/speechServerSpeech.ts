@@ -27,6 +27,8 @@ export const SPEAK_SAMPLE_RATE = 24_000
 /** A sentence this long is sent without waiting for its end. */
 export const MAX_CHUNK = 280
 const IDLE_MS = 20_000
+/** How long the last queued audio may outstay its own length before playback is given up on. */
+const DRAIN_GRACE_MS = 5_000
 
 type Row = Record<string, unknown>
 
@@ -282,7 +284,7 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
   wake()
   let firstStart: number | undefined
   let playUntil = 0
-  let lastEnds: Promise<void> = Promise.resolve()
+  let lastEnds: Promise<void> | null = null
   let id: string | null = null
   let closing = false
   const reading = new SpeechServerReading(
@@ -327,13 +329,50 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
     if (openedEarly === id) reading.opened()
   })
   let stopped = false
+  let closePromise: Promise<void> | null = null
+  let settleDrain: ((error?: Error) => void) | null = null
+  const closeContext = (): Promise<void> => {
+    // A second caller (Stop began the close, `done` awaits it) gets the same promise.
+    closePromise ??= ctx.close().catch(() => undefined)
+    return closePromise
+  }
+  /**
+   * Waits for the last queued source to end. A context that stays suspended
+   * never ends it: its clock stands still, so `onended` never fires and the
+   * reading would hang with its listener attached (desktop #2379). Wait only
+   * as long as the queued audio would take plus a margin, and let Stop settle
+   * the wait at once.
+   */
+  const drain = (): Promise<void> => {
+    const ends = lastEnds
+    if (ends === null) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (error?: Error): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        settleDrain = null
+        if (error) reject(error)
+        else resolve()
+      }
+      const queued = Math.max(0, playUntil - ctx.currentTime) * 1000
+      timer = setTimeout(
+        () => finish(new Error(t('Couldn’t play the reply: this computer’s sound is blocked. Click anywhere to allow it.'))),
+        queued + DRAIN_GRACE_MS
+      )
+      settleDrain = finish
+      void ends.then(() => finish())
+    })
+  }
   // Spoken once the server is done and the last of its audio has played.
   const done = reading.done
-    .then(() => (stopped ? undefined : lastEnds))
+    .then(() => (stopped ? undefined : drain()))
     .finally(() => {
       stopListening()
       // Finish shutting down queued sources before another voice can take over.
-      return ctx.close().catch(() => undefined)
+      return closeContext()
     })
   return {
     done,
@@ -345,7 +384,8 @@ export function speakWithSpeechServer(text: string, profile?: string): { done: P
     stop: () => {
       stopped = true
       reading.stop()
-      void ctx.close().catch(() => undefined)
+      settleDrain?.()
+      void closeContext()
     }
   }
 }
