@@ -186,6 +186,13 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Use Conduit Studio'), t('Turn off'), t('Studio'), t('Video')]
     },
     {
+      id: 'browser.studio-encoder',
+      label: t('Video encoding'),
+      page: 'browser',
+      section: t('Conduit Studio'),
+      terms: [t('Auto (GPU when available)'), t('GPU (NVENC)'), t('CPU (libx264)')]
+    },
+    {
       id: 'browser.workbench',
       label: t('Code in a terminal beside your chats'),
       page: 'browser',

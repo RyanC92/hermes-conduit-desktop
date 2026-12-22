@@ -4,7 +4,7 @@
  * connection to Hermes, to sign in and to make gateway calls for it.
  */
 import type { Language } from './i18n'
-import type { StudioView } from './studio'
+import type { EncoderPreference, StudioView, VideoEncoding } from './studio'
 import type { DeviceReport } from './deviceReports'
 import type { GraphicsState } from './graphics'
 import type { UpdateState } from './updates'
@@ -354,6 +354,10 @@ export interface ConduitApi {
   /** Conduit Studio's opt-in (Settings › Browser & this computer): off, its window, server and FFmpeg search don't start. */
   studioOn(): Promise<boolean>
   setStudioOn(on: boolean): Promise<boolean>
+  /** Studio's video encoder now (GPU NVENC or CPU), and the reason when it fell back to CPU. */
+  studioEncoder(): Promise<VideoEncoding>
+  /** Settings › Conduit Studio: Auto (GPU when it can encode), GPU (NVENC) or CPU. */
+  setStudioEncoder(preference: EncoderPreference): Promise<VideoEncoding>
   /** The coding Workbench's opt-in (Settings › Browser & this computer): off, the Workbench and the rail's Code are gone. */
   workbenchOn(): Promise<boolean>
   setWorkbenchOn(on: boolean): Promise<boolean>
@@ -1118,6 +1122,8 @@ export const IPC = {
   setAskHost: 'conduit:set-ask-host',
   studioOn: 'conduit:studio-on',
   setStudioOn: 'conduit:set-studio-on',
+  studioEncoder: 'conduit:studio-encoder',
+  setStudioEncoder: 'conduit:set-studio-encoder',
   workbenchOn: 'conduit:workbench-on',
   setWorkbenchOn: 'conduit:set-workbench-on',
   workbenchChanged: 'conduit:workbench-changed',

@@ -9,6 +9,7 @@ import { writeFileAtomic } from './atomicWrite'
 import { join } from 'node:path'
 import { LANGUAGES, pickLanguage, setLanguage, type Language } from '../shared/i18n'
 import { storedGraphicsChoice, type GraphicsChoice } from '../shared/graphics'
+import type { EncoderPreference } from '../shared/studio'
 import type { AppIconChoice, HotkeyName, LanguageChoice, LinksOpenIn, PcControlSettings, ThemeChoice, ThisComputerSettings } from '../shared/ipc'
 import { storedHotkey } from '../shared/accelerator'
 
@@ -30,6 +31,7 @@ interface StoredSettings {
   linksOpenIn?: unknown
   reopenChats?: unknown
   studio?: unknown
+  studioEncoder?: unknown
   workbench?: unknown
 }
 
@@ -127,6 +129,22 @@ export function chooseAskHost(on: boolean): boolean {
 
 /** Conduit Studio (Eric 2026-12-10): a mode, on unless turned off; off, none of its services start. */
 export const studioOn = (): boolean => read().studio !== false
+
+/** Studio's video encoder choice (Settings › Conduit Studio): Auto (GPU when it can encode), GPU (NVENC) or CPU. */
+export function studioEncoderChoice(): EncoderPreference {
+  const stored = read().studioEncoder
+  return stored === 'gpu' || stored === 'cpu' ? stored : 'auto'
+}
+
+export function chooseStudioEncoder(choice: EncoderPreference): EncoderPreference {
+  const valid: EncoderPreference = choice === 'gpu' || choice === 'cpu' ? choice : 'auto'
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), studioEncoder: valid }, null, 2))
+  } catch {
+    // Not saved: it still applies until Conduit quits.
+  }
+  return valid
+}
 
 /** The coding Workbench and the rail's Code (Eric 2026-12-15): on unless turned off, like Studio. */
 export const workbenchOn = (): boolean => read().workbench !== false

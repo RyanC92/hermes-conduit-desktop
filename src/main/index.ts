@@ -94,7 +94,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedChatRequest, dockedChatUrl, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote, studioGatewayEvent } from './studio'
+import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioEncoder, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote, studioEncoding, studioGatewayEvent } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -1273,6 +1273,8 @@ function registerIpc(): void {
     sendCommand('studio-settings')
   })
   ipcMain.handle(IPC.studioOn, () => studioOn())
+  ipcMain.handle(IPC.studioEncoder, () => studioEncoding())
+  ipcMain.handle(IPC.setStudioEncoder, (_event, preference: unknown) => setStudioEncoder(preference))
   ipcMain.handle(IPC.workbenchOn, () => workbenchOn())
   ipcMain.handle(IPC.setWorkbenchOn, (event, on: unknown) => {
     const was = workbenchOn()

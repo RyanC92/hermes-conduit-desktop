@@ -2,7 +2,7 @@
 // the plan names, whatever the GOP boundaries (Eric, 2026-12-10: preview may
 // differ from export in quality, never in editorial timing). Needs FFmpeg.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -77,6 +77,19 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
     }
   }, 60_000)
 
+  it('re-encodes a shot made with another encoder instead of copying its GOPs into the Cut', async () => {
+    const red = clip('red-mixed.mp4', 'red', 60)
+    // the shot was made with the hardware encoder, this session encodes with the CPU one
+    const items = [{ file: red, in: 0, out: 45, encoded: 'h264_nvenc' as const }]
+    const parts = join(dir, 'parts-mixed')
+    const cuts = join(dir, 'cuts-mixed')
+    const a = await assemble(tools, parts, cuts, items, null)
+    // its own GOPs are not copied next to this Cut's edges: the whole span is encoded again with the Cut's encoder
+    expect(existsSync(join(parts, 'red-mixed.mp4.libx264.gops'))).toBe(false)
+    expect(readdirSync(parts).some(f => f.includes('_libx264_'))).toBe(true)
+    expect(await probeFrames(tools, a.file)).toBe(45)
+  }, 60_000)
+
   it('conforms a 24 fps clip to Studio frames without changing its length', async () => {
     const src = join(dir, 'shot24.mp4')
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', src])
@@ -105,6 +118,12 @@ it('makes a new Cut key when the music file is replaced at the same path', () =>
   const fresh = cutKey(items, song, 0, 24, mix)
   expect(fresh).toBe(cutKey(items, song, 0, 24, { clips: [{ file: song, start: 10 }] }))
   expect(cutKey(items, song, 0, 24)).not.toBe(fresh)
+})
+
+it('gives a Cut another key when the encoder changes', () => {
+  const items = [{ file: '/x/a.mp4', in: 0, out: 30 }]
+  // a Cut is one encoder's work: the same shots encoded by another one are another Cut
+  expect(cutKey(items, null, 0, 30, undefined, undefined, 'libx264')).not.toBe(cutKey(items, null, 0, 30, undefined, undefined, 'h264_nvenc'))
 })
 
 it('delays sounds by samples, not whole milliseconds', () => {

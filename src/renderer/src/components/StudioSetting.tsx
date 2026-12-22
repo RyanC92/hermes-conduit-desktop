@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
+import type { EncoderPreference, VideoEncoding } from '@shared/studio'
 
 /**
  * Settings › Browser & this computer › Conduit Studio: a mode, on unless
@@ -10,10 +11,28 @@ import { t } from '@shared/i18n'
  */
 export function StudioSetting({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   const [busy, setBusy] = useState(false)
+  const [encoding, setEncoding] = useState<VideoEncoding | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.conduit.studioEncoder?.().then(e => live && setEncoding(e), () => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
   const set = async (next: boolean) => {
     setBusy(true)
     try {
       onChange(await window.conduit.setStudioOn(next))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pickEncoder = async (preference: EncoderPreference) => {
+    setBusy(true)
+    try {
+      // a failed save leaves the shown encoder as it was, instead of an unhandled rejection
+      const next = await window.conduit.setStudioEncoder(preference).catch(() => null)
+      if (next) setEncoding(next)
     } finally {
       setBusy(false)
     }
@@ -36,6 +55,21 @@ export function StudioSetting({ on, onChange }: { on: boolean; onChange: (on: bo
               <button className="link" onClick={() => window.conduit.openStudio()}>{t('Open Studio')}</button>
             </p>
           ) : null}
+        </dd>
+        <dt data-setting="browser.studio-encoder">{t('Video encoding')}</dt>
+        <dd>
+          <select
+            aria-label={t('Video encoding')}
+            value={encoding?.preference ?? 'auto'}
+            disabled={busy || !encoding}
+            onChange={e => void pickEncoder(e.target.value as EncoderPreference)}
+          >
+            <option value="auto">{t('Auto (GPU when available)')}</option>
+            <option value="gpu">{t('GPU (NVENC)')}</option>
+            <option value="cpu">{t('CPU (libx264)')}</option>
+          </select>
+          {encoding ? <p className="meta">{t('Encoding with {encoder}', { encoder: encoding.encoder })}</p> : null}
+          {encoding?.reason ? <p className="meta">{t('Falling back to CPU encoding: {reason}', { reason: encoding.reason })}</p> : null}
         </dd>
       </dl>
     </section>

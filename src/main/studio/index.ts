@@ -13,13 +13,13 @@ import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, cutCopyName, filmChatTitle, type ProductionCard, type ProductionEntry, type StudioView } from '../../shared/studio'
-import { resolvedLanguage } from '../settings'
+import { NEED_FILE, cutCopyName, filmChatTitle, type EncoderPreference, type ProductionCard, type ProductionEntry, type StudioView, type VideoEncoding } from '../../shared/studio'
+import { chooseStudioEncoder, resolvedLanguage, studioEncoderChoice } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
 import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from './mirror'
-import { toolVersion, type Tools } from './media'
+import { resolveVideoEncoding, toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
@@ -84,6 +84,8 @@ export const homeEndpointFile = () => join(homedir(), '.conduit', 'studio-endpoi
 // ---- FFmpeg: Conduit doesn't ship it; it finds the one on this computer
 
 let tools: Tools | null = null
+// bumped by every Settings encoder choice: a probe that started earlier must not overwrite the newer choice
+let encoderGeneration = 0
 let toolsProblem: string | null = 'Looking for FFmpeg…'
 
 function candidates(name: string): string[] {
@@ -109,6 +111,11 @@ export async function findTools(): Promise<void> {
     const ffprobe = ffmpeg.replace(/ffmpeg(\.exe)?$/i, m => m.replace(/ffmpeg/i, 'ffprobe'))
     if ((await toolVersion(ffmpeg)) && (await toolVersion(ffprobe))) {
       tools = { ffmpeg, ffprobe }
+      // NVENC only after a tiny actual encode proves it works; otherwise x264 with the reason Studio shows
+      const gen = encoderGeneration
+      const video = await resolveVideoEncoding(tools, studioEncoderChoice())
+      // a Settings choice made while the probe ran is newer: it keeps the encoder it resolved
+      if (gen === encoderGeneration) tools.video = video
       toolsProblem = null
       for (const p of productions.values()) p.start()
       return
@@ -121,6 +128,26 @@ export async function findTools(): Promise<void> {
       : process.platform === 'darwin'
         ? 'Studio needs FFmpeg to render. Install it (brew install ffmpeg), then reopen Studio.'
         : 'Studio needs FFmpeg to render. Install it with your package manager, then reopen Studio.'
+}
+
+/** The encoder Studio encodes with now, and the fallback reason when it isn't the one asked for. */
+export function studioEncoding(): VideoEncoding {
+  const preference = studioEncoderChoice()
+  return tools?.video ? { ...tools.video, preference } : { preference, encoder: 'libx264', reason: null }
+}
+
+/** Saves Settings' Auto / GPU / CPU choice and resolves the encoder again at once when FFmpeg is already found. */
+export async function setStudioEncoder(preference: unknown): Promise<VideoEncoding> {
+  const valid: EncoderPreference = preference === 'gpu' || preference === 'cpu' ? preference : 'auto'
+  chooseStudioEncoder(valid)
+  const gen = ++encoderGeneration
+  if (tools) {
+    const video = await resolveVideoEncoding(tools, valid)
+    if (gen === encoderGeneration) tools.video = video
+  }
+  // an open Studio window shows the encoder in use and the fallback banner: tell it the choice changed
+  for (const p of productions.values()) p.emit('change')
+  return studioEncoding()
 }
 
 // ---- productions

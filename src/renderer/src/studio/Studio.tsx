@@ -391,7 +391,10 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </button>
         <div className="title">
           <b title={v.title}>{v.title}</b>
-          <span className="sub">{summary(v)}</span>
+          <span className="sub">
+            {summary(v)}
+            {v.encoding ? ` · ${t('Video: {encoder}', { encoder: v.encoding.encoder })}` : ''}
+          </span>
         </div>
         <nav className="places" role="tablist" aria-label={t('Places in the production')}>
           {(['plan', 'shelf', 'stage', 'cut'] as const).map(k => (
@@ -459,6 +462,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       ) : null}
       {v.home ? <div className="film-home">{t('This film lives on your Hermes host, where its cuts are made. You direct it here as you do on your phone; to save passes, approve versions, or use exports, Sources, Codex and Claude Code, move it to this computer.')}</div> : null}
       {v.problem ? <div className="problem">{v.problem}</div> : null}
+      {v.encoding?.reason ? <div className="film-home">{t('Falling back to CPU encoding: {reason}', { reason: v.encoding.reason })}</div> : null}
       {askFailed ? <div className="problem">{askFailed}</div> : null}
       {v.commands
         .filter(c => c.allowed === null)
