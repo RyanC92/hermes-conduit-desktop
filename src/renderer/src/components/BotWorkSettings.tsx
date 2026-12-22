@@ -77,11 +77,12 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     void load()
   }, [bot])
 
-  // A draft follows the host's pair again when that pair changes (another bot, or a preset saved).
+  // A draft follows the host's pair again when that pair changes (a preset saved). Another bot or host is
+  // another form, by its key.
   useEffect(() => {
     setReadsInput(null)
     setWakeupsInput(null)
-  }, [bot, settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
+  }, [settings?.watchBudget?.reads, settings?.watchBudget?.wakeups])
 
   const save = async (change: Record<string, unknown>, shown: Partial<WorkSettings>): Promise<boolean> => {
     if (!settings || saving) return false

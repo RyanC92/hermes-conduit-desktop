@@ -171,7 +171,7 @@ may block it outright; a signed copy from the Microsoft Store is on its way.
 
 **Linux.** Make the AppImage executable (`chmod +x Conduit-linux-x86_64.AppImage`
 or `chmod +x Conduit-linux-arm64.AppImage`) and run it as your normal user.
-AppImages built from this branch include a static runtime, so Ubuntu 24.04 and later don't need
+AppImages newer than 1.2.3 include a static runtime, so Ubuntu 24.04 and later don't need
 `libfuse.so.2`. If FUSE mounting is unavailable, run
 `./Conduit-linux-x86_64.AppImage --appimage-extract-and-run` (use the Arm64
 filename on Arm). This uses temporary disk space on each launch.

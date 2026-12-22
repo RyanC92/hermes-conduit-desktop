@@ -1138,11 +1138,12 @@ export function GptLiveCall({
             // against the old offer. The notifier normally seeds Language
             // with the prefix and trims the body left for us (_split_to_fit).
             // Other hosts may leave Language at the end of the remainder.
-            const rebuilt = briefed(teachesPhoneReads(billing))
+            // Outer whitespace either host adds or trims doesn't matter.
+            const rebuilt = briefed(teachesPhoneReads(billing)).trimEnd()
             const languageAt = rebuilt.lastIndexOf('\nLanguage: ')
-            const rest = answer.briefingRest
-            const safe = rebuilt.endsWith(rest) ||
-              (languageAt > 0 && rebuilt.slice(0, languageAt).trimEnd().endsWith(rest))
+            const rest = answer.briefingRest.trim()
+            const safe = rest !== '' && (rebuilt.endsWith(rest) ||
+              (languageAt > 0 && rebuilt.slice(0, languageAt).trimEnd().endsWith(rest)))
             late = withVoiceInstructions(safe ? rest : closing(), answer.voiceInstructions)
           } else if (!rebuild && answer.briefingRest) {
             late = answer.briefingRest

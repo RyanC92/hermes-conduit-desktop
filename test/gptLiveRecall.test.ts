@@ -39,6 +39,38 @@ it('pins capability and transcript IPC to one dashboard and aborts the matching 
   }
 })
 
+it.each(['replaced', 'failed'] as const)('waits only the usual interval after a question %s before it was sent', async kind => {
+  vi.useFakeTimers()
+  const owner = gptLiveMemory('https://a.example', 'mine')
+  owner.set('automatic')
+  const refuse: (() => void)[] = []
+  const httpOutcome = vi.fn((..._args: unknown[]): Promise<unknown> => new Promise(resolve => refuse.push(() => resolve({ ok: false, error: 'No request' }))))
+  httpOutcome.mockResolvedValueOnce({ ok: true, result: context })
+  vi.stubGlobal('conduit', { httpOutcome, httpCancel: vi.fn() })
+  const memory = new CallMemory('https://a.example', 'mine', owner.capture(), () => true, () => true)
+  try {
+    await memory.configure(true)
+    memory.recall.finish('first')
+    await wait()
+    const body = () => (httpOutcome.mock.calls.at(-1)![2] as () => unknown)()
+    if (kind === 'failed') expect(body()).toMatchObject({ query: 'first' })
+    memory.recall.finish('second')
+    if (kind === 'replaced') expect(body()).toBeNull()
+    refuse[0]!()
+    await wait(3100)
+    // A question that never went leaves the next one the normal wait; a host that failed gets its 10 s.
+    expect(httpOutcome).toHaveBeenCalledTimes(kind === 'replaced' ? 3 : 2)
+    if (kind === 'failed') await wait(8000)
+    expect(httpOutcome).toHaveBeenCalledTimes(3)
+    expect(body()).toMatchObject({ query: 'second' })
+  } finally {
+    memory.stop()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    vi.useRealTimers()
+  }
+})
+
 it.each(['off', 'startup', 'revoked', 'other'] as const)('cannot acquire automatic recall while opening a peer (%s)', async mode => {
   const host = 'https://a.example'
   const owner = gptLiveMemory(host, 'work')
@@ -200,6 +232,17 @@ describe('GPT-Live automatic memory (shared with GPTLiveAutomaticMemoryIntegrati
     recall.finish('fresh corrected question')
     await wait()
     expect(queries()).toEqual(['fresh corrected question'])
+  })
+
+  it('takes two markers before one final as one skipped command', async () => {
+    const { recall, queries } = harness()
+    recall.input('old local command')
+    recall.skip()
+    recall.skip()
+    recall.finish('old local command')
+    recall.finish('fresh question')
+    await wait()
+    expect(queries()).toEqual(['fresh question'])
   })
 
   it('continues across assistant output, replaces a normal partial and skips local controls', async () => {

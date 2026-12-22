@@ -199,3 +199,20 @@ describe("an interactive card's program", () => {
     hook.unmount()
   })
 })
+
+describe("the runtime frame's start", () => {
+  it("isn't charged to the first card, and a frame that never loads stops it", async () => {
+    vi.resetModules()
+    const fresh = await import('../src/renderer/src/state/cardRuntime')
+    const { renderHook: draw } = await import('./hookHarness')
+    vi.useFakeTimers()
+    const plain = { ...counter } as Card
+    const hook = draw(() => fresh.useCardProgram(plain, null), undefined)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(fresh.LOAD_MS + 500)))
+    expect(hook.result().stopped).toBe(false)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(fresh.FRAME_MS)))
+    expect(hook.result().stopped).toBe(true)
+    hook.unmount()
+    document.querySelector('iframe')?.remove()
+  })
+})

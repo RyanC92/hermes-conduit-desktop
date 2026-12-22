@@ -25,6 +25,10 @@ export interface OwnBot { id: string; name: string }
 
 const seen = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
+/** The same bots, in whatever order the host names them; "none known" isn't "none". */
+const sameIds = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined) =>
+  !a || !b ? !a && !b : JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
+
 /** A queued change invalidated by an earlier conflict: never send it on a rebased draft. */
 class DraftConflict extends GuestsError {
   constructor() { super('grant_changed') }
@@ -48,6 +52,8 @@ export function useOwnerGuests(client: OwnerClient) {
   // Reads apply in success order, errors only from the newest request; revoke invalidates reads started before it.
   const loads = useRef(0)
   const applied = useRef(0)
+  /** Guests whose change was refused, still waiting for the read that shows what's set now. */
+  const waiting = useRef(new Set<string>())
 
   const updateGuests = useCallback((update: (all: OwnerGuest[]) => OwnerGuest[]) => {
     shownGuests.current = update(shownGuests.current)
@@ -60,6 +66,7 @@ export function useOwnerGuests(client: OwnerClient) {
       const list = await client.list()
       if (mine <= applied.current) return
       applied.current = mine
+      waiting.current.clear()
       const decoded = list.guests
       const active = decoded.filter((g) => !g.revoked)
       const incomplete = list.complete === false
@@ -83,7 +90,11 @@ export function useOwnerGuests(client: OwnerClient) {
             nextConfirmed.set(previous.id, confirmed.current.get(previous.id) ?? previous)
           }
         }
-        for (const g of active) if (!placed.has(g.id)) merged.push(g)
+        for (const g of active) {
+          if (placed.has(g.id)) continue
+          merged.push(g)
+          placed.add(g.id)
+        }
         next = merged
       }
       updateGuests(() => next)
@@ -96,6 +107,17 @@ export function useOwnerGuests(client: OwnerClient) {
       setLoadError(guestsMessage(error))
     }
   }, [client, updateGuests])
+
+  /** A guest's change landed: a read started before it must not put the old grant, name, limit or device back.
+   * Another guest whose change was refused still waits for that read, so it's asked again. */
+  const landed = (id: string) => {
+    loads.current += 1
+    applied.current = loads.current
+    waiting.current.delete(id)
+    if (waiting.current.size) void load()
+  }
+
+  const shown = (id: string) => shownGuests.current.some((g) => g.id === id)
 
   const setError = (id: string, words: string | null) => setErrors((all) => {
     const next = { ...all }
@@ -130,19 +152,24 @@ export function useOwnerGuests(client: OwnerClient) {
     sending.current.set(id, run.then(() => undefined, () => undefined))
     try {
       const after = await run
+      landed(id)
+      if (!shown(id)) return
       confirmed.current.set(id, after)
-      // A read started before this success must not put the previous grant, name, limit or device back.
-      loads.current += 1
-      applied.current = loads.current
       if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? after : g)))
     } catch (error) {
+      // Revoked while this waited: there's no row left to put back or to tell.
+      if (!shown(id)) return
       const back = confirmed.current.get(id) ?? before
       if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? back : g)))
       const code = guestsCode(error)
       if (code === 'grant_changed') {
-        if (!(error instanceof DraftConflict)) void load()
+        if (!(error instanceof DraftConflict)) {
+          waiting.current.add(id)
+          void load()
+        }
         setError(id, guestsMessage(error, before.name))
       } else if (code === 'stale_bot') {
+        waiting.current.add(id)
         void load()
         setError(id, guestsMessage(error, before.name))
       } else setError(id, guestsMessage(error, before.name))
@@ -154,11 +181,10 @@ export function useOwnerGuests(client: OwnerClient) {
     setWorking((all) => new Set(all).add(id))
     try {
       await run()
-      loads.current += 1
-      applied.current = loads.current
+      landed(id)
       done()
       again.current.delete(id)
-      setStillStopping((all) => ({ ...all, [id]: '' }))
+      setStillStopping(({ [id]: _over, ...all }) => all)
       setError(id, null)
       return true
     } catch (error) {
@@ -228,6 +254,8 @@ export function useOwnerGuests(client: OwnerClient) {
     revoke: (id: string, deletePrivateChats: boolean) =>
       ending(id, () => client.revoke(id, deletePrivateChats), () => {
         updateGuests((all) => all.filter((g) => g.id !== id))
+        // Revoked for good, so nothing kept for them is needed again.
+        for (const kept of [sending, generation, epochs, confirmed]) kept.current.delete(id)
       }),
     /** Try again on a "still stopping" notice. */
     stopAgain: (id: string) => again.current.get(id)?.() ?? Promise.resolve(false),
@@ -525,8 +553,8 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
         const list = await client.list()
         if (list.complete === false) throw new GuestsError('incomplete_roster')
         const current = list.guests.find(g => g.id === guest.id && !g.revoked)
-        if (!current || current.name !== name || current.mode !== mode || JSON.stringify(current.bots) !== JSON.stringify(profiles)
-          || JSON.stringify(current.staleBots ?? null) !== JSON.stringify(guest.staleBots ?? null)
+        if (!current || current.name !== name || current.mode !== mode || !sameIds(current.bots, profiles)
+          || !sameIds(current.staleBots, guest.staleBots)
           || (current.grantRevision ?? null) !== (guest.grantRevision ?? null)) {
           await reload?.()
           setError({ text: t('The switches changed somewhere else. They show what’s set now; try again.') })

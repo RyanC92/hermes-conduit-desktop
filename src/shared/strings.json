@@ -46454,20 +46454,20 @@
     "zh-Hans": "Microsoft Store 会让此副本保持最新。",
     "zh-Hant": "Microsoft Store 會讓此副本保持最新。"
   },
-  "This copy updates with the package manager it came from.": {
-    "de": "Diese Kopie wird über den Paketmanager aktualisiert, aus dem sie stammt.",
-    "es": "Esta copia se actualiza con el gestor de paquetes del que proviene.",
-    "fr": "Cette copie se met à jour avec le gestionnaire de paquets dont elle provient.",
-    "id": "Salinan ini diperbarui lewat pengelola paket asalnya.",
-    "it": "Questa copia si aggiorna con il gestore di pacchetti da cui proviene.",
-    "ja": "このコピーはインストール元のパッケージマネージャーで更新されます。",
-    "ko": "이 사본은 설치한 패키지 관리자로 업데이트됩니다.",
-    "pl": "Ta kopia aktualizuje się przez menedżer pakietów, z którego pochodzi.",
-    "pt-BR": "Esta cópia é atualizada pelo gerenciador de pacotes de onde veio.",
-    "ru": "Эта копия обновляется через менеджер пакетов, из которого установлена.",
-    "tr": "Bu kopya, geldiği paket yöneticisiyle güncellenir.",
-    "zh-Hans": "此副本通过安装它的软件包管理器更新。",
-    "zh-Hant": "此副本透過安裝它的套件管理員更新。"
+  "Update this copy the way you installed it: with its package manager, or by installing the newer .deb you download.": {
+    "de": "Aktualisiere diese Kopie so, wie du sie installiert hast: über ihren Paketmanager oder indem du das neuere heruntergeladene .deb installierst.",
+    "es": "Actualiza esta copia igual que la instalaste: con su gestor de paquetes o instalando el .deb más nuevo que descargues.",
+    "fr": "Mettez cette copie à jour comme vous l’avez installée : avec son gestionnaire de paquets, ou en installant le .deb plus récent que vous téléchargez.",
+    "id": "Perbarui salinan ini dengan cara Anda memasangnya: lewat pengelola paketnya, atau dengan memasang .deb lebih baru yang Anda unduh.",
+    "it": "Aggiorna questa copia come l’hai installata: con il suo gestore di pacchetti o installando il .deb più recente che scarichi.",
+    "ja": "このコピーはインストールしたときと同じ方法で更新してください。パッケージマネージャーを使うか、ダウンロードした新しい .deb をインストールします。",
+    "ko": "이 사본은 설치한 방법 그대로 업데이트하세요. 패키지 관리자를 쓰거나, 새로 다운로드한 .deb를 설치하면 됩니다.",
+    "pl": "Zaktualizuj tę kopię tak, jak ją zainstalowano: przez jej menedżer pakietów albo instalując nowszy pobrany plik .deb.",
+    "pt-BR": "Atualize esta cópia do jeito que você a instalou: pelo gerenciador de pacotes ou instalando o .deb mais novo que você baixar.",
+    "ru": "Обновляйте эту копию так же, как устанавливали: через менеджер пакетов или установив более новый скачанный .deb.",
+    "tr": "Bu kopyayı yüklediğiniz yolla güncelleyin: paket yöneticisiyle ya da indirdiğiniz daha yeni .deb dosyasını yükleyerek.",
+    "zh-Hans": "请按安装时的方式更新此副本：使用其软件包管理器，或安装你下载的更新版 .deb。",
+    "zh-Hant": "請依安裝時的方式更新此副本：使用其套件管理員，或安裝你下載的更新版 .deb。"
   },
   "Conduit checks for a new version when it opens and every few hours, then installs it the next time you quit.": {
     "de": "Conduit sucht beim Öffnen und alle paar Stunden nach einer neuen Version und installiert sie beim nächsten Beenden.",

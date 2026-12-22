@@ -16,10 +16,11 @@ const readGatewayWork = (path: string): Promise<unknown> =>
 export function useWork(profile: string | undefined, connected: boolean, live: boolean, enabled = true) {
   // A linked pane can switch bots before the load effect runs. Never lend it the previous bot's rows.
   const [loaded, setLoaded] = useState<{ bot: string; snapshot: WorkSnapshot } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ bot: string; error: string } | null>(null)
   const generation = useRef(0)
   const bot = profile ?? 'default'
   const snapshot = enabled && loaded?.bot === bot ? loaded.snapshot : null
+  const error = failed?.bot === bot ? failed.error : null
 
   /** Reads the work again; answers what it read, or null when it read nothing current (a failure, or another bot since). */
   const load = useCallback(async (): Promise<WorkSnapshot | null> => {
@@ -28,13 +29,13 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
       const answer = parseWork(await readGatewayWork(workPath(WORK, bot)))
       if (generation.current !== mine) return null
       setLoaded({ bot, snapshot: answer })
-      setError(null)
+      setFailed(null)
       return answer
     } catch (e) {
       if (generation.current !== mine) return null
       // An older plugin, or none: no Work panel, rather than an error.
       if ((e as { code?: unknown }).code === 404) setLoaded(null)
-      else setError(e instanceof Error ? e.message : String(e))
+      else setFailed({ bot, error: e instanceof Error ? e.message : String(e) })
       return null
     }
   }, [bot])
@@ -42,7 +43,7 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
   useEffect(() => {
     generation.current += 1
     setLoaded(null)
-    setError(null)
+    setFailed(null)
     if (!connected || !enabled) return
     void load()
     // Coalesced, and slower while the window is in the background (issue 2102).

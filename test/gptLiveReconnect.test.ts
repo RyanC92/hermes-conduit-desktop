@@ -779,6 +779,26 @@ describe('GPT-Live automatic memory in a mounted call', () => {
     act(() => root.unmount())
   })
 
+  it.each(['closing', 'body'])('takes a remainder with outer whitespace as the same verified %s', async shape => {
+    owner.set('automatic')
+    let rest = ''
+    briefingRestOf = briefed => {
+      const at = briefed.lastIndexOf('\nLanguage: ')
+      rest = shape === 'closing' ? briefed.slice(at).trim() : briefed.slice(0, at).trim().slice(-24).trim()
+      return `\n ${rest} \n`
+    }
+    onOffer = () => owner.set('off')
+    const { root, dc } = await start()
+    // Sent in chunks, each with its own heading.
+    const instructions = instructionsSent(dc).replaceAll("[Background instructions only. Don't respond.] ", '')
+    expect(rest).not.toBe('')
+    expect(instructions).toContain(rest)
+    expect(instructions).not.toContain('Startup reference')
+    // The fallback for a remainder it can't verify would say this.
+    expect(instructions).not.toContain('Asking first is off for this call')
+    act(() => root.unmount())
+  })
+
   it('does not repeat seeded instructions when the notifier already seeded Language', async () => {
     owner.set('automatic')
     let rest = ''

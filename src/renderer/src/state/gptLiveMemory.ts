@@ -102,8 +102,19 @@ export class CallMemory {
   ) {
     this.sharing = gptLiveMemory(host, profile)
     this.recall = new GptLiveRecall(
-      (body, timeout, signal) => gateway.http('POST', withProfile(MEMORY_RECALL_PATH, profile), () =>
-        !signal.aborted && this.automatic() && ready() && this.recall.isCurrent(body) ? body : null, timeout, signal, host),
+      async (body, timeout, signal) => {
+        let unsent = false
+        try {
+          return await gateway.http('POST', withProfile(MEMORY_RECALL_PATH, profile), () => {
+            unsent = signal.aborted || !this.automatic() || !ready() || !this.recall.isCurrent(body)
+            return unsent ? null : body
+          }, timeout, signal, host)
+        } catch (error) {
+          // A question newer words replaced before it was sent isn't the host failing: no cooldown for it.
+          if (unsent) return null
+          throw error
+        }
+      },
       deliver,
       () => this.connected && this.automatic() && ready()
     )

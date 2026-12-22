@@ -21,17 +21,24 @@ export const CARD_SCHEME_PRIVILEGES: Electron.CustomScheme = { scheme: CARD_SCHE
 /**
  * The frame's one script: a worker per card from the runtime's source, and the messages between the chat and it.
  * A message names its card; `stop` ends that card's worker. A worker that fails says so, and is gone.
+ * The card's own code can post too, so the frame passes on one answer per ask (the one naming it) and stops a
+ * card whose answer is over MAX_ANSWER (2 MiB, as on the phone): the chat's window never holds the rest.
  */
+export const MAX_ANSWER = 2 * 1024 * 1024
 export const FRAME_SCRIPT =
   `(()=>{const SOURCE=${JSON.stringify(runtime).replace(/</g, '\\u003c')};` +
-  'const url=URL.createObjectURL(new Blob([SOURCE],{type:"text/javascript"}));const workers=new Map();' +
+  'const url=URL.createObjectURL(new Blob([SOURCE],{type:"text/javascript"}));const workers=new Map();const asked=new Map();' +
   'const tell=(card,data)=>parent.postMessage({conduitCardAnswer:Object.assign({card},data)},"*");' +
-  'const stop=card=>{const w=workers.get(card);if(w){w.terminate();workers.delete(card)}};' +
+  'const stop=card=>{const w=workers.get(card);if(w){w.terminate();workers.delete(card)}asked.delete(card)};' +
+  // UTF-8 is at least a byte a character, so an answer that's too long is never encoded.
+  `const fits=answer=>{try{const words=JSON.stringify(answer);return words.length<=${MAX_ANSWER}&&new TextEncoder().encode(words).length<=${MAX_ANSWER}}catch{return false}};` +
   'addEventListener("message",e=>{if(e.source!==parent)return;const m=e.data&&e.data.conduitCard;' +
   'if(!m||typeof m.card!=="string")return;if(m.op==="stop")return stop(m.card);let w=workers.get(m.card);' +
-  'if(!w){w=new Worker(url);w.onmessage=ev=>tell(m.card,{answer:ev.data});' +
+  'if(!w){w=new Worker(url);w.onmessage=ev=>{' +
+  'if(!ev.data||!asked.has(m.card)||ev.data.id!==asked.get(m.card))return;asked.delete(m.card);' +
+  'if(fits(ev.data))return tell(m.card,{answer:ev.data});stop(m.card);tell(m.card,{failed:true})};' +
   'w.onerror=ev=>{ev.preventDefault();stop(m.card);tell(m.card,{failed:true})};workers.set(m.card,w)}' +
-  'w.postMessage(m.message)});parent.postMessage({conduitCardReady:true},"*")})()'
+  'asked.set(m.card,m.message&&m.message.id);w.postMessage(m.message)});parent.postMessage({conduitCardReady:true},"*")})()'
 
 const SCRIPT_HASH = createHash('sha256').update(FRAME_SCRIPT).digest('base64')
 

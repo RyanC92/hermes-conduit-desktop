@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import { compare } from '../scripts/check-card-runtime.mjs'
-import { FRAME_HTML, FRAME_POLICY, FRAME_SCRIPT } from '../src/main/cardRuntime'
+import { FRAME_HTML, FRAME_POLICY, FRAME_SCRIPT, MAX_ANSWER } from '../src/main/cardRuntime'
 import { CardStateSaver, cardStateKey, checkedCard, savedState, stateEntries } from '../src/renderer/src/state/cardRuntime'
 import { drawnCard, type Card } from '../src/renderer/src/state/boards'
 import { createHash } from 'node:crypto'
@@ -110,6 +110,35 @@ describe("an interactive card's code on desktop", () => {
     expect(FRAME_HTML).toContain(`<script>${FRAME_SCRIPT}</script>`)
     // The runtime's source sits in the script as a string that can't end it.
     expect(FRAME_SCRIPT).not.toMatch(/<\/script/i)
+  })
+
+  it('passes on one answer per ask, and stops a card whose answer is over the cap', () => {
+    const told: { conduitCardAnswer?: { card: string; answer?: { id?: number }; failed?: boolean }; conduitCardReady?: boolean }[] = []
+    const made: { onmessage: (event: { data: unknown }) => void; posted: unknown[]; ended: boolean }[] = []
+    class FakeWorker {
+      onmessage = (_event: { data: unknown }) => undefined
+      posted: unknown[] = []
+      ended = false
+      constructor() { made.push(this) }
+      postMessage(message: unknown) { this.posted.push(message) }
+      terminate() { this.ended = true }
+    }
+    const parent = { postMessage: (message: (typeof told)[number]) => told.push(message) }
+    let hear!: (event: unknown) => void
+    new Function('parent', 'Worker', 'URL', 'addEventListener', FRAME_SCRIPT)(
+      parent, FakeWorker, { createObjectURL: () => 'blob:x' }, (_type: string, listener: typeof hear) => { hear = listener })
+    const ask = (id: number) => hear({ source: parent, data: { conduitCard: { card: 'a', message: { op: 'event', id } } } })
+    const answers = () => told.filter(message => message.conduitCardAnswer).map(message => message.conduitCardAnswer!)
+    ask(1)
+    const worker = made[0]!
+    for (const id of [2, 1, 1, 1]) worker.onmessage({ data: { id } })
+    worker.onmessage({ data: null })
+    expect(answers()).toEqual([{ card: 'a', answer: { id: 1 } }])
+    ask(2)
+    // Under the cap in characters, over it in bytes.
+    worker.onmessage({ data: { id: 2, errors: ['é'.repeat(MAX_ANSWER / 2)] } })
+    expect(answers()[1]).toEqual({ card: 'a', failed: true })
+    expect(worker.ended).toBe(true)
   })
 
   it('checks the runtime copy against the plugin’s byte for byte', () => {

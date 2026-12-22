@@ -1570,7 +1570,16 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
       act(() => { edit.click(); edit.click() })
       await settle()
       expect(reads).toHaveLength(1)
-      await act(async () => reads[0]!({ text: content }))
+      expect(button(host, 'Edit')!.disabled).toBe(true)
+      // A read that fails hands Edit back, and the next one opens the editor.
+      await act(async () => reads[0]!(Promise.reject(new Error('offline')) as never))
+      await settle()
+      expect(host.querySelector('.document-editor')).toBeNull()
+      expect(button(host, 'Edit')!.disabled).toBe(false)
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      expect(reads).toHaveLength(2)
+      await act(async () => reads[1]!({ text: content }))
       const editor = host.querySelector<HTMLTextAreaElement>('.document-editor textarea')!
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       act(() => {

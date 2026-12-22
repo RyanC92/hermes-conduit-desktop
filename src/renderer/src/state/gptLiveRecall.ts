@@ -144,7 +144,8 @@ export class GptLiveRecall {
   skip() {
     // A marker can precede its own frameless final, or arrive after it.
     // Never leave the next standalone final waiting for a missing fragment.
-    const open = this.speaking
+    // A second marker before that final leaves it still to come.
+    const open = this.speaking || this.skipFinal
     this.finish('', true)
     this.skipFinal = open
   }

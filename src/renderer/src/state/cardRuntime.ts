@@ -14,6 +14,8 @@ import { list, plainMessage, text, type Card } from './boards'
 import { CARD_STATE_PATH, type CardChat } from './cardActions'
 
 export const CARD_FRAME_URL = 'conduit-card://runtime/frame.html'
+/** How long the frame itself may take to load, before any card's own time counts. */
+export const FRAME_MS = 5000
 /** How long a card's worker may take to start and draw it, and to answer one change. */
 export const LOAD_MS = 2000
 export const EVENT_MS = 500
@@ -74,10 +76,10 @@ class CardWorker {
     const run = async () => {
       const ready = await message
       if (this.stopped) throw new Stopped()
-      // The time counts once the message is ready (a load's saved state read has its own limit), so a frame that
-      // never loads stops the card too.
+      // The time counts once the message is ready (a load's saved state read has its own limit) and the frame is up:
+      // the first card isn't charged for the frame's start, and a frame that never loads still stops the card.
       let waited = 0
-      const target = await Promise.race([runtimeWindow(), new Promise<null>(resolve => (waited = window.setTimeout(() => resolve(null), ms)))])
+      const target = await Promise.race([runtimeWindow(), new Promise<null>(resolve => (waited = window.setTimeout(() => resolve(null), FRAME_MS)))])
       window.clearTimeout(waited)
       if (!target || this.stopped) {
         this.stop()

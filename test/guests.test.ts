@@ -549,6 +549,70 @@ describe('owner guests', () => {
     hook.unmount()
   })
 
+  it('shows a new guest once when a partial list names them twice', async () => {
+    const useOwnerGuests = await ownerHook()
+    const { client } = recorder(() => ({ guests: [row({ id: 'g_new' }), row({ id: 'g_new' })], complete: false }))
+    const hook = renderHook(() => useOwnerGuests({ ...(client as object), list: async () => {
+      const list = await (client as { list: () => Promise<{ guests: unknown[] }> }).list()
+      return { guests: [list.guests[0], list.guests[0]], complete: false }
+    } }), undefined)
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_new'])
+    hook.unmount()
+  })
+
+  it("reads the list again when another guest's change lands during a conflict's read", async () => {
+    const useOwnerGuests = await ownerHook()
+    const delayed = deferred<unknown>()
+    const other = row({ id: 'g_other', commands: false })
+    let reads = 0
+    const { client } = recorder((method, path) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) return { guests: [row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' }), other] }
+        if (reads === 2) return delayed.promise
+        return { guests: [row({ bots: ['furina', 'nahida'], stale_bots: [], grant_revision: 'rev-2' }), { ...other, commands: true }] }
+      }
+      if (path.includes('g_other')) return { guest: { ...other, commands: true } }
+      throw new Error('grant_changed: bots changed')
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    await hook.result().setBot('g_mei', 'zhongli', true, ready)
+    expect(reads).toBe(2) // the conflict's read, not answered yet
+    await hook.result().setCommands('g_other', true)
+    await settle()
+    expect(reads).toBe(3)
+    delayed.resolve({ guests: [] }) // the older read never shows
+    await settle()
+    expect(hook.result().guests.map((g) => g.id)).toEqual(['g_mei', 'g_other'])
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'nahida'])
+    hook.unmount()
+  })
+
+  it('says nothing for a revoked guest when a change queued before the revoke fails', async () => {
+    const useOwnerGuests = await ownerHook() as unknown as (c: unknown) => OwnerModel & { revoke: (id: string, chats: boolean) => Promise<boolean> }
+    const patch = deferred<unknown>()
+    const { client } = recorder((method) => {
+      if (method === 'GET') return { guests: [row({})] }
+      if (method === 'PATCH') return patch.promise.then(() => { throw new Error('unknown_guest: gone') })
+      return { ok: true }
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const change = hook.result().setCommands('g_mei', true)
+    expect(await hook.result().revoke('g_mei', false)).toBe(true)
+    patch.resolve(undefined)
+    await change
+    await settle()
+    expect(hook.result().guests).toEqual([])
+    expect(hook.result().errors).toEqual({})
+    hook.unmount()
+  })
+
   it('refuses a bot draft whose confirmed grant moved before send, without setup or PATCH', async () => {
     const mod = await owner() as unknown as { useOwnerGuests: (c: unknown) => {
       load: () => Promise<void>; setBot: (id: string, bot: string, on: boolean, readiness: unknown) => Promise<void>

@@ -211,9 +211,12 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     const commits: string[] = []
     const row = baseSettings({ watch_budget: { reads: 45, wakeups: 9 } })
     serve({ [`${HOST_A}|worker`]: row }, { failNext: true })
-    const page = await render({}, text => commits.push(text))
+    let loading = true
+    const page = await render({}, text => { if (loading) commits.push(text) })
+    loading = false
 
-    expect(commits.length).toBeGreaterThan(0)
+    // The loaded pair was seen, not only the Loading state before it.
+    expect(commits.some(text => text.includes('45 helper model reads'))).toBe(true)
     expect(commits.filter(text => text.includes(warning))).toEqual([])
     expect(posts()).toHaveLength(0)
     expect(trigger('Watch Budget')!.textContent).toContain('Custom')

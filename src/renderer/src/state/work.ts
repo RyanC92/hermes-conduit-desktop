@@ -150,7 +150,7 @@ export function parseItem(row: Row): WorkItem | null {
     result: str(row.result),
     error: str(row.error),
     checklist: rows(row.checklist)
-      .map(step => ({ text: str(step.step ?? step.text).trim(), state: (['done', 'doing'].includes(str(step.state)) ? str(step.state) : 'todo') as StepState }))
+      .map(step => ({ text: str(step.step).trim() || str(step.text).trim(), state: (['done', 'doing'].includes(str(step.state)) ? str(step.state) : 'todo') as StepState }))
       .filter(step => step.text),
     step: str(row.step),
     agents: Math.max(0, Math.round(num(row.agents))),

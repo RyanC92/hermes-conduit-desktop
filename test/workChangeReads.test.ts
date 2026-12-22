@@ -43,6 +43,27 @@ async function mount(focused: boolean) {
 }
 
 describe("a bot's Work read on changes", () => {
+  it('never shows a previous bot’s read error on the first render after a switch', async () => {
+    const { useWork } = await import('../src/renderer/src/state/useWork')
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    http.mockRejectedValueOnce(new Error('Atlas is down')).mockRejectedValueOnce(new Error('Luna is down'))
+    const seen: [string, string | null][] = []
+    function Probe({ name }: { name: string }) {
+      seen.push([name, useWork(name, true, false).error])
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe, { name: 'atlas' })))
+      expect(seen.at(-1)).toEqual(['atlas', 'Atlas is down'])
+      await act(async () => root.render(createElement(Probe, { name: 'luna' })))
+      expect(seen).not.toContainEqual(['luna', 'Atlas is down'])
+      expect(seen.at(-1)).toEqual(['luna', 'Luna is down'])
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('never shows a previous bot’s checklist on the first render after following a link', async () => {
     const { useWork } = await import('../src/renderer/src/state/useWork')
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }

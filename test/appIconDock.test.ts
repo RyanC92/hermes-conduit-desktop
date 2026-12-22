@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The Mac's Dock and the bundle's icon (issue 855): only the light choice sets a picture, and choosing
-// mark again hands the Dock back with setIcon(null).
+// The Mac's Dock and the bundle's icon (issue 855): Light and Dark each set a picture of their
+// own, and choosing Mark again hands the Dock back with setIcon(null).
 const setIcon = vi.fn()
 vi.mock('electron', () => ({
   app: { dock: { setIcon: (image: unknown) => setIcon(image) }, on: () => {}, isPackaged: false },

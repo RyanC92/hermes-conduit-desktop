@@ -223,6 +223,20 @@ describe('ProjectPins', () => {
     act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
   })
 
+  it('drops the highlight at once when the plugin goes away mid-drag', async () => {
+    const host = await mount()
+    act(() => (host.querySelector('.project-pin') as HTMLButtonElement).click())
+    const group = host.querySelector('.project-pins')!
+    act(() => void group.dispatchEvent(Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer: { types: ['Files'], files: [] } })))
+    expect(group.className).toBe('project-pins dropping')
+    const path = '../src/renderer/src/components/ProjectPins.tsx'
+    const { ProjectPins } = await import(/* @vite-ignore */ path)
+    act(() => root!.render(createElement(ProjectPins as never, { folder: '/src/game', profile: 'work', connected: false } as never)))
+    await settle()
+    expect(host.querySelector('.project-pins')!.className).toBe('project-pins')
+    act(() => host.querySelector<HTMLButtonElement>('.project-pin-editor button.secondary')!.click())
+  })
+
   it('highlights a Files drag while the plugin serves and leaves text drops to the editor', async () => {
     const host = await mount()
     const group = host.querySelector('.project-pins')!

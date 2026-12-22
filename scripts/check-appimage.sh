@@ -15,8 +15,18 @@ test -x squashfs-root/AppRun
 grep -Fx 'Exec=AppRun %U' squashfs-root/dev.conduit.desktop
 
 # Building a deb must not switch the AppImage to the native updater.
-"$image" --appimage-extract resources/package-type
-test ! -e squashfs-root/resources/package-type
+# The runtime may call "nothing matched" a failure, so its exit code is only told, and a real extraction error
+# shows as AppRun, extracted above the same way, no longer coming out.
+if ! "$image" --appimage-extract resources/package-type; then
+  echo 'Extracting resources/package-type failed; checking that extraction itself still works'
+  rm squashfs-root/AppRun
+  "$image" --appimage-extract AppRun
+  test -x squashfs-root/AppRun
+fi
+if [[ -e squashfs-root/resources/package-type ]]; then
+  echo 'The AppImage carries resources/package-type, so it would use the native updater' >&2
+  exit 1
+fi
 # Exercise mounting (or extraction) and the updater's silent quit path even
 # on Ubuntu runners where only the installed package can create a sandbox.
 args=()
@@ -42,7 +52,8 @@ cleanup() {
 }
 trap cleanup EXIT
 for _ in {1..60}; do
-  kill -0 "$app"
+  # An app that exits early gets the diagnostic below.
+  kill -0 "$app" 2>/dev/null || break
   renderer=$(pgrep -o -s "$app" -f 'conduit-desktop --type=renderer ' || true)
   if [[ -n $renderer ]] &&
     xwininfo -name Conduit 2>/dev/null | grep -F 'Map State: IsViewable' &&
@@ -52,5 +63,9 @@ for _ in {1..60}; do
   fi
   sleep 0.5
 done
-echo 'No Conduit renderer started' >&2
+if kill -0 "$app" 2>/dev/null; then
+  echo 'No Conduit renderer started' >&2
+else
+  echo 'Conduit exited before a renderer started' >&2
+fi
 exit 1

@@ -174,7 +174,7 @@ function PinBoard({ folder, profile, connected }: { folder: string; profile: str
     <div
       role="group"
       aria-label={t('Pinned')}
-      className={dropping ? 'project-pins dropping' : 'project-pins'}
+      className={dropping && served ? 'project-pins dropping' : 'project-pins'}
       onDragOver={e => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()

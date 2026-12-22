@@ -65,6 +65,9 @@ describe('workstreams', () => {
   it('prefers the work_progress step while still accepting text-only rows', () => {
     const item = parseItem({ ref: 'W1', checklist: [{ step: ' Primary ', text: 'Alternate' }, { text: 'Older' }] })
     expect(item?.checklist.map(row => row.text)).toEqual(['Primary', 'Older'])
+    // A malformed host's empty or non-string step falls back to its text.
+    const odd = parseItem({ ref: 'W1', checklist: [{ step: ' ', text: 'Blank step' }, { step: 7, text: ' Number step ' }, { step: '' }] })
+    expect(odd?.checklist.map(row => row.text)).toEqual(['Blank step', 'Number step'])
   })
 
   it('says what it is doing and where it stands', () => {
