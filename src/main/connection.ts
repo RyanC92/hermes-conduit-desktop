@@ -27,6 +27,7 @@ import {
   CONDUIT_HEADERS,
   SESSION_TOKEN_HEADER,
   type CookieJar,
+  absorbCookies,
   browserSession,
   browserSignedOut,
   endpoint,
@@ -1136,7 +1137,8 @@ export class Connection {
       const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS, ...raw?.headers }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
       if (raw?.body) headers['Content-Type'] = 'application/octet-stream'
-      if (saved.method === 'password' && saved.cookies && typeof body !== 'function') headers.Cookie = cookieHeader(saved.cookies)
+      const cookies = saved.cookies
+      if (saved.method === 'password' && cookies && typeof body !== 'function') headers.Cookie = cookieHeader(cookies)
       if (saved.method === 'oidc') headers.Authorization = `Bearer ${await this.oidcAccess(saved)}`
       if (saved.method === 'token' && saved.token) headers[SESSION_TOKEN_HEADER] = saved.token
       if (saved.method === 'open') {
@@ -1144,13 +1146,21 @@ export class Connection {
         headers[SESSION_TOKEN_HEADER] = this.openToken
       }
       if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
-      return this.fetchFor(saved)(endpoint(saved.url, path), {
+      const response = await this.fetchFor(saved)(endpoint(saved.url, path), {
         method,
         headers,
         redirect: saved.method === 'oidc' ? 'manual' : 'follow',
         body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal
       })
+      // Hermes rotates an expired session on an ordinary success, including a retry.
+      // Don't adopt a redirect target's cookies or roll back a concurrent renewal.
+      if (saved.method === 'password' && response.ok && response.headers.has('set-cookie') &&
+          this.saved === saved && saved.cookies === cookies &&
+          (!response.url || new URL(response.url).origin === new URL(saved.url).origin)) {
+        this.keepCookies(saved, absorbCookies(cookies ?? {}, response))
+      }
+      return response
     }
     const sentWith = saved.cookies
     let response = await send()
@@ -1562,19 +1572,20 @@ export class Connection {
         return webSocketUrl(saved.url, session.query, path)
       }
       case 'password': {
-        let jar = saved.cookies ?? {}
-        try {
-          const minted = await mintTicket(saved.url, jar, this.fetchFor(saved))
-          jar = minted.jar
-          this.keepCookies(saved, jar)
+        const send = async () => {
+          const cookies = saved.cookies
+          const minted = await mintTicket(saved.url, cookies ?? {}, this.fetchFor(saved))
+          if (this.saved === saved && saved.cookies === cookies) this.keepCookies(saved, minted.jar)
           return webSocketUrl(saved.url, { ticket: minted.ticket }, path)
+        }
+        const sentWith = saved.cookies
+        try {
+          return await send()
         } catch (error) {
           if (!(error instanceof AuthError && error.signedOut) || !saved.username || !saved.password || this.saved !== saved) throw error
           // The session ran out: sign in again with the saved password.
-          await this.renewPassword(saved, jar)
-          const minted = await mintTicket(saved.url, saved.cookies ?? {}, this.fetchFor(saved))
-          this.keepCookies(saved, minted.jar)
-          return webSocketUrl(saved.url, { ticket: minted.ticket }, path)
+          await this.renewPassword(saved, sentWith)
+          return send()
         }
       }
     }

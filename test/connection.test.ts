@@ -60,7 +60,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void; windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null } = {}) {
+function harness(opts: { reply?: (path: string, cookie: string) => Response | Promise<Response> | undefined; ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void; windowRequest?: (method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -69,6 +69,8 @@ function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBr
     const path = new URL(String(input)).pathname
     log.push(path)
     sentHeaders.push(new Headers(init.headers))
+    const reply = opts.reply?.(path, new Headers(init.headers).get('Cookie') ?? '')
+    if (reply) return reply
     if (path === '/auth/password-login') {
       session++
       return json({ ok: true }, 200, { 'Set-Cookie': `hermes_session=s${session}; Path=/` })
@@ -618,6 +620,84 @@ describe('the connection', () => {
     expect(h.sockets[1]!.headers.Cookie).toBe('hermes_session=s2')
     expect(h.connection.current().phase).toBe('open')
     expect(h.saved()?.cookies).toEqual({ hermes_session: 's2' })
+  })
+
+  it('keeps a silent password renewal for subsequent requests without reopening the socket', async () => {
+    let expired = false
+    let renewals = 0
+    const h = harness({ reply: (path, cookie) => {
+      if (path !== '/api/read') return
+      const response = json({ ok: true })
+      if (expired && cookie.includes('hermes_session=s1')) {
+        renewals++
+        response.headers.append('Set-Cookie', 'hermes_session=fresh; HttpOnly')
+        response.headers.append('Set-Cookie', 'hermes_session_rt=rotated; HttpOnly')
+      }
+      return response
+    } })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    for (let i = 0; i < 20; i++) await h.connection.http('GET', '/api/read')
+    expect(renewals).toBe(0)
+    expired = true
+    for (let i = 0; i < 20; i++) await h.connection.http('GET', '/api/read')
+    expect(renewals).toBe(1)
+    expect(h.saved()?.cookies).toEqual({ hermes_session: 'fresh', hermes_session_rt: 'rotated' })
+    expect(h.sentHeaders.at(-1)?.get('Cookie')).toContain('hermes_session_rt=rotated')
+    expect(h.sockets).toHaveLength(1)
+  })
+
+  it('keeps cookies from a password retry, not the 401 or an older in-flight response', async () => {
+    let release!: (response: Response) => void
+    const slow = new Promise<Response>(resolve => { release = resolve })
+    const h = harness({ reply: (path, cookie) => {
+      if (path === '/api/slow') return slow
+      if (path === '/api/retry') return cookie === 'hermes_session=s1'
+        ? json({}, 401, { 'Set-Cookie': 'hermes_session=; Max-Age=0' })
+        : json({ cookie }, 200, { 'Set-Cookie': 'hermes_session=fresh' })
+    } })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    const pending = h.connection.http('GET', '/api/slow')
+    expect(await h.connection.http('GET', '/api/retry')).toEqual({ cookie: 'hermes_session=s2' })
+    release(json({}, 200, { 'Set-Cookie': 'hermes_session=stale' }))
+    await pending
+    expect(h.saved()?.cookies).toEqual({ hermes_session: 'fresh' })
+  })
+
+  it.each(['logout', 'switch'])('ignores successful password replies after %s', async action => {
+    let release!: (response: Response) => void
+    const slow = new Promise<Response>(resolve => { release = resolve })
+    const h = harness({ reply: path => path === '/api/slow' ? slow : undefined })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    const pending = h.connection.http('GET', '/api/slow')
+    if (action === 'logout') h.connection.signOut()
+    else await h.connection.signIn({ url: 'https://other', method: 'password', username: 'eric', password: 'pw' })
+    release(json({}, 200, { 'Set-Cookie': 'hermes_session=stale' }))
+    await pending
+    if (action === 'logout') expect(h.saved()).toBeNull()
+    else expect(h.saved()).toMatchObject({ url: 'https://other', cookies: { hermes_session: 's2' } })
+  })
+
+  it('does not let a delayed ticket undo a successful HTTP renewal or accept a foreign redirect cookie', async () => {
+    let release!: (response: Response) => void
+    const slow = new Promise<Response>(resolve => { release = resolve })
+    let delayTicket = false
+    const h = harness({ reply: path => {
+      if (delayTicket && path === '/api/auth/ws-ticket') return slow
+      if (path === '/api/read') return json({}, 200, { 'Set-Cookie': 'hermes_session=fresh' })
+      if (path === '/api/redirect') {
+        const foreign = json({}, 200, { 'Set-Cookie': 'hermes_session=foreign' })
+        return Object.defineProperty(foreign, 'url', { value: 'https://other/destination' })
+      }
+    } })
+    await h.connection.signIn({ url: 'https://h', method: 'password', username: 'eric', password: 'pw' })
+    delayTicket = true
+    const pending = h.connection.openSocket('/api/plugins/example')
+    await h.connection.http('GET', '/api/read')
+    release(json({ ticket: 'T' }))
+    await pending
+    expect(h.sockets.at(-1)?.headers.Cookie).toBe('hermes_session=fresh')
+    await h.connection.http('GET', '/api/redirect')
+    expect(h.saved()?.cookies).toEqual({ hermes_session: 'fresh' })
   })
 
   it('signs in once for the requests a restart refused together, and sends each again with the new session', async () => {
