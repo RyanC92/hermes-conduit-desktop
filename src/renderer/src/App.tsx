@@ -367,7 +367,7 @@ import { CallTranscriptSheet } from './components/CallTranscriptSheet'
 import { loadChatCalls, type CallTranscript, type ChatCall } from './state/voiceCalls'
 import { LANGUAGES, LANGUAGE_NAMES, t } from '@shared/i18n'
 import { ask, askText, tell, useDialogsEndWithPage } from './state/dialogs'
-import { OPEN_GUEST_APP_EVENT, useGuestInviteLinks, useGuestOwners, useGuestRevoked } from './state/guestApp'
+import { OPEN_GUEST_APP_EVENT, useGuestOwners } from './state/guestApp'
 import { guestRoute, revokedTitle } from './state/guestCopy'
 import { GuestApp } from './components/guest/GuestApp'
 import { openGuestChat, useGuestNotifications } from './state/guestNotify'
@@ -427,12 +427,17 @@ export function App() {
   const [guestJoin, setGuestJoin] = useState<string | null>(null)
   const [guestOver, setGuestOver] = useState(false)
   const [wantsOwnLogin, setWantsOwnLogin] = useState(false)
-  useGuestInviteLinks(text => {
-    if (!DASHBOARD_WINDOW) setGuestJoin(text)
-  })
-  useGuestRevoked(notice => {
-    if (!DASHBOARD_WINDOW) void tell(revokedTitle(notice))
-  })
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    const guest = window.conduit?.guest
+    if (!guest) return
+    const stopInvites = guest.onInvite(text => setGuestJoin(text))
+    const stopNotices = guest.onRevoked(notice => void tell(revokedTitle(notice)))
+    return () => {
+      stopInvites()
+      stopNotices()
+    }
+  }, [])
   // A guest reply finished, or asks, in a chat not on screen: a notification whose click opens that chat.
   useGuestNotifications(!DASHBOARD_WINDOW, (owner, bot, chat) => {
     setGuestOver(true)
@@ -1010,8 +1015,8 @@ function Shell({
   // A Link invite opened from another app opens in Settings > Multiplayer, as on the phone.
   const [linkRequest, setLinkRequest] = useState<{ url: string; at: number } | null>(null)
   useEffect(() => {
-    const open = (url: string | null) => {
-      if (!url) return
+    if (DASHBOARD_WINDOW) return
+    const open = (url: string) => {
       // A new chat link opens a chat; one refused (an odd profile) opens nothing, never the invite page.
       if (isNewChatUrl(url)) {
         const newChat = newChatLink(url)
@@ -1021,7 +1026,6 @@ function Shell({
       setLinkRequest({ url, at: Date.now() })
       setSection('settings')
     }
-    void window.conduit.takeLinkUrl().then(open).catch(() => undefined)
     return window.conduit.onLinkUrl(open)
   }, [openNewChatLink])
   const runShortcut = useRef<(action: MenuAction) => void>(() => {})

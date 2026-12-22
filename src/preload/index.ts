@@ -1,3 +1,4 @@
+import { listenPending } from './listenPending'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
@@ -266,12 +267,10 @@ const api: ConduitApi = {
     answer: (owner, turn, prompt, choice) => ipcRenderer.invoke(IPC.guestAnswer, owner, turn, prompt, choice),
     sync: (owner, turn, after) => ipcRenderer.invoke(IPC.guestSync, owner, turn, after),
     leave: owner => ipcRenderer.invoke(IPC.guestLeave, owner),
-    takeInvite: () => ipcRenderer.invoke(IPC.guestTakeInvite),
-    takeRevoked: () => ipcRenderer.invoke(IPC.guestTakeRevoked),
     onTurn: listener => listen(IPC.guestTurn, listener),
-    onRevoked: listener => listen(IPC.guestRevoked, listener),
+    onRevoked: listener => listenPending(wake => listen(IPC.guestRevoked, wake), () => ipcRenderer.invoke(IPC.guestTakeRevoked), listener),
     onOwners: listener => listen<void>(IPC.guestOwnersChanged, () => listener()),
-    onInvite: listener => listen<string>(IPC.guestInvite, listener),
+    onInvite: listener => listenPending(wake => listen(IPC.guestInvite, wake), () => ipcRenderer.invoke(IPC.guestTakeInvite), listener),
     onSendProgress: listener => listen(IPC.guestSendProgress, listener),
   },
   pairStart: () => ipcRenderer.invoke(IPC.pairStart),
@@ -378,8 +377,7 @@ const api: ConduitApi = {
   studioBeside: (host, profile) => ipcRenderer.invoke(IPC.studioBeside, host, profile),
   studioBesideNote: (id, note) => ipcRenderer.invoke(IPC.studioBesideNote, id, note),
   onStudioBesideChanged: listener => listen<string>(IPC.studioBesideChanged, listener),
-  takeLinkUrl: () => ipcRenderer.invoke(IPC.takeLinkUrl),
-  onLinkUrl: listener => listen<string>(IPC.linkUrl, listener),
+  onLinkUrl: listener => listenPending(wake => listen(IPC.linkUrl, wake), () => ipcRenderer.invoke(IPC.takeLinkUrl), listener),
   callNotice: {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),

@@ -4,8 +4,8 @@
  * Every window reads the same turns, so a reply, a Stop or an answered
  * approval shows in each.
  */
-import { useEffect, useSyncExternalStore } from 'react'
-import type { GuestOwner, GuestRevokedNotice, GuestTurnEvent, GuestTurnRow } from '../../../shared/guestTypes'
+import { useSyncExternalStore } from 'react'
+import type { GuestOwner, GuestTurnEvent, GuestTurnRow } from '../../../shared/guestTypes'
 
 /** Settings > Multiplayer > Shared with you: the guest app over the full app (App.tsx listens). */
 export const OPEN_GUEST_APP_EVENT = 'conduit:open-guest-app'
@@ -111,28 +111,4 @@ export function useGuestOwners(): GuestOwner[] | null {
 /** The turns this computer is placing for one owner, by turn id. */
 export function useGuestTurns(owner: string): Map<string, GuestTurnEntry> {
   return useSyncExternalStore(guestState.subscribe, () => guestState.turnsOf(owner))
-}
-
-/** Calls `show` for each revoked notice: those kept while no window was open, then each new one. */
-export function useGuestRevoked(show: (notice: GuestRevokedNotice) => void): void {
-  useEffect(() => {
-    const guest = window.conduit?.guest
-    if (!guest) return
-    void guest.takeRevoked().then((notices) => notices.forEach(show)).catch(() => undefined)
-    return guest.onRevoked((notice) => {
-      // Taken here, so the next window to open doesn't show it again.
-      void guest.takeRevoked().catch(() => undefined)
-      show(notice)
-    })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-}
-
-/** Calls `open` with a guest invite link the OS opened: one waiting from launch, then each new one. */
-export function useGuestInviteLinks(open: (text: string) => void): void {
-  useEffect(() => {
-    const guest = window.conduit?.guest
-    if (!guest) return
-    void guest.takeInvite().then((text) => text && open(text)).catch(() => undefined)
-    return guest.onInvite(open)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 }

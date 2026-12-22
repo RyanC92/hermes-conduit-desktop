@@ -26,7 +26,8 @@ import { EventRouter } from './eventRouting'
 import { basename, join, resolve } from 'node:path'
 import type { SecureContextOptions } from 'node:tls'
 import WebSocket from 'ws'
-import { isGuestUrl, LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
+import { LINK_SCHEME, linkUrl, linkUrlFromArgs } from '../shared/linkUrls'
+import { LinkInbox } from './linkInbox'
 import {
   DEFAULT_RAIL_SECTIONS,
   IPC,
@@ -218,31 +219,14 @@ function reveal(window: BrowserWindow): void {
   } else window.show()
 }
 
+const linkInbox = new LinkInbox()
 const launchLink = linkUrlFromArgs(process.argv)
-/** A Conduit link opened from another app (a Link invite, a new chat) that the window hasn't taken yet. */
-let pendingLinkUrl: string | null = launchLink && !isGuestUrl(launchLink) ? launchLink : null
-/** A guest invite opened from another app that no window has taken yet: it opens Join as guest, signed in or not. */
-let pendingGuestInvite: string | null = launchLink && isGuestUrl(launchLink) ? launchLink : null
+if (launchLink) linkInbox.enqueue(launchLink)
 
-/** Shows the window and hands it the link: now if it's loaded, else when it asks. */
 function openLinkUrl(url: string): void {
-  if (isGuestUrl(url)) {
-    pendingGuestInvite = url
-    showWindow()
-    const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
-    if (target && !target.isDestroyed() && !target.webContents.isLoading()) {
-      pendingGuestInvite = null
-      target.webContents.send(IPC.guestInvite, url)
-    }
-    return
-  }
-  pendingLinkUrl = url
+  const channel = linkInbox.enqueue(url)
   showWindow()
-  const target = mainWindow ?? BrowserWindow.getAllWindows()[0]
-  if (target && !target.isDestroyed() && !target.webContents.isLoading()) {
-    pendingLinkUrl = null
-    target.webContents.send(IPC.linkUrl, url)
-  }
+  sendToMain(channel, undefined)
 }
 
 function sendCommand(action: MenuAction): void {
@@ -1118,7 +1102,7 @@ const guests = new GuestService({
   mailboxFor: url => new GuestMailbox(url),
   deviceName: () => hostname(),
   onTurn: event => send(IPC.guestTurn, event),
-  onRevoked: notice => send(IPC.guestRevoked, notice),
+  onRevoked: () => sendToMain(IPC.guestRevoked, undefined),
   onOwners: () => send(IPC.guestOwnersChanged, null),
   onSendProgress: (owner, progress) => send(IPC.guestSendProgress, { owner, ...progress }),
   uploadsRoot: join(app.getPath('userData'), 'guest-uploads'),
@@ -1729,11 +1713,6 @@ function registerIpc(): void {
     if (typeof profile === 'string' && profile && typeof viewerId === 'string' && viewerId) screenWindows.note(profile, viewerId, holds === true)
   })
   ipcMain.handle(IPC.naturalScroll, () => naturalScroll())
-  ipcMain.handle(IPC.takeLinkUrl, () => {
-    const url = pendingLinkUrl
-    pendingLinkUrl = null
-    return url
-  })
   ipcMain.on(IPC.hideQuickAsk, () => quickAsk.hide())
   // Popped-out pets: the main window's page says which are out; each pet's page is drawn, sized and dragged by its own.
   ipcMain.on(IPC.petsOut, (event, pets: unknown) => {
@@ -1974,12 +1953,7 @@ function registerIpc(): void {
     outcome(() => guests.answer(owner, turn, prompt, choice)))
   ipcMain.handle(IPC.guestSync, (_event, owner: string, turn: string, after: number) => outcome(() => guests.sync(owner, turn, after)))
   ipcMain.handle(IPC.guestLeave, (_event, owner: string) => outcome(() => guests.leave(owner)))
-  ipcMain.handle(IPC.guestTakeInvite, () => {
-    const invite = pendingGuestInvite
-    pendingGuestInvite = null
-    return invite
-  })
-  ipcMain.handle(IPC.guestTakeRevoked, () => guests.takeRevoked())
+  linkInbox.register(ipcMain, fromMain, () => guests.takeRevoked())
   handlePairing(ipcMain, pairing, fromMain)
   // Sign-ins leave this computer only from its own window, and only once they're unlocked.
   ipcMain.handle(IPC.phoneSignInStart, async event => {
@@ -2547,8 +2521,7 @@ if (!app.requestSingleInstanceLock()) {
     const link = linkUrl(url)
     if (!link) return
     if (app.isReady()) openLinkUrl(link)
-    else if (isGuestUrl(link)) pendingGuestInvite = link
-    else pendingLinkUrl = link
+    else linkInbox.enqueue(link)
   })
   // Conduit opens conduit://link/ invites and conduit://new chats; a run from source names its script too.
   if (process.defaultApp && process.argv.length >= 2) app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, [resolve(process.argv[1]!)])
