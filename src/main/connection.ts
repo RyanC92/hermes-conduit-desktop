@@ -4,6 +4,7 @@
  * and passes events on to the window.
  */
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { COMPRESS_TIMEOUT_MS } from '../shared/compressTimeout'
 import {
   ANSWERED_REQUEST_METHODS,
@@ -49,7 +50,7 @@ import { t } from '../shared/i18n'
 import { isDownloadPath, isMissingRoutePage } from './hostFiles'
 import { addressNamesNothing, hostDisplayName } from '../shared/hostNames'
 import { differsOnlyByScheme, hostOnOtherScheme } from '../shared/hostAddress'
-import { describeConnectionFailure } from './connectionFailure'
+import { describeConnectionFailure, droppedTransport } from './connectionFailure'
 import { OidcError, canRevokeAt, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
 import { CloudError } from './hermesCloud'
 
@@ -263,6 +264,30 @@ type Waiting = { request: ServerRequest; prompt?: undefined; entry: PendingReque
 export function requestSignal(signal: AbortSignal | undefined, timeoutMs = 30_000): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs)
   return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+// GET alone is not proof of a read: Studio's /next can claim work, and a
+// ticket can be spent. Admit known dashboard JSON reads, not arbitrary plugins.
+const dashboardReads = new Set([
+  '/api/status', '/api/health', '/api/profiles', '/api/profiles/sessions', '/api/sessions/search',
+  '/api/config', '/api/config/schema', '/api/fs/list', '/api/fs/read-text', '/api/fs/read-data-url',
+  '/api/analytics/models', '/api/analytics/usage', '/api/cron/jobs', '/api/skills', '/api/skills/content',
+  ...[
+    'capabilities', 'profiles/avatars', 'workstreams', 'workstreams/settings', 'waiting', 'guests', 'guests/chat-authors', 'chats/sync', 'chats/done',
+    'sessions/usage', 'sessions/live-work', 'sessions/kanban-tasks', 'sessions/reply-speeds',
+    'memory/context', 'personality', 'web-search/status', 'conduit-prefs', 'project-pins', 'pages', 'feeds'
+  ].map(route => `/api/plugins/conduit_push/${route}`)
+])
+
+function dashboardRead(method: string, path: string, body: unknown): boolean {
+  const route = path.split('?', 1)[0]
+  if (method === 'POST') {
+    // These two lookups batch chat IDs in JSON rather than in the URL.
+    return (route === '/api/plugins/conduit_push/sessions/last-visible' || route === '/api/plugins/conduit_push/sessions/latest-preview') &&
+      !!body && typeof body === 'object' && Array.isArray((body as { ids?: unknown }).ids)
+  }
+  if (body !== undefined || (method !== 'GET' && method !== 'HEAD')) return false
+  return dashboardReads.has(route) || /^\/api\/sessions\/(?:[\w:-]|%20|%3[Aa])+(?:\/(?:messages|mutation-snapshot))?$/.test(route)
 }
 
 /** How long a send waits for a new socket's gateway.ready, which says whether the gateway owns its sessions. */
@@ -1004,8 +1029,41 @@ export class Connection {
    * password sign-in whose session ran out signs in again once.
    */
   async http<T>(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<T> {
-    const response = await this.request(method, path, body, requestSignal(signal, timeoutMs))
-    const text = await response.text()
+    const deadline = requestSignal(signal, timeoutMs)
+    const saved = this.saved
+    const generation = this.generation
+    // Only the original API fetch and its successful body can earn a retry.
+    // Never restart a 401 exchange, token probe, redirect hop or native renewal.
+    const current = () => this.saved === saved && generation === this.generation
+    let sends = 0
+    let eligible = false
+    let dispatch: Fetch | undefined
+    if (saved && saved.method !== 'oidc' && dashboardRead(method, path, body)) {
+      dispatch = async (input, init) => {
+        deadline.throwIfAborted()
+        if (!current()) throw new DOMException('Connection changed', 'AbortError')
+        eligible = ++sends === 1
+        const answer = await this.fetchFor(saved)(input, init)
+        eligible = false
+        return answer
+      }
+    }
+    const once = async () => {
+      const response = await this.request(method, path, body, deadline, 'application/json', undefined, dispatch)
+      eligible = sends === 1 && response.ok && !response.redirected
+      return { response, text: await response.text() }
+    }
+    const { response, text } = await once().catch(async error => {
+      if (!eligible || !current() || !droppedTransport(error)) throw error
+      // Keep the original deadline and surface its reason, not the timer's AbortError.
+      try {
+        await delay(350, undefined, { signal: deadline })
+      } finally {
+        deadline.throwIfAborted()
+      }
+      if (!current()) throw error
+      return once()
+    })
     let parsed: unknown = null
     try {
       parsed = text ? JSON.parse(text) : null
@@ -1128,11 +1186,11 @@ export class Connection {
   }
 
   /** One dashboard request with this sign-in's credential; a password sign-in whose session ran out signs in again once. */
-  private async request(method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept = 'application/json', raw?: RawRequest): Promise<Response> {
+  private async request(method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept = 'application/json', raw?: RawRequest, dispatch?: Fetch): Promise<Response> {
     const saved = this.saved
     if (!saved) throw new Error(t('Not signed in.'))
     if (!path.startsWith('/api/')) throw new Error('Only dashboard API paths can be called.')
-    if (saved.method === 'browser') return this.browserRequest(saved, method, path, body, signal, accept, raw)
+    if (saved.method === 'browser') return this.browserRequest(saved, method, path, body, signal, accept, raw, dispatch)
     const send = async (): Promise<Response> => {
       const headers: Record<string, string> = { Accept: accept, ...CONDUIT_HEADERS, ...raw?.headers }
       if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -1146,7 +1204,7 @@ export class Connection {
         headers[SESSION_TOKEN_HEADER] = this.openToken
       }
       if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
-      const response = await this.fetchFor(saved)(endpoint(saved.url, path), {
+      const response = await (dispatch ?? this.fetchFor(saved))(endpoint(saved.url, path), {
         method,
         headers,
         redirect: saved.method === 'oidc' ? 'manual' : 'follow',
@@ -1184,7 +1242,7 @@ export class Connection {
    * 401, is checked against the dashboard's status once: cookies that no longer pass end the connection asking to
    * sign in again, as they can't be renewed from here; an ungated Hermes' new session token sends the request again.
    */
-  private async browserRequest(saved: SavedConnection, method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept: string, raw?: RawRequest): Promise<Response> {
+  private async browserRequest(saved: SavedConnection, method: string, path: string, body: unknown, signal: AbortSignal | undefined, accept: string, raw?: RawRequest, dispatch?: Fetch): Promise<Response> {
     // A failed sign-in stays failed for this host: don't repeat the whole status/page/token check for each queued request.
     if (this.saved === saved && this.status.phase === 'failed' && this.status.url === saved.url) {
       return new Response(JSON.stringify({ detail: this.status.error ?? t('Not signed in.') }), { status: 401, headers: { 'Content-Type': 'application/json' } })
@@ -1196,7 +1254,7 @@ export class Connection {
       if (this.saved === saved && this.openToken) headers[SESSION_TOKEN_HEADER] = this.openToken
       if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
       const { response, jar } = await fetchKeepingCookies(
-        this.fetchFor(saved),
+        dispatch ?? this.fetchFor(saved),
         endpoint(saved.url, path),
         { method, headers, body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)), signal },
         saved.cookies ?? {},

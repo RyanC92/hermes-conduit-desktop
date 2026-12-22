@@ -116,6 +116,103 @@ function harness(opts: { reply?: (path: string, cookie: string) => Response | Pr
 /** The refresh handle a logout carried, as Hermes reads it: its session cookie. */
 const revokedHandle = (init?: RequestInit) => (new Headers(init?.headers).get('cookie') ?? '').replace(/^hermes_session_rt=/, '')
 
+describe('dropped dashboard reads', () => {
+  const history = '/api/sessions/chat/messages'
+  const dropped = new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'UND_ERR_SOCKET' }) })
+  const login = { url: 'https://h', method: 'password', username: 'eric', password: 'pw' } as const
+
+  it.each([
+    ['GET', history, undefined],
+    ['GET', '/api/sessions/chat%20a/messages', undefined],
+    ['HEAD', '/api/profiles/sessions', undefined],
+    ['POST', '/api/plugins/conduit_push/sessions/latest-preview', { ids: ['chat'] }]
+  ] as const)('recovers a dropped %s read with the same credential', async (method, route, body) => {
+    const cookies: string[] = []
+    const h = harness({ reply: (path, cookie) => {
+      if (path !== route) return
+      cookies.push(cookie)
+      if (cookies.length === 1) throw dropped
+      return json({ ok: true })
+    } })
+    await h.connection.signIn(login)
+    await expect(h.connection.http(method, `${route}?profile=work`, body)).resolves.toEqual({ ok: true })
+    expect(cookies).toEqual(['hermes_session=s1', 'hermes_session=s1'])
+  })
+
+  it('recovers a broken success body once and reports the second failure', async () => {
+    let calls = 0
+    const h = harness({ reply: path => {
+      if (path !== history) return
+      if (++calls === 1) return new Response(new ReadableStream({ start(controller) { controller.error(dropped) } }))
+      return json({ detail: 'gone' }, 404)
+    } })
+    await h.connection.signIn(login)
+    await expect(h.connection.http('GET', history)).rejects.toMatchObject({ code: 404 })
+    expect(calls).toBe(2)
+  })
+
+  it('does not repeat a dropped password renewal or a refused request', async () => {
+    let renew = false
+    const h = harness({ reply: path => {
+      if (path === history) return json({}, 401)
+      if (renew && path === '/auth/password-login') throw dropped
+    } })
+    await h.connection.signIn(login)
+    renew = true
+    await expect(h.connection.http('GET', history)).rejects.toThrow()
+    expect(h.log.filter(path => path === history)).toHaveLength(1)
+    expect(h.log.filter(path => path === '/auth/password-login')).toHaveLength(2)
+  })
+
+  it('does not retry a second drop, a timeout, a write or a GET that can claim work', async () => {
+    let failure: unknown = dropped
+    let calls = 0
+    let target = history
+    const h = harness({ reply: path => {
+      if (path !== target) return
+      calls++
+      throw failure
+    } })
+    await h.connection.signIn(login)
+    await expect(h.connection.http('GET', history)).rejects.toBe(dropped)
+    expect(calls).toBe(2)
+    const single = async (method: string, path: string, body?: unknown) => {
+      target = path
+      const before = calls
+      await expect(h.connection.http(method, path, body)).rejects.toBe(failure)
+      expect(calls).toBe(before + 1)
+    }
+    await single('GET', '/api/plugins/conduit_push/studio/next')
+    await single('GET', '/api/auth/ws-ticket')
+    await single('POST', '/api/plugins/conduit_push/chats/done', { ids: ['chat'], done: true })
+    await single('POST', '/api/plugins/conduit_push/memory/recall', { query: 'hello' })
+    await single('GET', '/api/sessions/..%2Fauth/messages')
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) await single(method, history, {})
+    failure = Object.assign(new Error(), { code: 'ETIMEDOUT' })
+    await single('GET', history)
+    failure = new AggregateError([Object.assign(new Error(), { code: 'ECONNRESET' }), failure])
+    await single('GET', history)
+    failure = new DOMException('cancelled', 'AbortError')
+    await single('GET', history)
+    failure = new TypeError('fetch failed')
+    await single('GET', history)
+  })
+
+  it.each(['abort', 'deadline', 'switch', 'logout'])('stops the recovery wait on %s', async action => {
+    const h = harness({ reply: path => { if (path === history) throw dropped } })
+    await h.connection.signIn(login)
+    const stop = new AbortController()
+    const pending = h.connection.http('GET', history, undefined, action === 'deadline' ? 50 : 5000, stop.signal)
+    const rejected = pending.catch(error => error)
+    await tick()
+    if (action === 'abort') stop.abort()
+    if (action === 'switch') await h.connection.signIn({ ...login, url: 'https://other' })
+    if (action === 'logout') h.connection.signOut()
+    expect(await rejected).toMatchObject({ name: action === 'abort' ? 'AbortError' : action === 'deadline' ? 'TimeoutError' : 'TypeError' })
+    expect(h.log.filter(path => path === history)).toHaveLength(1)
+  })
+})
+
 describe('the connection', () => {
   it('restores an OIDC host, rotates an expired grant once, and uses the new bearer for tickets and requests', async () => {
     const url = 'https://hermes.example.com'

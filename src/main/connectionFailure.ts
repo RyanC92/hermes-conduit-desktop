@@ -43,6 +43,18 @@ function codes(error: unknown): { codes: string[]; names: string[]; unreachable:
   return { codes: found, names, unreachable }
 }
 
+/** Node fetch wraps socket failures in cause, including a body cut short after headers.
+ * Fail closed on mixed failures (e.g. one refused address and one timeout). */
+const DROPPED = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH',
+  'ECONNRESET', 'EHOSTDOWN', 'ENETDOWN', 'EPIPE', 'UND_ERR_SOCKET'
+])
+
+export function droppedTransport(error: unknown): boolean {
+  const { codes: found, names } = codes(error)
+  return !names.includes('AbortError') && !names.includes('TimeoutError') && found.length > 0 && found.every(code => DROPPED.has(code))
+}
+
 /**
  * An address macOS's Local Network privacy covers: a private or link-local
  * one. Tailscale's 100.64/10 and fd7a:115c:a1e0::/48 go through its own
