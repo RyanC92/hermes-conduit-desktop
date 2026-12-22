@@ -6,20 +6,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import type { GuestTurnRow } from '../src/shared/guestTypes'
 
-async function mount(local = true, start = true) {
+async function mount(local = true, start = true, wakeOver: Record<string, unknown> = {}) {
   const path = '../src/renderer/src/components/guest/GuestClassicBar.tsx'
   const { GuestClassicBar } = await import(/* @vite-ignore */ path)
   const marker = 'b'.repeat(64)
   const grant = vi.fn(async () => ({ ok: true, value: marker }))
   const stop = vi.fn(async () => {})
+  const close = vi.fn()
   const mic = vi.fn()
   const speak = vi.fn()
   const cancel = vi.fn()
+  const download = vi.fn(async () => 'installed')
+  const cancelDownload = vi.fn()
+  const modelCopy = vi.fn(async () => 'installed' as string | null)
+  const models = vi.fn(async () => ({ choices: [{ lang: 'en', label: 'English' }] }))
   const send = vi.fn(async (): Promise<string> => 'my-turn')
   let heard!: (e: { id: string; ready?: boolean; text?: string }) => void
   vi.stubGlobal('conduit', { guest: { classicGrant: grant }, wake: {
-    guestListen: mic, modelCopy: async () => 'installed',
-    onGuestHeard: (listener: typeof heard) => { heard = listener; return () => undefined }
+    guestListen: mic, modelCopy, models, download, cancelDownload,
+    onGuestHeard: (listener: typeof heard) => { heard = listener; return () => undefined },
+    ...wakeOver
   } })
   vi.stubGlobal('speechSynthesis', { getVoices: () => [{ localService: local, lang: 'en-US' }], speak, cancel })
   vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
@@ -28,7 +34,7 @@ async function mount(local = true, start = true) {
   const render = async (turn = 'other', kind = 'done', text = 'unrelated', code = '') => {
     const row = { snapshot: { turn, state: { kind, code }, text } } as GuestTurnRow
     await act(async () => root.render(createElement(GuestClassicBar, {
-      owner: 'one', bot: 'bot', turns: new Map([[turn, row]]), send, stop, close: vi.fn()
+      owner: 'one', bot: 'bot', turns: new Map([[turn, row]]), send, stop, close
     })))
     await settle()
   }
@@ -40,7 +46,8 @@ async function mount(local = true, start = true) {
   }
   if (start) await click('Call')
   const id = mic.mock.calls[0]?.[0]
-  return { grant, marker, send, mic, speak, cancel, click, render, id, stop, host,
+  return { grant, marker, send, mic, speak, cancel, download, cancelDownload, modelCopy, models, close,
+    click, render, id, stop, host,
     hear: async (text?: string) => { await act(async () => heard({ id, text, ready: !text })); await settle() },
     unmount: () => act(() => root.unmount()) }
 }
@@ -111,5 +118,88 @@ describe('guest Classic', () => {
       expect(f.mic.mock.calls.some(c => c[1] === 'listen')).toBe(false)
       expect(f.send).not.toHaveBeenCalled()
     } finally { await f.unmount() }
+  })
+
+  it('downloads a missing speech model, then starts listening', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    const f = await mount(true, true, { modelCopy })
+    try {
+      expect(f.download).not.toHaveBeenCalled()
+      expect(f.host.textContent).toContain('Download the speech model')
+      await f.click('Download')
+      expect(f.download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
+      expect(f.mic).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'listen')
+    } finally { await f.unmount() }
+  })
+
+  it('a busy speech model download retries the download directly', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    const download = vi.fn().mockResolvedValueOnce('busy').mockResolvedValueOnce('installed')
+    const f = await mount(true, true, { modelCopy, download })
+    try {
+      await f.click('Download')
+      expect(f.host.textContent).toContain('Speech model busy. Try again shortly.')
+      expect(f.host.textContent).not.toContain('Download the speech model')
+      await f.click('Retry')
+      expect(download).toHaveBeenCalledTimes(2)
+      expect(f.mic).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'listen')
+    } finally { await f.unmount() }
+  })
+
+  it('a failed speech model download stops the call', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    const download = vi.fn(async () => 'failed')
+    const f = await mount(true, true, { modelCopy, download })
+    try {
+      await f.click('Download')
+      expect(download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
+      expect(f.host.textContent).toContain('Call stopped.')
+      expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
+    } finally { await f.unmount() }
+  })
+
+  it('Cancel during the model download cancels it before closing', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    let finish!: (value: 'installed') => void
+    const download = vi.fn((_lang: string, _callId: string) => new Promise<'installed'>(resolve => { finish = resolve }))
+    const f = await mount(true, true, { modelCopy, download })
+    try {
+      await f.click('Download')
+      expect(download).toHaveBeenCalledExactlyOnceWith('en', expect.any(String))
+      expect(f.host.textContent).toContain('Downloading speech model…')
+      await f.click('Cancel')
+      expect(f.cancelDownload).toHaveBeenCalledExactlyOnceWith(download.mock.calls[0]?.at(1))
+      expect(f.close).toHaveBeenCalledTimes(1)
+      expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
+      await act(async () => finish('installed'))
+      await settle()
+      expect(f.mic.mock.calls.map(c => c[1])).toEqual(['end'])
+    } finally { await f.unmount() }
+  })
+
+  it('unmounting during the model download cancels it', async () => {
+    const modelCopy = vi.fn(async (): Promise<string | null> => 'installed')
+    modelCopy.mockResolvedValueOnce(null)
+    let finish!: (value: 'installed') => void
+    const download = vi.fn((_lang: string, _callId: string) => new Promise<'installed'>(resolve => { finish = resolve }))
+    const f = await mount(true, true, { modelCopy, download })
+    await f.click('Download')
+    expect(f.host.textContent).toContain('Downloading speech model…')
+    await f.unmount()
+    expect(f.cancelDownload).toHaveBeenCalledExactlyOnceWith(download.mock.calls[0]?.at(1))
+    expect(f.mic).toHaveBeenLastCalledWith(expect.any(String), 'end')
+    await act(async () => finish('installed'))
+    await settle()
+    expect(f.mic.mock.calls.map(c => c[1])).toEqual(['end'])
+  })
+
+  it('unmounting without a model download does not cancel one', async () => {
+    const f = await mount(true, true)
+    await f.unmount()
+    expect(f.cancelDownload).not.toHaveBeenCalled()
   })
 })

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 // The wake phrase across windows that run the Shell (issue #1480): one global listener hears every
 // window's phrases, and a heard phrase reaches the window that asked for it, with its own index.
 const env = vi.hoisted(() => {
-  type Listener = (...args: unknown[]) => void
+  type Listener = ((...args: unknown[]) => void) & { listener?: Listener }
 
   class FakeWebContents {
     readonly id: number
@@ -26,8 +26,9 @@ const env = vi.hoisted(() => {
       list.push(cb)
       this.listeners.set(event, list)
     }
+    // Electron is Node's EventEmitter: removeListener matches a once wrapper by the callback it wraps.
     off(event: string, cb: Listener): void {
-      this.listeners.set(event, (this.listeners.get(event) ?? []).filter(fn => fn !== cb))
+      this.listeners.set(event, (this.listeners.get(event) ?? []).filter(fn => fn !== cb && fn.listener !== cb))
     }
     once(event: string, cb: Listener): void {
       const wrapped: Listener = (...args: unknown[]) => {
@@ -36,6 +37,7 @@ const env = vi.hoisted(() => {
         if (at >= 0) list.splice(at, 1)
         cb(...args)
       }
+      wrapped.listener = cb
       this.on(event, wrapped)
     }
     emit(event: string, ...args: unknown[]): void {
@@ -76,7 +78,7 @@ const env = vi.hoisted(() => {
     }
   }
 
-  const state = { home: '' }
+  const state = { home: '', fetch: null as null | ((url: string) => Promise<Response>) }
   const windows: FakeWindow[] = []
   const handles = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
   const events = new Map<string, Listener[]>()
@@ -113,7 +115,8 @@ const env = vi.hoisted(() => {
       }
     },
     net: {
-      fetch: async () => {
+      fetch: async (url: string) => {
+        if (state.fetch) return state.fetch(url)
         throw new Error('no network in the test')
       }
     },
@@ -136,6 +139,7 @@ async function harness() {
   env.windows.length = 0
   env.events.clear()
   env.handles.clear()
+  env.state.fetch = null
 
   vi.resetModules()
   const { registerWake } = await import('../src/main/wake')
@@ -158,7 +162,9 @@ async function harness() {
   const classic = (window: typeof mainWindow, action: string) => {
     for (const fn of env.events.get(IPC.guestListen) ?? []) fn({ sender: window.webContents }, 'call', action)
   }
-  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener, classic }
+  const models = () => env.handles.get(IPC.wakeModels)!({ sender: mainWindow.webContents })
+  const download = (lang: string) => env.handles.get(IPC.wakeDownload)!({ sender: mainWindow.webContents }, lang) as Promise<unknown>
+  return { IPC, mainWindow, dashboard, listen, ask, report, flush, isListener, classic, models, download }
 }
 
 const phrasesHeard = (ipc: { wakePhrases: string }) => env.sent.filter(s => s.channel === ipc.wakePhrases).map(s => s.value)
@@ -190,6 +196,106 @@ describe('Classic has one microphone owner', () => {
     await h.flush()
     expect(env.windows.filter(h.isListener)).toHaveLength(1)
     expect(phrasesHeard(h.IPC)).toEqual([['hey ana one'], ['hey ana one']])
+  })
+})
+
+describe('a finished Classic call leaves no lifecycle listener behind', () => {
+  it('an old page’s lifecycle event does not release the next call', async () => {
+    const h = await harness()
+    h.classic(h.mainWindow, 'listen')
+    const first = env.windows.find(h.isListener)!
+    h.classic(h.mainWindow, 'end')
+    expect(first.destroyed).toBe(true)
+    h.classic(h.dashboard, 'listen')
+    const mic = env.windows.find(h.isListener)!
+    // The first call's once('did-start-loading') listener is removed when its call ends.
+    h.mainWindow.webContents.emit('did-start-loading')
+    await h.flush()
+    expect(mic.destroyed).toBe(false)
+    expect(env.windows.find(h.isListener)).toBe(mic)
+    h.report(mic.webContents, { kind: 'words', text: 'hello' })
+    expect(env.sent.at(-1)).toEqual({ to: h.dashboard.webContents.id, channel: h.IPC.guestHeard, value: { id: 'call', text: 'hello' } })
+  })
+})
+
+/** A zip of stored entries: what Vosk ships its models as. */
+function storedZip(files: Record<string, string>): Buffer {
+  const locals: Buffer[] = []
+  const centrals: Buffer[] = []
+  let offset = 0
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text)
+    const nameBytes = Buffer.from(name)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt32LE(data.length, 18)
+    local.writeUInt32LE(data.length, 22)
+    local.writeUInt16LE(nameBytes.length, 26)
+    locals.push(local, nameBytes, data)
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt32LE(data.length, 20)
+    central.writeUInt32LE(data.length, 24)
+    central.writeUInt16LE(nameBytes.length, 28)
+    central.writeUInt32LE(offset, 42)
+    centrals.push(central, nameBytes)
+    offset += 30 + nameBytes.length + data.length
+  }
+  const directory = Buffer.concat(centrals)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(Object.keys(files).length, 8)
+  end.writeUInt16LE(Object.keys(files).length, 10)
+  end.writeUInt32LE(directory.length, 12)
+  end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, directory, end])
+}
+
+describe('a guest Classic call downloads the speech model', () => {
+  const list = [
+    { type: 'small', obsolete: 'false', lang: 'en', name: 'vosk-model-small-en-us-0.15', size: 100, lang_text: 'English' },
+    { type: 'small', obsolete: 'false', lang: 'fr', name: 'vosk-model-small-fr-0.22', size: 100, lang_text: 'French' }
+  ]
+
+  it('a busy guest closing cannot cancel the active download, even in the same window', async () => {
+    const h = await harness()
+    const zip = storedZip({ 'model/am/final.mdl': 'acoustic' })
+    env.state.fetch = async () => new Response(JSON.stringify(list))
+    await h.models()
+    for (const owner of [undefined, 'first', 'closing']) {
+      let release!: (response: Response) => void
+      env.state.fetch = () => new Promise(resolve => { release = resolve })
+      const sender = h.mainWindow.webContents
+      const start = env.handles.get(h.IPC.wakeDownload)!
+      const pending = start({ sender }, 'en', owner)
+      const busy = start({ sender }, 'en', 'second')
+      for (const cancel of env.events.get(h.IPC.wakeCancel) ?? []) cancel({ sender }, owner === 'closing' ? owner : 'second')
+      release(new Response(new Uint8Array(zip)))
+      await expect(busy).resolves.toBe('busy')
+      await expect(pending).resolves.toBe(owner === 'closing' ? 'failed' : 'installed')
+    }
+  })
+
+  it('refuses an unknown language and a download while a call owns the microphone', async () => {
+    const h = await harness()
+    env.state.fetch = async () => new Response(JSON.stringify(list))
+    await h.models()
+    await expect(h.download('xx')).resolves.toBe('failed')
+    h.classic(h.mainWindow, 'listen')
+    await expect(h.download('en')).resolves.toBe('busy')
+  })
+
+  it('reports installed for a listed model and failed for a broken download', async () => {
+    const h = await harness()
+    const zip = storedZip({ 'model/am/final.mdl': 'acoustic' })
+    env.state.fetch = async (url: string) => {
+      if (url.endsWith('model-list.json')) return new Response(JSON.stringify(list))
+      if (url.endsWith('vosk-model-small-en-us-0.15.zip')) return new Response(new Uint8Array(zip))
+      return new Response('not found', { status: 404 })
+    }
+    await h.models()
+    await expect(h.download('en')).resolves.toBe('installed')
+    await expect(h.download('fr')).resolves.toBe('failed')
   })
 })
 

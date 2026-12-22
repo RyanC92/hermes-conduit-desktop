@@ -290,6 +290,20 @@ describe('guest session', () => {
     } finally { session.stop() }
   })
 
+  it('a Classic turn restored from before a relaunch keeps its marker and resends as guest.classic', async () => {
+    const marker = 'a'.repeat(64)
+    const { session, mailbox } = fixture((o) => o.kind === 'guest.sync' ? [['guest.reply', { req: o.body.req, ok: false, code: 'unknown' }]] : [], [open({ classic: marker })])
+    session.start()
+    try {
+      expect(session.turnRows()).toHaveLength(1)
+      expect(session.turnRows()[0]).toMatchObject({ classic: true, snapshot: { turn: 't_open' } })
+      await until(() => mailbox.kinds.includes('guest.classic'))
+      const resent = mailbox.sent.find((s) => s.opened?.kind === 'guest.classic')!.opened!.body
+      expect(resent).toMatchObject({ turn: 't_open', text: 'Hi', chat: 'c_1', bot: 'furina', classic: marker })
+      expect(mailbox.kinds).not.toContain('guest.send')
+    } finally { session.stop() }
+  })
+
   it('a sync refused as unknown sends the same turn once', async () => {
     const { session, mailbox } = fixture((o) => o.kind === 'guest.sync' ? [['guest.reply', { req: o.body.req, ok: false, code: 'unknown' }]] : [], [open()])
     session.start()

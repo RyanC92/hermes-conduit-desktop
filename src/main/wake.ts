@@ -25,7 +25,7 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
   let choices: WakeModelChoice[] | null = null
   let downloading: WakeModelsState['downloading'] = null
   let error: string | undefined
-  let abort: AbortController | null = null
+  let activeDownload: { controller: AbortController; page: WebContents; callId: unknown } | null = null
   let listener: BrowserWindow | null = null
   // The isolated Vosk window belongs to exactly one requesting page during a
   // Classic call. Keep wake phrases suspended through playback and mute.
@@ -72,11 +72,12 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
     return state()
   })
 
-  ipcMain.handle(IPC.wakeDownload, async (_event, lang: unknown) => {
+  ipcMain.handle(IPC.wakeDownload, async (event, lang: unknown, callId?: unknown) => {
     const choice = choices?.find(c => c.lang === lang)
     if (downloading || caller) return 'busy'
     if (!choice) return 'failed'
-    abort = new AbortController()
+    const abort = new AbortController()
+    activeDownload = { controller: abort, page: event.sender, callId }
     downloading = { lang: choice.lang, received: 0, total: choice.bytes }
     error = undefined
     stopListener()
@@ -100,13 +101,20 @@ export function registerWake(): { isListener: (window: BrowserWindow) => boolean
       return 'failed'
     } finally {
       downloading = null
-      abort = null
+      activeDownload = null
       await changed()
       if (phrases) startListener()
     }
   })
 
-  ipcMain.on(IPC.wakeCancel, () => abort?.abort())
+  ipcMain.on(IPC.wakeCancel, (event, callId?: unknown) => {
+    // Settings explicitly cancels the visible global download. A closing Classic
+    // bar may still be awaiting a busy reply, so match its call before aborting.
+    if (activeDownload && (callId === undefined ||
+      (activeDownload.page === event.sender && activeDownload.callId === callId))) {
+      activeDownload.controller.abort()
+    }
+  })
 
   ipcMain.handle(IPC.wakeRemove, async () => {
     stopListener()

@@ -376,8 +376,8 @@ export interface ConduitApi {
     models(): Promise<WakeModelsState>
     /** WakeModelsState's `copy`, without reading Vosk's list: asked when Conduit opens, to delete the copies an earlier version left. */
     modelCopy(): Promise<string | null>
-    download(lang: string): Promise<'installed' | 'failed' | 'busy'>
-    cancelDownload(): void
+    download(lang: string, callId?: string): Promise<'installed' | 'failed' | 'busy'>
+    cancelDownload(callId?: string): void
     remove(): Promise<void>
     onModels(listener: (state: WakeModelsState) => void): () => void
     /** The phrases to listen for, or null to stop (the microphone closes). */

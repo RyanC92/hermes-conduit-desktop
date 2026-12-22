@@ -45,6 +45,8 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const marker = useRef<string | null>(null)
   const live = useRef(true)
   const started = useRef(false)
+  // Only a download this bar started is ours to cancel when the bar goes away.
+  const downloading = useRef(false)
   const voice = useRef<SpeechSynthesisVoice | null>(null)
   const speaking = useRef<SpeechSynthesisUtterance | null>(null)
   const next = useRef(send)
@@ -59,6 +61,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
   const end = useCallback(() => {
     if (!live.current) return
     live.current = false
+    if (downloading.current) wake.cancelDownload(id)
     silence()
     wake.guestListen(id, 'end')
   }, [id, silence, wake])
@@ -72,7 +75,10 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     live.current = true
     const hide = () => { if (document.hidden && started.current) fail() }
     document.addEventListener('visibilitychange', hide)
-    return () => { document.removeEventListener('visibilitychange', hide); end() }
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      end()
+    }
   }, [end, fail])
 
   const verify = useCallback(async () => {
@@ -96,12 +102,18 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     wake.guestListen(id, 'listen')
   }, [verify, id, wake])
 
-  const begin = async () => {
+  const begin = async (download: boolean) => {
     setPhase('checking')
     if (!await verify()) return
-    if (phase === 'download') {
+    if (download) {
       setPhase('downloading')
-      const result = await wake.download(lang)
+      downloading.current = true
+      let result: Awaited<ReturnType<typeof wake.download>>
+      try {
+        result = await wake.download(lang, id)
+      } finally {
+        downloading.current = false
+      }
       if (!live.current) return
       if (result === 'busy') return setPhase('busy')
       if (result !== 'installed') return fail()
@@ -111,7 +123,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     if (!installed) {
       const options = (await wake.models()).choices
       if (!live.current) return
-      if (!options?.length || phase === 'download') return fail()
+      if (!options?.length || download) return fail()
       setChoices(options)
       setLang(modelLangFor(language(), options) ?? options[0].lang)
       setPhase('download')
@@ -203,14 +215,15 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     {phase === 'download' && <select aria-label={t('Download the speech model')} value={lang} onChange={e => setLang(e.target.value)}>
       {choices.map(c => <option key={c.lang} value={c.lang}>{c.label}</option>)}
     </select>}
-    {phase === 'busy' && <button className="secondary" type="button" onClick={() => void begin().catch(fail)}>{t('Retry')}</button>}
-    {(phase === 'ready' || phase === 'download') && <button className="primary" type="button" onClick={() => void begin().catch(fail)}>
-      {phase === 'ready' ? t('Call') : t('Download')}
-    </button>}
+    {phase === 'busy' && <button className="secondary" type="button" onClick={() => void begin(true).catch(fail)}>{t('Retry')}</button>}
+    {phase === 'ready' && <button className="primary" type="button" onClick={() => void begin(false).catch(fail)}>{t('Call')}</button>}
+    {phase === 'download' && <button className="primary" type="button" onClick={() => void begin(true).catch(fail)}>{t('Download')}</button>}
     {phase === 'listening' && <button className="secondary" type="button" onClick={() => { muted.current = true; wake.guestListen(id, 'mute'); setPhase('muted') }}>{t('Mute microphone')}</button>}
     {phase === 'muted' && <button className="secondary" type="button" onClick={() => { muted.current = false; void listen().catch(fail) }}>{t('Unmute microphone')}</button>}
     {phase === 'speaking' && <button className="secondary" type="button" onClick={() => { silence(); void listen().catch(fail) }}>{t('Interrupt')}</button>}
     {phase === 'waiting' && turn && <button className="secondary" type="button" onClick={() => void stop()}>{t('Stop')}</button>}
-    <button className="secondary danger" type="button" onClick={() => { end(); close() }}>{phase === 'ready' || phase === 'download' ? t('Cancel') : t('End call')}</button>
+    <button className="secondary danger" type="button" onClick={() => {
+      end(); close()
+    }}>{['ready', 'checking', 'download', 'downloading', 'busy'].includes(phase) ? t('Cancel') : t('End call')}</button>
   </div>
 }

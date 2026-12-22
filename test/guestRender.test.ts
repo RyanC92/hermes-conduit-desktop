@@ -71,6 +71,20 @@ describe('guest screens', () => {
     expect(below).toContain('>Retry<')
   })
 
+  it('a Classic turn offers Retry as text, not a spoken retry', async () => {
+    const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
+    const snapshot = { turn: 't', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'lost', tools: [] } }
+    const draw = (classic?: boolean) => renderToStaticMarkup(createElement(GuestTurn as never, {
+      row: { chat: 'c', bot: 'f', text: 'Email Ana', sentAt: 0, retryOf: null, gone: false, ...(classic ? { classic } : {}), snapshot },
+      bot: { id: 'f', name: 'Furina' }, now: 0, retried: false,
+      onRetry: () => {}, onCheckAgain: () => {}, onAnswer: () => {},
+    }))
+    expect(draw(true)).toContain('>Retry as text<')
+    expect(draw(true)).not.toContain('>Retry<')
+    expect(draw()).toContain('>Retry<')
+    expect(draw()).not.toContain('Retry as text')
+  })
+
   it('a message that never reached the bot says so, with Retry', async () => {
     const { GuestTurn } = await load<{ GuestTurn: unknown }>('../src/renderer/src/components/guest/GuestChat.tsx')
     const snapshot = { turn: 't', text: '', tools: [], prompts: [], openPrompt: null, lastContiguous: -1, state: { kind: 'failed', code: 'not_sent', tools: null } }
