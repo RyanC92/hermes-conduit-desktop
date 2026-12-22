@@ -3892,6 +3892,30 @@ function Shell({
   const openDockedRef = useRef(openDocked)
   openDockedRef.current = openDocked
   const statusUrl = status.url ?? ''
+  const openOtherNewChat = useCallback(
+    (host: string, profile: string, title?: string) => {
+      // A second click while that fresh one is shown keeps it, and what's typed in it.
+      const shown = dockedRef.current
+      if (shown?.fresh && !shown.botChat && shown.host === host && sameProfileAs(shown.profile, profile)) {
+        setSection('chats')
+        return
+      }
+      openDocked({ host, id: `new-${Date.now()}`, fresh: true, profile, title: title ?? profile, author: title ?? profile })
+    },
+    [openDocked]
+  )
+  /** New Chat: here in this dashboard's profile, or in place on another combined dashboard's kept connection. */
+  const startNewChat = useCallback(
+    (profile?: string, host?: string) => {
+      if (host && host !== statusUrl) {
+        const other = otherBots.find(o => o.host === host && sameProfileAs(o.bot.name, profile))
+        openOtherNewChat(host, profile ?? 'default', other?.bot.title)
+        return
+      }
+      newChat(profile)
+    },
+    [statusUrl, otherBots, openOtherNewChat, newChat]
+  )
   // A shown/kept handoff invalidates the share sheet's pinned transport.
   useEffect(() => { setGuestShare(null) }, [statusUrl])
   // Hide both local and far-host shares before the close effect on a dashboard switch.
@@ -4935,7 +4959,7 @@ function Shell({
                   onOpenInWindow={row => void popOut({ id: row.id, profile: row.profile, title: row.title, host: (row as Partial<OtherChatRow>).host, lineageRoot: row.lineageRoot })}
                   windowIds={chatWindowIds}
                   canOpenBeside={row => row.id !== selected.id && row.id !== beside?.id && sameBotProfile(row.profile, selected.profile)}
-                  onNewChat={newChat}
+                  onNewChat={startNewChat}
                   bots={roster.bots}
                   profile={chatProfile}
                   onProfile={pickProfile}

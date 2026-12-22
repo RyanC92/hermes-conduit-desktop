@@ -6,7 +6,7 @@ import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { DragArea, onlyVertical, reorderedIds, useSortableItem } from './Sortable'
 import { underSource } from '../state/voiceList'
-import { includedInAll, newChatProfiles, profileGroups, readClosedSections, readGroupByProfile, readLeftOut, shownInAll, writeClosedSections, writeGroupByProfile, writeLeftOut } from '../state/profileGroups'
+import { includedInAll, profileGroups, readClosedSections, readGroupByProfile, readLeftOut, shownInAll, writeClosedSections, writeGroupByProfile, writeLeftOut } from '../state/profileGroups'
 import { matchesBot } from '../state/botSearch'
 import { foldedKeyForSelection, sectionFolded, sectionRows, startOfDay, timeLabel, type ChatRow, type UnreadProfile } from '../state/chats'
 import { keptRosters, type Bot } from '../state/bots'
@@ -137,8 +137,8 @@ interface Props {
   otherRunningKeys?: ReadonlySet<string>
   runningStatus?: string
   onSelect: (row: ChatRow) => void
-  /** A new chat, in `profile` when New Chat under All asked which one. */
-  onNewChat: (profile?: string) => void
+  /** A new chat, in `profile` when New Chat under All asked which one, on `host` when another combined dashboard's. */
+  onNewChat: (profile?: string, host?: string) => void
   /** The bots, for the profile column and the rows' bot names. */
   bots?: Bot[] | null
   /** The profile the list shows (null: every one). */
@@ -463,9 +463,14 @@ export function ChatList({
     if (save && row && title && title !== row.title) onRename?.(row, title)
   }
   const pinOrder = usePinnedOrder(searchScope, rows, prefsHttp, otherRows, otherPrefsHttp, combinedGroup)
+  // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
+  const tiles = useMemo<MixedTile[]>(
+    () => profileTiles ?? (bots ?? []).map(bot => ({ key: bot.name, host: '', bot, own: true })),
+    [profileTiles, bots]
+  )
   // All profiles, grouped by profile: a section per profile with its pinned chats and five newest (issue 1560, #1571).
   // Offered under All with two or more profiles, as the profile strip is.
-  const canGroup = !profile && !otherProfile && (bots?.length ?? 0) > 1
+  const canGroup = !profile && !otherProfile && tiles.length > 1
   const [groupByProfile, setGroupByProfile] = useState(readGroupByProfile)
   const grouped = canGroup && groupByProfile
   const [showingAll, setShowingAll] = useState<Set<string>>(() => new Set())
@@ -540,14 +545,16 @@ export function ChatList({
   }
 
   // New Chat under All asks which profile, as the phone's "New chat in" menu does (issue 394).
-  // In the column's order (Bots Home's, this dashboard's own profiles), the main one first.
-  const columnBots = useMemo(() => {
-    const own = profileTiles?.filter(tile => tile.own).map(tile => tile.bot)
-    return own?.length ? own : (bots ?? [])
-  }, [profileTiles, bots])
-  const newChatIn = useMemo(() => (canGroup ? newChatProfiles(columnBots, allLeftOut) : []), [canGroup, columnBots, allLeftOut])
+  // In the column's order (Bots Home's, every combined dashboard's profiles), the main ones first.
+  // Show in All leaves out this dashboard's profiles only, as it does in the chat list; other dashboards' are theirs.
+  const newChatIn = useMemo(() => {
+    if (!canGroup) return []
+    const own = new Set(includedInAll(tiles.filter(tile => tile.own).map(tile => tile.bot.name), allLeftOut).map(p => p.toLowerCase()))
+    const listed = tiles.filter(tile => !tile.own || own.has(tile.bot.name.toLowerCase()))
+    return [...listed.filter(tile => tile.bot.isDefault), ...listed.filter(tile => !tile.bot.isDefault)]
+  }, [canGroup, tiles, allLeftOut])
   const [botQuery, setBotQuery] = useState('')
-  const shownBots = useMemo(() => newChatIn.filter(bot => matchesBot(bot.name, bot.title, botQuery)), [newChatIn, botQuery])
+  const shownBots = useMemo(() => newChatIn.filter(tile => matchesBot(tile.bot.name, tile.bot.title, botQuery)), [newChatIn, botQuery])
   const newChatMenu = useHeaderMenu()
   // The field exists only while the menu is open: a query left over would greet the next open with stale text.
   useEffect(() => {
@@ -809,10 +816,6 @@ export function ChatList({
     [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
-  const tiles = useMemo<MixedTile[]>(
-    () => profileTiles ?? (bots ?? []).map(bot => ({ key: bot.name, host: '', bot, own: true })),
-    [profileTiles, bots]
-  )
   const showColumn = !!onProfile && tiles.length > 1
   // Each of this dashboard's profiles: whether it has unread chats, and how many wait on the person.
   const profileMarks = useMemo(() => {
@@ -1049,7 +1052,10 @@ export function ChatList({
           aria-haspopup={newChatIn.length > 1 ? 'menu' : undefined}
           aria-expanded={newChatIn.length > 1 ? !!newChatMenu.open : undefined}
           onClick={e => {
-            if (newChatIn.length < 2) return onNewChat(newChatIn[0]?.name)
+            if (otherProfile) return onNewChat(otherProfile.name, otherProfile.host)
+            // With fewer than two offered, the one is this dashboard's (a far tile only comes with its own dashboard's,
+            // since canGroup needs two tiles and Show in All never leaves this dashboard with none).
+            if (newChatIn.length < 2) return onNewChat(newChatIn[0]?.bot.name)
             // The window's click closes the menu; this one opens it, so it closes a row's menu itself.
             e.stopPropagation()
             setMenu(null)
@@ -1062,7 +1068,17 @@ export function ChatList({
         <HeaderMenu
           menu={newChatMenu}
           title={t('New chat in')}
-          items={shownBots.map(bot => ({ key: bot.name, label: bot.title || bot.name, onClick: () => onNewChat(bot.name) }))}
+          items={shownBots.map(tile => {
+            const badge = tileBadge?.(tile) ?? null
+            const label = tile.bot.title || tile.bot.name
+            return {
+              key: tile.key || `${tile.host}\u001f${tile.bot.name.toLowerCase()}`,
+              label,
+              title: badge ? `${label} · ${badge.name}` : label,
+              badge: badge ? <HostBadgeMark badge={badge} /> : undefined,
+              onClick: () => (tile.own ? onNewChat(tile.bot.name) : onNewChat(tile.bot.name, tile.host))
+            }
+          })}
           search={{ value: botQuery, onChange: setBotQuery, placeholder: t('Search bots'), empty: t('No bots match') }}
         />
         {onHide ? <HideListButton onHide={onHide} /> : null}
