@@ -535,6 +535,17 @@ describe('owner readiness', () => {
     expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['default', 'hidden'], 'Owner', 'g_sam', 'rev-1')
   })
 
+  it('device invite takes the same bots named in another order', async () => {
+    const client = target((_method, path) => path.endsWith('/guests')
+      ? { guests: [{ ...row, bots: ['mei', 'default'], stale_bots: [], grant_revision: 'rev-1' }] }
+      : ready(path === SETUP_PATH ? 'default' : 'mei'))
+    const invite = vi.spyOn(client, 'invite').mockResolvedValue({ url: 'conduit://guest#abc', id: 'inv1', name: 'Sam', expiresAt: 1 })
+    await show(client, { ...row, bots: ['default', 'mei'], staleBots: [], grantRevision: 'rev-1' } as unknown as typeof row)
+    await click('button[type=submit]')
+    expect(invite).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain('changed somewhere else')
+  })
+
   it('device invite sends the guest revision and reloads on a changed grant without retrying', async () => {
     let revision = 'rev-2'
     const read = vi.fn((_method: string, path: string) => {

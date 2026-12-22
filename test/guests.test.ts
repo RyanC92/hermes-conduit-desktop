@@ -592,6 +592,41 @@ describe('owner guests', () => {
     hook.unmount()
   })
 
+  it("an older list doesn't end the wait of a change refused after it started", async () => {
+    const useOwnerGuests = await ownerHook()
+    const older = deferred<unknown>()
+    const newer = deferred<unknown>()
+    const mei = row({ bots: ['furina'], stale_bots: [], grant_revision: 'rev-1' })
+    const other = row({ id: 'g_other', commands: false })
+    let reads = 0
+    const { client } = recorder((method, path) => {
+      if (method === 'GET') {
+        reads += 1
+        if (reads === 1) return { guests: [mei, other] }
+        if (reads === 2) return older.promise
+        if (reads === 3) return newer.promise
+        return { guests: [row({ bots: ['furina', 'nahida'], stale_bots: [], grant_revision: 'rev-2' }), { ...other, commands: true }] }
+      }
+      if (path.includes('g_other')) return { guest: { ...other, commands: true } }
+      throw new Error('grant_changed: bots changed')
+    })
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    void hook.result().load()
+    await hook.result().setBot('g_mei', 'zhongli', true, ready)
+    expect(reads).toBe(3) // the refusal's own read
+    older.resolve({ guests: [mei, other] })
+    await settle()
+    await hook.result().setCommands('g_other', true) // the refusal's read can't be shown any more
+    await settle()
+    expect(reads).toBe(4)
+    newer.resolve({ guests: [] })
+    await settle()
+    expect(hook.result().guests[0]!.bots).toEqual(['furina', 'nahida'])
+    hook.unmount()
+  })
+
   it('says nothing for a revoked guest when a change queued before the revoke fails', async () => {
     const useOwnerGuests = await ownerHook() as unknown as (c: unknown) => OwnerModel & { revoke: (id: string, chats: boolean) => Promise<boolean> }
     const patch = deferred<unknown>()

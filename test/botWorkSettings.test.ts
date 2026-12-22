@@ -332,6 +332,19 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     expect(off.container.textContent).not.toContain('Watch Budget')
   })
 
+  it('drops numbers not applied when coordination goes off, over a saved Custom pair too', async () => {
+    serve({ [`${HOST_A}|worker`]: baseSettings({ watch_budget: { reads: 45, wakeups: 9 } }) })
+    const page = await render()
+    const reads = () => page.container.querySelector<HTMLInputElement>('input[aria-label="Helper Model Reads"]')!
+    await typeInto(reads(), '99')
+    expect(reads().value).toBe('99')
+    await click(buttonWithText(page.container, 'Off')!)
+    expect(reads()).toBeNull()
+    await click(buttonWithText(page.container, 'Ask Me First')!)
+    expect(reads().value).toBe('45')
+    expect(posts().every(call => !('watch_budget' in (call.body as object)))).toBe(true)
+  })
+
   it('treats a stale or missing echoed pair as an unsaved change, and retries on the same budget', async () => {
     const row = baseSettings()
     serve({ [`${HOST_A}|worker`]: row }, { stale: true })

@@ -34,8 +34,10 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
     } catch (e) {
       if (generation.current !== mine) return null
       // An older plugin, or none: no Work panel, rather than an error.
-      if ((e as { code?: unknown }).code === 404) setLoaded(null)
-      else setFailed({ bot, error: e instanceof Error ? e.message : String(e) })
+      if ((e as { code?: unknown }).code === 404) {
+        setLoaded(null)
+        setFailed(null)
+      } else setFailed({ bot, error: e instanceof Error ? e.message : String(e) })
       return null
     }
   }, [bot])

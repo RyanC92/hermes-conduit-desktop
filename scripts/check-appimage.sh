@@ -18,7 +18,7 @@ grep -Fx 'Exec=AppRun %U' squashfs-root/dev.conduit.desktop
 # The runtime may call "nothing matched" a failure, so its exit code is only told, and a real extraction error
 # shows as AppRun, extracted above the same way, no longer coming out.
 if ! "$image" --appimage-extract resources/package-type; then
-  echo 'Extracting resources/package-type failed; checking that extraction itself still works'
+  echo 'Extracting resources/package-type failed; checking that extraction itself still works' >&2
   rm squashfs-root/AppRun
   "$image" --appimage-extract AppRun
   test -x squashfs-root/AppRun

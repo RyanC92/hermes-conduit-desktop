@@ -52,8 +52,9 @@ export function useOwnerGuests(client: OwnerClient) {
   // Reads apply in success order, errors only from the newest request; revoke invalidates reads started before it.
   const loads = useRef(0)
   const applied = useRef(0)
-  /** Guests whose change was refused, still waiting for the read that shows what's set now. */
-  const waiting = useRef(new Set<string>())
+  /** Guests whose change was refused, each with the first read that can show what's set now: one
+   * started before the refusal may still answer with the old grant. */
+  const waiting = useRef(new Map<string, number>())
 
   const updateGuests = useCallback((update: (all: OwnerGuest[]) => OwnerGuest[]) => {
     shownGuests.current = update(shownGuests.current)
@@ -66,7 +67,7 @@ export function useOwnerGuests(client: OwnerClient) {
       const list = await client.list()
       if (mine <= applied.current) return
       applied.current = mine
-      waiting.current.clear()
+      for (const [id, first] of waiting.current) if (mine >= first) waiting.current.delete(id)
       const decoded = list.guests
       const active = decoded.filter((g) => !g.revoked)
       const incomplete = list.complete === false
@@ -164,12 +165,12 @@ export function useOwnerGuests(client: OwnerClient) {
       const code = guestsCode(error)
       if (code === 'grant_changed') {
         if (!(error instanceof DraftConflict)) {
-          waiting.current.add(id)
+          waiting.current.set(id, loads.current + 1)
           void load()
         }
         setError(id, guestsMessage(error, before.name))
       } else if (code === 'stale_bot') {
-        waiting.current.add(id)
+        waiting.current.set(id, loads.current + 1)
         void load()
         setError(id, guestsMessage(error, before.name))
       } else setError(id, guestsMessage(error, before.name))

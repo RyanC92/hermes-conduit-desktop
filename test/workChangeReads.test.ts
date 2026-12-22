@@ -64,6 +64,26 @@ describe("a bot's Work read on changes", () => {
     }
   })
 
+  it('drops a read error once the plugin has no work to read', async () => {
+    const { useWork } = await import('../src/renderer/src/state/useWork')
+    ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
+    http.mockRejectedValueOnce(new Error('Atlas is down')).mockRejectedValueOnce(Object.assign(new Error('Not found'), { code: 404 }))
+    let work!: ReturnType<typeof useWork>
+    function Probe() {
+      work = useWork('atlas', true, false)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    try {
+      await act(async () => root.render(createElement(Probe)))
+      expect(work.error).toBe('Atlas is down')
+      await act(async () => { await work.reload() })
+      expect(work.error).toBeNull()
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('never shows a previous bot’s checklist on the first render after following a link', async () => {
     const { useWork } = await import('../src/renderer/src/state/useWork')
     ;(window as unknown as { conduit: unknown }).conduit = { onEvent: () => () => undefined }
