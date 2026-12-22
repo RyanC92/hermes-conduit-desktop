@@ -8189,7 +8189,6 @@ a.file-link:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 640px;
 }
 
 .shown-tabs {
