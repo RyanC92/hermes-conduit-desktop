@@ -18,6 +18,7 @@ import { AgentFace, LooksContext, useLooks } from './looks'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
+import { reviewCut, type ReviewJump } from './reviewCut'
 
 const LAST = 'conduit.studio.last'
 const DETAIL = 'conduit.studio.detail'
@@ -337,6 +338,26 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
     // a note made on the shelf goes back to its version there, at its moment, its marks drawn
     const shelf = shelfJump(ch)
     if (shelf) return openShelf(shelf.id, shelf.t, shelf.note)
+    if (ch.cutKey && ch.cutFrames) {
+      const exact = reviewCut(v, ch, shownCut, shown)
+      if (!exact) return
+      const review: ReviewJump = {
+        key: ch.cutKey, frames: ch.cutFrames, track: ch.track ?? 'picture',
+        complete: () => {
+          if (exact.place === 'stage') setStageFocus(f => f?.review === review ? null : f)
+          else setCutFocus(f => f?.review === review ? null : f)
+        }
+      }
+      setTab(exact.place)
+      if (exact.place === 'stage') {
+        setCutFocus(null)
+        setStageFocus({ seq: Date.now(), review })
+      } else {
+        setStageFocus(null)
+        setCutFocus({ seq: Date.now(), cut: exact.cut, frames: review.frames, track: review.track, review })
+      }
+      return
+    }
     // the Working Cut's changes open on the Stage's film; a pass or the Approved Cut needs the Cut
     if (ch.cutFrames && ch.cut === 'working' && v.cuts.working?.file) {
       setTab('stage')
@@ -374,7 +395,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </div>
         <nav className="places" role="tablist" aria-label={t('Places in the production')}>
           {(['plan', 'shelf', 'stage', 'cut'] as const).map(k => (
-            <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
+            <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => { setStageFocus(f => f?.review ? null : f); setCutFocus(f => f?.review ? null : f); setTab(k) }}>
               {k === 'plan' ? t('Plan@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
               {k === 'shelf' && waiting ? <span className="n" title={t('{n} waiting for you', { n: waiting })}>{waiting}</span> : null}
             </button>

@@ -22,12 +22,14 @@ import { cutDifferences, isOlder } from './layout'
 import { Timecode } from './Timecode'
 import { Timeline, type Range } from './Timeline'
 import { Sources } from './Sources'
+import { useReviewSeek, type ReviewJump } from './reviewCut'
 
 export interface CutFocus {
   seq: number
   cut: string
   frames: [number, number]
   track: Track
+  review?: ReviewJump
   /** a cut to compare it with, side by side (a batch's "after" pass beside its "before"). */
   compare?: string
 }
@@ -64,6 +66,11 @@ export function Cut({
   onShown?: (c: CutState | undefined) => void
 }) {
   const [pick, setPick] = useState('working')
+  const choose = (next: string) => {
+    focus?.review?.complete()
+    setPick(next)
+    setRng(null)
+  }
   const [cmp, setCmp] = useState('')
   const [frame, setFrame] = useState(0)
   const [paused, setPaused] = useState(true)
@@ -110,13 +117,21 @@ export function Cut({
   useEffect(() => {
     const el = a.current
     if (!el || !src) return
-    if (el.dataset.src === src) return
     const keep = goTo.current
     goTo.current = null
     const keepT = el.currentTime
-    el.dataset.src = src
-    el.src = src
-    el.addEventListener('loadedmetadata', () => (el.currentTime = keep != null ? keep / fps + 0.001 : Math.min(keepT, el.duration || 0)), { once: true })
+    // StrictMode replays setup after cleanup. Reattach the listener without reloading the video.
+    if (el.dataset.src !== src) {
+      el.dataset.src = src
+      el.src = src
+    }
+    const loaded = () => {
+      if (el.dataset.src !== src || (el.currentSrc && el.currentSrc !== src)) return
+      el.removeEventListener('loadedmetadata', loaded)
+      el.currentTime = keep != null ? keep / fps + 0.001 : Math.min(keepT, el.duration || 0)
+    }
+    el.addEventListener('loadedmetadata', loaded)
+    return () => el.removeEventListener('loadedmetadata', loaded)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
@@ -149,6 +164,26 @@ export function Cut({
 
   useEffect(() => {
     if (!focus) return
+    // A jump changes the target. Never offer an action on the new range
+    // that would still send a change against a previously picked source.
+    setSrcPick(null)
+    setComposing(false)
+    setRng(null)
+  }, [focus])
+
+  useReviewSeek(a, focus?.cut === pick ? focus.review : undefined, c?.key, src, total, fps, (a, b, track) => {
+    setFrame(a)
+    setRng(b > a ? { a, b, track } : null)
+  })
+
+  useEffect(() => {
+    if (!focus) return
+    if (focus.review) {
+      goTo.current = null
+      setPick(focus.cut)
+      setCmp('')
+      return
+    }
     // a cut that has to load first lands on the frame too, not where the last one was; a cut that's gone (a pass
     // trimmed since) arms nothing, so the next cut that loads keeps the person's place
     const target = cutOf(v, focus.cut)
@@ -279,10 +314,10 @@ export function Cut({
     <section className="studio-view">
       <div className="bar cut-bar">
         <div className="seg cut-tabs" role="tablist" aria-label={t('Which Cut')}>
-          <button role="tab" aria-selected={pick === 'working'} className={pick === 'working' ? 'on' : ''} onClick={() => (setPick('working'), setRng(null))}>
+          <button role="tab" aria-selected={pick === 'working'} className={pick === 'working' ? 'on' : ''} onClick={() => choose('working')}>
             {t('Working')}
           </button>
-          <button role="tab" aria-selected={pick === 'approved'} className={pick === 'approved' ? 'on' : ''} onClick={() => (setPick('approved'), setRng(null))}>
+          <button role="tab" aria-selected={pick === 'approved'} className={pick === 'approved' ? 'on' : ''} onClick={() => choose('approved')}>
             {t('Approved')}
             {shots.length ? <span className="n">{`${approvedN}/${shots.length}`}</span> : null}
           </button>
@@ -292,14 +327,14 @@ export function Cut({
             className={isPass ? 'on' : ''}
             disabled={!v.passes.length}
             title={v.passes.length ? undefined : t('Save a pass to keep the Working Cut exactly as it is now')}
-            onClick={() => (setPick(v.passes[v.passes.length - 1].id), setRng(null))}
+            onClick={() => choose(v.passes[v.passes.length - 1].id)}
           >
             {t('Passes')}
             {v.passes.length ? <span className="n">{v.passes.length}</span> : null}
           </button>
         </div>
         {isPass ? (
-          <select value={pick} aria-label={t('Which pass')} onChange={e => (setPick(e.target.value), setRng(null))}>
+          <select value={pick} aria-label={t('Which pass')} onChange={e => choose(e.target.value)}>
             {v.passes.map(p => (
               <option key={p.id} value={p.id}>
                 {passName(p)}
@@ -442,7 +477,7 @@ export function Cut({
             c={c}
             at={here?.i ?? null}
             onSeek={f => (a.current?.pause(), seekTo(f))}
-            onUse={p => (setRng(null), setSrcPick(p), compose('change', t('Use this in shot {n}', { n: (c?.items.findIndex(x => x.id === p.scene) ?? -1) + 1 })))}
+            onUse={p => (focus?.review?.complete(), setRng(null), setSrcPick(p), compose('change', t('Use this in shot {n}', { n: (c?.items.findIndex(x => x.id === p.scene) ?? -1) + 1 })))}
             onSource={() => onDetail(true)}
           />
         )}
