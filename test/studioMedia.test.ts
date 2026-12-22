@@ -2,7 +2,7 @@
 // the plan names, whatever the GOP boundaries (Eric, 2026-12-10: preview may
 // differ from export in quality, never in editorial timing). Needs FFmpeg.
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -59,6 +59,22 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
     expect(r3).toBeGreaterThan(60)
     expect(b3).toBeGreaterThan(60)
     expect((await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), items, null)).reused).toBe(true)
+  }, 60_000)
+
+  it('names a vanished sound apart from a changed one mid-mix, discarding the preview either way', async () => {
+    const shot = clip('red-sound.mp4', 'red', 30)
+    const song = join(dir, 'sound.wav')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=1', '-y', song])
+    const items = [{ file: shot, in: 0, out: 30 }]
+    const parts = join(dir, 'parts-sound')
+    const cuts = join(dir, 'cuts-sound')
+    for (const [drift, message] of [['unavailable', 'became unavailable'], ['changed', 'changed during']] as const) {
+      const audio = { identity: `probe-${drift}`, status: async () => drift }
+      const out = join(cuts, `cut-${cutKey(items, song, 0, FPS, undefined, audio.identity)}.mp4`)
+      await expect(assemble(tools, parts, cuts, items, song, 0, FPS, undefined, audio)).rejects.toThrow(message)
+      expect(existsSync(out)).toBe(false)
+      expect(existsSync(out + '.tmp.mp4')).toBe(false)
+    }
   }, 60_000)
 
   it('conforms a 24 fps clip to Studio frames without changing its length', async () => {

@@ -2529,6 +2529,7 @@ export class Production extends EventEmitter {
     const mix = this.mixOf(plan, out)
     const music = this.musicFile(plan)
     const audio = music || mix.clips?.length ? await this.audioIdentity(music, plan.musicIn ?? 0, mix, fps) : undefined
+    if (audio === 'unstable') throw new Error('Sound sources changed while they were read. Try again.')
     if (audio === null) throw new Error('Could not verify sound sources')
     const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, music, plan.musicIn ?? 0, fps, mix, audio)
     const prev = this.s.cuts[kind]
@@ -2638,14 +2639,17 @@ export class Production extends EventEmitter {
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
       const changed = () => new Error(t('The audio in that Cut changed. Show the new Cut, or save a copy of the one on screen.'))
+      const unstable = () => new Error(t('The sound in that Cut changed while it was being read. Try again.'))
       const unavailable = () => new Error(t('That Cut is no longer available. Save a copy of the Cut instead.'))
       if (key !== undefined && cut.music && !music) throw unavailable()
       const audio = key !== undefined && (music || mix.clips?.length) ? await this.audioIdentity(music, cut.musicIn ?? 0, mix, fps) : undefined
+      if (audio === 'unstable') throw unstable()
       if (audio === null) throw unavailable()
       if (audio && audio.identity !== cut.audio) throw changed()
-      const checkSources = () => {
-        const status = audio?.status()
+      const checkSources = async () => {
+        const status = audio ? await audio.status() : undefined
         if (status === 'unavailable') throw unavailable()
+        if (status === 'unstable') throw unstable()
         if (status === 'changed') throw changed()
       }
       const full: typeof out = []
@@ -2672,11 +2676,11 @@ export class Production extends EventEmitter {
       if (stopped()) throw new Error('stopped')
       state.progress = 0.96
       this.push()
-      checkSources()
+      await checkSources()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
       if (stopped()) throw new Error('stopped')
       if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
-      checkSources()
+      await checkSources()
       copyFileSync(a.file, dest)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
@@ -2864,19 +2868,26 @@ export class Production extends EventEmitter {
   /**
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
-   * sound file does not. Null when a source file can't be read.
+   * sound file does not. Null when a source file can't be read; 'unstable' when a source was being replaced while it
+   * was read, or is there but can no longer be read (both retryable, unlike a missing file).
    */
   private async audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number) {
     // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
     const sums = new Map<string, string>()
-    const versions = new Map<string, string>()
+    const versions = new Map<string, { same: string; stamp: string }>()
     const version = (file: string) => {
       try {
         const s = statSync(file, { bigint: true })
-        return s.isFile() ? `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` : null
+        // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
+        return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
       } catch {
         return null
       }
+    }
+    const digest = async (file: string) => {
+      const hash = createHash('sha1')
+      for await (const chunk of createReadStream(file)) hash.update(chunk)
+      return hash.digest('hex')
     }
     try {
       for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
@@ -2884,22 +2895,35 @@ export class Production extends EventEmitter {
         const before = version(file)
         if (!before) return null
         versions.set(file, before)
-        const hash = createHash('sha1')
-        for await (const chunk of createReadStream(file)) hash.update(chunk)
-        sums.set(file, hash.digest('hex'))
+        sums.set(file, await digest(file))
       }
     } catch {
       return null
     }
-    const status = (): 'same' | 'changed' | 'unavailable' => {
+    const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {
         const current = version(file)
         if (!current) return 'unavailable'
-        if (current !== before) return 'changed'
+        if (current.stamp === before.stamp) continue
+        // A same-size replacement can keep the inode and timestamps: compare the bytes before calling it changed, so
+        // a metadata-only touch (chmod, xattr) is not a changed soundtrack while a replaced file still is.
+        if (current.same !== before.same) return 'changed'
+        let sum: string
+        try {
+          sum = await digest(file)
+        } catch {
+          // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
+          // which a retry can still read. That is not a missing source.
+          return 'unstable'
+        }
+        if (sum !== sums.get(file)) return 'changed'
+        versions.set(file, current)
       }
       return 'same'
     }
-    if (status() !== 'same') return null
+    const drift = await status()
+    if (drift === 'unavailable') return null
+    if (drift === 'changed' || drift === 'unstable') return 'unstable'
     const clips = (mix.clips ?? []).map(c => [sums.get(c.file), c.start, c.in ?? null, c.out ?? null, c.gain ?? null, c.fadeIn ?? null, c.fadeOut ?? null])
     const identity = createHash('sha1')
       // without music the start offset is ignored by assemble and never stored on the Cut; it must not change the identity

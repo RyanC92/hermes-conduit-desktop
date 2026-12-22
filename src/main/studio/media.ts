@@ -426,7 +426,7 @@ export interface Assembly {
 }
 
 /** A Cut from scene renders; the same items and music give the same file, made once. */
-export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => 'same' | 'changed' | 'unavailable' }): Promise<Assembly> {
+export async function assemble(tools: Tools, partsDir: string, outDir: string, items: AssemblyItem[], music: string | null, musicIn = 0, fps = 30, mix?: Mix, audio?: { identity: string; status: () => Promise<'same' | 'changed' | 'unavailable' | 'unstable'> }): Promise<Assembly> {
   const key = cutKey(items, music, musicIn, fps, mix, audio?.identity)
   const out = join(outDir, `cut-${key}.mp4`)
   const { starts, frames } = layout(items)
@@ -456,10 +456,16 @@ export async function assemble(tools: Tools, partsDir: string, outDir: string, i
       const ins = [...(music ? [...(musicIn > 0 ? ['-ss', musicIn.toFixed(3)] : []), '-i', music] : []), ...(mix?.clips ?? []).flatMap(c => ['-i', c.file])]
       await ff(tools, ['-i', video, ...ins, '-filter_complex', mixFilter(!!music, mix, len, fps), '-map', '0:v', '-map', '[mix]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', len.toFixed(6), '-movflags', '+faststart', out + '.tmp.mp4'])
     }
-    // Never cache a preview under the identity of the sources it started with if they changed mid-mix.
-    if (audio && audio.status() !== 'same') {
+    // Never cache a preview under the identity of the sources it started with if they changed or vanished mid-mix.
+    const drift = audio ? await audio.status() : 'same'
+    if (drift !== 'same') {
       rmSync(out + '.tmp.mp4', { force: true })
-      throw new Error('Sound sources changed during assembly')
+      // a source that is there but can't be read again is a lock, not a change: a retry can still read it
+      throw new Error(drift === 'unavailable'
+        ? 'Sound sources became unavailable during assembly'
+        : drift === 'unstable'
+          ? 'Sound sources could not be read again during assembly. Try again.'
+          : 'Sound sources changed during assembly')
     }
     renameSync(out + '.tmp.mp4', out)
   } finally {

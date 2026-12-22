@@ -68639,6 +68639,21 @@
     "zh-Hans": "该剪辑的音频已更改。请显示新剪辑，或保存屏幕上剪辑的副本。",
     "zh-Hant": "該剪輯的音訊已變更。請顯示新剪輯，或儲存畫面上剪輯的副本。"
   },
+  "The sound in that Cut changed while it was being read. Try again.": {
+    "de": "Der Ton dieses Schnitts hat sich geändert, während er gelesen wurde. Versuche es erneut.",
+    "es": "El sonido de ese montaje cambió mientras se leía. Inténtalo de nuevo.",
+    "fr": "Le son de ce montage a changé pendant sa lecture. Réessayez.",
+    "id": "Suara potongan itu berubah saat sedang dibaca. Coba lagi.",
+    "it": "L’audio di quel montaggio è cambiato mentre veniva letto. Riprova.",
+    "ja": "そのカットの音声は読み取り中に変更されました。もう一度お試しください。",
+    "ko": "해당 컷의 오디오가 읽는 동안 변경되었습니다. 다시 시도하세요.",
+    "pl": "Dźwięk w tym montażu zmienił się podczas odczytu. Spróbuj ponownie.",
+    "pt-BR": "O áudio desse corte mudou enquanto estava sendo lido. Tente novamente.",
+    "ru": "Звук в этом монтаже изменился во время чтения. Попробуйте снова.",
+    "tr": "Bu kurgunun sesi okunurken değişti. Tekrar deneyin.",
+    "zh-Hans": "该剪辑的音频在读取时发生了变化。请重试。",
+    "zh-Hant": "該剪輯的音訊在讀取時發生了變化。請重試。"
+  },
   "That Cut has no shots yet.": {
     "de": "Dieser Schnitt hat noch keine Einstellungen.",
     "es": "Ese montaje aún no tiene planos.",
