@@ -2868,7 +2868,7 @@ export class Production extends EventEmitter {
   /**
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
-   * sound file does not. Null when a source file can't be read; 'unstable' when a source was being replaced while it
+   * sound file does not. Null when a source file is gone; 'unstable' when a source was being replaced while it
    * was read, or is there but can no longer be read (both retryable, unlike a missing file).
    */
   private async audioIdentity(music: string | null, musicIn: number, mix: Mix, fps: number) {
@@ -2889,16 +2889,20 @@ export class Production extends EventEmitter {
       for await (const chunk of createReadStream(file)) hash.update(chunk)
       return hash.digest('hex')
     }
-    try {
-      for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
-        if (file === null) continue
-        const before = version(file)
-        if (!before) return null
-        versions.set(file, before)
-        sums.set(file, await digest(file))
+    for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
+      if (file === null) continue
+      const before = version(file)
+      if (!before) return null
+      versions.set(file, before)
+      let sum: string
+      try {
+        sum = await digest(file)
+      } catch {
+        // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
+        // which a retry can still read. That is not a missing source.
+        return 'unstable'
       }
-    } catch {
-      return null
+      sums.set(file, sum)
     }
     const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {

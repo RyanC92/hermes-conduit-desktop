@@ -292,7 +292,7 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
         shown = p.view('', null).cuts.working
       }
       expect(shown?.mix?.clips).toHaveLength(1)
-      // a source that can no longer be hashed before rendering (audioIdentity returns null) is a read failure, not changed audio
+      // a source that is really gone before rendering (audioIdentity returns null) is a missing source, not changed audio
       const internal = p as unknown as { audioIdentity: () => Promise<null> }
       internal.audioIdentity = async () => null
       const dest = join(folder, 'unreadable-source.mp4')
@@ -458,6 +458,43 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
         chmodSync(song, 0o000) // the source is there, but a writer's lock keeps it from being read
         return false // conform the existing preview, then check the sources again
       }
+      try {
+        const result = await p.exportCut('working', dest, shown.key)
+        expect(result.error).toContain('Try again')
+        expect(result.error).not.toContain('no longer available')
+        expect(readFileSync(dest, 'utf8')).toBe('keep me')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
+  it('reports a source that is locked before the first read as unstable, not as a missing file', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      await cutWithMusic(p)
+      // the file is there (its stat reads fine), it just can't be read: a locked file, not a missing one
+      chmodSync(song, 0o000)
+      try {
+        const internal = p as unknown as { audioIdentity: (m: string | null, i: number, mix: object, fps: number) => Promise<unknown> }
+        expect(await internal.audioIdentity(song, 0, {}, 24)).toBe('unstable')
+      } finally {
+        chmodSync(song, 0o600)
+      }
+    })
+  }, 45_000)
+
+  it('offers a retry when the sound source is locked before the export starts, keeping the destination', async () => {
+    await fixture(async (p, folder) => {
+      const song = join(folder, 'song.wav')
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', song])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const dest = join(folder, 'locked-before-export.mp4')
+      writeFileSync(dest, 'keep me')
+      chmodSync(song, 0o000) // a writer's lock on the source, before the export reads it
       try {
         const result = await p.exportCut('working', dest, shown.key)
         expect(result.error).toContain('Try again')

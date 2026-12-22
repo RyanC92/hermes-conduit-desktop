@@ -68,7 +68,7 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('Cut assembly', () => {
     const items = [{ file: shot, in: 0, out: 30 }]
     const parts = join(dir, 'parts-sound')
     const cuts = join(dir, 'cuts-sound')
-    for (const [drift, message] of [['unavailable', 'became unavailable'], ['changed', 'changed during']] as const) {
+    for (const [drift, message] of [['unavailable', 'became unavailable'], ['changed', 'changed during'], ['unstable', 'could not be read']] as const) {
       const audio = { identity: `probe-${drift}`, status: async () => drift }
       const out = join(cuts, `cut-${cutKey(items, song, 0, FPS, undefined, audio.identity)}.mp4`)
       await expect(assemble(tools, parts, cuts, items, song, 0, FPS, undefined, audio)).rejects.toThrow(message)
