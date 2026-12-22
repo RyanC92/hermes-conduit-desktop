@@ -29,6 +29,21 @@
     "zh-Hans": "通话已停止。请检查机器人访问权限、主机版本、麦克风和离线语音功能。",
     "zh-Hant": "通話已停止。請檢查機器人存取權限、主機版本、麥克風和離線語音功能。"
   },
+  "Call stopped. The reason is in the chat.": {
+    "de": "Anruf beendet. Der Grund steht im Chat.",
+    "es": "Llamada finalizada. El motivo está en el chat.",
+    "fr": "Appel interrompu. La raison est indiquée dans la discussion.",
+    "id": "Panggilan berhenti. Alasannya ada di obrolan.",
+    "it": "Chiamata interrotta. Il motivo è nella chat.",
+    "ja": "通話が停止しました。理由はチャットに表示されています。",
+    "ko": "통화가 중단되었습니다. 이유는 채팅에 있습니다.",
+    "pl": "Rozmowa przerwana. Powód jest podany na czacie.",
+    "pt-BR": "Chamada interrompida. O motivo está no chat.",
+    "ru": "Звонок прерван. Причина указана в чате.",
+    "tr": "Arama durdu. Nedeni sohbette yazıyor.",
+    "zh-Hans": "通话已停止。原因见聊天。",
+    "zh-Hant": "通話已停止。原因請見聊天。"
+  },
   "Retry as text": {
     "de": "Als Text erneut versuchen",
     "es": "Reintentar como texto",

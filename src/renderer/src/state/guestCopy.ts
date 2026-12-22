@@ -282,7 +282,7 @@ export function chatTurns(turns: Map<string, GuestTurnRow>, chat: string | null,
       // An unclaimed superseding row is evidence only for that same answer.
       const anchor = match ?? group.find(copy => reserved(copy) && !owner(copy) && copy.at > sentAt)
       if (anchor?.id !== undefined) {
-        const reply = guestReplyAfter(history.messages, anchor.id, snapshot.text, usedReplies, history.earlier, undefined, snapshot.turn)
+        const reply = guestReplyAfter(history.messages, anchor.id, snapshot.text, usedReplies, history.earlier, undefined, snapshot.turn, snapshot.files)
         if (reply !== undefined) {
           usedReplies.add(reply)
           return []

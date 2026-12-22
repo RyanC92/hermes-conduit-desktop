@@ -70,6 +70,13 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     end()
     setPhase('failed')
   }, [end])
+  // The host refused the turn, or its reply failed: the chat already says why.
+  const [failedInChat, setFailedInChat] = useState(false)
+  const failInChat = useCallback(() => {
+    if (!live.current) return
+    setFailedInChat(true)
+    fail()
+  }, [fail])
 
   useLayoutEffect(() => {
     live.current = true
@@ -166,9 +173,9 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
     void next.current(event.text, marker.current).then(sent => {
       if (!live.current) return
       if (sent) setTurn(sent)
-      else fail()
+      else failInChat()
     }).catch(fail)
-  }), [id, fail, wake])
+  }), [id, fail, failInChat, wake])
 
   const reply = turn ? turns.get(turn)?.snapshot : undefined
   useEffect(() => {
@@ -178,7 +185,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
       void listen().catch(fail)
       return
     }
-    if (reply.state.kind === 'failed' || reply.state.kind === 'lost') return fail()
+    if (reply.state.kind === 'failed' || reply.state.kind === 'lost') return failInChat()
     if (reply.state.kind !== 'done') return
     setTurn(undefined)
     setPhase('checking')
@@ -200,13 +207,14 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
       setPhase('speaking')
       window.speechSynthesis.speak(speech)
     }).catch(fail)
-  }, [reply, phase, verify, listen, fail])
+  }, [reply, phase, verify, listen, fail, failInChat])
 
   return <div className="guest-classic">
     <div role="status" className="hint">
       {phase === 'ready' ? t('Classic call: speech stays on this device. Text goes to the shared bot like a chat.')
         : phase === 'downloading' ? t('Downloading speech model…')
         : phase === 'busy' ? t('Speech model busy. Try again shortly.')
+        : phase === 'failed' && failedInChat ? t('Call stopped. The reason is in the chat.')
         : phase === 'failed' ? t('Call stopped. Check bot access, host version, microphone and offline speech.')
         : phase === 'listening' ? t('Listening') : phase === 'muted' ? t('Muted') : phase === 'speaking' ? t('Speaking')
         : phase === 'waiting' ? t('Thinking') : phase === 'download' ? t('Download the speech model') : t('Connecting…')}

@@ -90,6 +90,21 @@ describe('guest Classic', () => {
     } finally { await f.unmount() }
   })
 
+  it('points to the chat when the host refused the turn or its reply failed, and to the setup otherwise', async () => {
+    for (const how of ['refused', 'failed', 'grant'] as const) {
+      const f = await mount()
+      try {
+        await f.hear()
+        if (how === 'refused') f.send.mockResolvedValueOnce(undefined as never)
+        await f.hear('Dinner?')
+        if (how === 'grant') f.grant.mockResolvedValue({ ok: false } as never)
+        if (how !== 'refused') await f.render('my-turn', how === 'failed' ? 'failed' : 'done', 'text', 'busy')
+        expect(f.host.textContent).toContain(how === 'grant' ? 'Check bot access' : 'The reason is in the chat')
+        expect(f.speak).not.toHaveBeenCalled()
+      } finally { await f.unmount() }
+    }
+  })
+
   it('keeps an unstarted confirmation available when hidden', async () => {
     const f = await mount(true, false)
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)

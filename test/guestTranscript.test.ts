@@ -154,4 +154,18 @@ describe('guest transcript', () => {
     expect(guestReplyAfter(card, 1, '', new Set(), new Set([2]), 103)).toBeUndefined()
     expect(guestReplyAfter([card[0], card[2]], 1, '', new Set(), undefined, 103)).toBe(3)
   })
+
+  it('finds a reply with only files by the owner’s ids for them, past another guest’s exchange', () => {
+    const shared = [
+      { id: 1, role: 'user', text: 'Draw it' },
+      { id: 2, role: 'user', text: 'Mine too' },
+      { id: 3, role: 'assistant', text: '', files: [{ file: 'f.theirs' }] },
+      { id: 4, role: 'assistant', text: '', files: [{ file: 'f.b' }, { file: 'f.a' }] },
+    ]
+    const find = (...files: string[]) =>
+      guestReplyAfter(shared, 1, '', new Set(), new Set([3]), undefined, 't_own', files.map((file) => ({ file })))
+    expect(find('f.a', 'f.b')).toBe(4)
+    expect(find('f.a')).toBeUndefined()
+    expect(find()).toBeUndefined()
+  })
 })

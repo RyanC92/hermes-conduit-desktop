@@ -200,6 +200,28 @@ describe('owner guests', () => {
     hook.unmount()
   })
 
+  it('a list read while a change is on its way keeps showing the change, then its failure shows the row read', async () => {
+    const useOwnerGuests = await ownerHook()
+    let refuse!: (error: Error) => void
+    let name = 'Mei'
+    const { client } = recorder((method) => method === 'GET' ? { guests: [row({ name })] }
+      : new Promise((_, reject) => { refuse = reject }))
+    const hook = renderHook(() => useOwnerGuests(client), undefined)
+    await hook.result().load()
+    await settle()
+    const change = hook.result().setCommands('g_mei', true)
+    await settle()
+    name = 'Mei Lin'
+    await hook.result().load()
+    await settle()
+    expect(hook.result().guests[0]).toMatchObject({ commands: true, name: 'Mei Lin' })
+    refuse(new Error('storage_unavailable: no'))
+    await change
+    await settle()
+    expect(hook.result().guests[0]).toMatchObject({ commands: false, name: 'Mei Lin' })
+    hook.unmount()
+  })
+
   it('commands switch reverts when the patch fails', async () => {
     const { useOwnerGuests } = await owner()
     const { client } = recorder((method) => {

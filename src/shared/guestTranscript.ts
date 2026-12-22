@@ -19,9 +19,17 @@ export const GUEST_SILENCE_S = 20
 export const PAGE_CLOCK_GRACE_S = 5
 
 /** A reply can cross another user's message in a shared chat. A known text
- * must agree; an empty answer (e.g. a card) needs uninterrupted ordering. */
-export function guestReplyAfter(messages: readonly { id: number; role: string; text: string; returnedAt?: number; retiredBy?: string }[],
-  after: number, text: string, used: ReadonlySet<number>, gaps?: ReadonlySet<number>, requireFreshSince?: number, turn?: string): number | undefined {
+ * must agree; an empty answer is matched by its files, which the owner offers
+ * under one id each, and otherwise (e.g. a card) needs uninterrupted ordering. */
+export function guestReplyAfter(messages: readonly { id: number; role: string; text: string; returnedAt?: number; retiredBy?: string; files?: readonly { file: string }[] }[],
+  after: number, text: string, used: ReadonlySet<number>, gaps?: ReadonlySet<number>, requireFreshSince?: number, turn?: string,
+  files: readonly { file: string }[] = []): number | undefined {
+  if (!text && files.length && requireFreshSince === undefined) {
+    const offers = (rows: readonly { file: string }[] = []) => [...new Set(rows.map(row => row.file))].sort().join()
+    const same = messages.find(m => m.id > after && m.role === 'assistant' && !m.text && offers(m.files) === offers(files)
+      && (!m.retiredBy || m.retiredBy === turn) && !used.has(m.id))
+    if (same) return same.id
+  }
   let interleaved = false
   for (const message of messages) {
     if (message.id <= after) continue

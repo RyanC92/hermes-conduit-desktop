@@ -630,7 +630,7 @@ export class GuestSession {
       if (!question) continue
       const spanning = (question.firstSeenAt ?? Infinity) < sent.sentAt
       if (spanning && (!transcript.text || askedAt < sent.sentAt)) continue
-      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined)
+      const reply = guestReplyAfter(page.messages, question.id, transcript.text, used, undefined, spanning ? sent.sentAt : undefined, undefined, transcript.snapshot().files)
       if (reply === undefined) continue
       for (const id of [question.id, reply]) {
         used.add(id)

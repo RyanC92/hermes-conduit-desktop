@@ -276,6 +276,16 @@ describe('owner Share disclosures', () => {
     expect(host.querySelector('.error-text')?.textContent).toBe("Couldn't read the guest list. Try again.")
     expect(host.textContent).not.toContain('changed somewhere else')
   })
+
+  it.each([[1, 1], [2, 0]])('from a list with an unreadable row and this guest named %i time(s), makes %i device invite(s)', async (named, made) => {
+    const { client, invite } = ownerClient()
+    client.list = async () => ({ guests: Array.from({ length: named }, () => guestRow()), privateSessions: new Set<string>(), complete: false })
+    const host = await shareSheet(client, bots, guestRow())
+    await settle()
+    await act(async () => host.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+    await settle()
+    expect(invite).toHaveBeenCalledTimes(made)
+  })
 })
 
 describe('guest editor disclosures', () => {

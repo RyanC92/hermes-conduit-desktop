@@ -55,6 +55,8 @@ export function useOwnerGuests(client: OwnerClient) {
   const again = useRef(new Map<string, () => Promise<boolean>>())
   // One guest's changes go to the plugin one at a time; the row it last confirmed is what a failure goes back to.
   const sending = useRef(new Map<string, Promise<void>>())
+  /** A guest's changes that haven't been answered, oldest first. */
+  const open = useRef(new Map<string, ((g: OwnerGuest) => OwnerGuest)[]>())
   const generation = useRef(new Map<string, number>())
   const epochs = useRef(new Map<string, number>())
   const confirmed = useRef(new Map<string, OwnerGuest>())
@@ -107,7 +109,9 @@ export function useOwnerGuests(client: OwnerClient) {
         }
         next = merged
       }
-      updateGuests(() => next)
+      // Keep showing a change that hasn't been answered on top of the row just read, which is
+      // what a failure goes back to.
+      updateGuests(() => next.map((g) => (open.current.get(g.id) ?? []).reduce((row, apply) => apply(row), g)))
       confirmed.current = nextConfirmed
       // A guest a newer list no longer names (revoked elsewhere) keeps no per-guest hook state.
       // Its last conflict error stays: it is the only word on why the guest went.
@@ -167,13 +171,21 @@ export function useOwnerGuests(client: OwnerClient) {
       }
     })
     sending.current.set(id, run.then(() => undefined, () => undefined))
+    open.current.set(id, [...(open.current.get(id) ?? []), apply])
+    const answered = () => {
+      const left = (open.current.get(id) ?? []).filter((other) => other !== apply)
+      if (left.length) open.current.set(id, left)
+      else open.current.delete(id)
+    }
     try {
       const after = await run
+      answered()
       landed(id)
       if (!shown(id)) return
       confirmed.current.set(id, after)
       if (generation.current.get(id) === mine) updateGuests((all) => all.map((g) => (g.id === id ? after : g)))
     } catch (error) {
+      answered()
       // Revoked while this waited: there's no row left to put back or to tell.
       if (!shown(id)) return
       const back = confirmed.current.get(id) ?? before
@@ -571,8 +583,11 @@ export function ShareWithGuestSheet({ bots, owner, client, bot, guest, reload, o
     try {
       if (guest) {
         const list = await client.list()
-        if (list.complete === false) throw new GuestsError('incomplete_roster')
-        const current = list.guests.find(g => g.id === guest.id && !g.revoked)
+        // Another guest's unreadable row doesn't matter here. Unread or named twice says nothing
+        // about this one; only a whole list proves they're gone.
+        const rows = list.guests.filter(g => g.id === guest.id)
+        if (rows.length > 1 || (!rows.length && list.complete === false)) throw new GuestsError('incomplete_roster')
+        const current = rows.find(g => !g.revoked)
         if (!current || current.name !== name || current.mode !== mode || !sameIds(current.bots, profiles)
           || !sameIds(current.staleBots, guest.staleBots)
           || (current.grantRevision ?? null) !== (guest.grantRevision ?? null)) {
