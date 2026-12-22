@@ -2369,11 +2369,12 @@ function Shell({
    * A bot picked from the bots sidebar or the rail's faces: one whose Bot Chat has a window of its own brings that
    * window to the front, as a chat's row does (Eric, 2026-12-22); any other opens here.
    */
+  // An ask waiting for its Bot Chat needs it here, as selectRow's does.
+  const botAskWaits = (bot: Bot) => pendingAsks.current.some(a => sameAsk(a, bot.botChatId ?? null, bot.name))
+  const picksWindow = (bot: Bot) => !!bot.botChatId && chatWindowIds.includes(bot.botChatId) && !botAskWaits(bot)
   const pickBot = useCallback(
     (bot: Bot) => {
-      // An ask waiting for its Bot Chat needs it here, as selectRow's does.
-      const waits = pendingAsks.current.some(a => sameAsk(a, bot.botChatId ?? null, bot.name))
-      if (bot.botChatId && chatWindowIds.includes(bot.botChatId) && !waits)
+      if (bot.botChatId && picksWindow(bot))
         void window.conduit.openChatWindow({ id: bot.botChatId, profile: bot.name, title: bot.title, author: bot.title, botChat: true })
       else openBot(bot)
     },
@@ -4708,6 +4709,8 @@ function Shell({
       shown: windowedBot,
       open: (bot, host = statusUrl) => {
         if (!bot.botChatId) return
+        // A window can't take words waiting for its Bot Chat, so it opens here with them.
+        if (host === statusUrl && botAskWaits(bot)) return openBot(bot)
         // The Bot Chat on screen goes by the id it has now, which the roster can be a read behind on.
         const here = host === statusUrl && selected.botChat && sameBotProfile(selected.profile, bot.name)
         void popOut({ id: (here && chat.storedId) || bot.botChatId, profile: bot.name, title: bot.title, author: bot.title, botChat: true, host })
@@ -5068,7 +5071,7 @@ function Shell({
                         onClick: () => {
                           if (!workBot.botChatId) return
                           // In a window of its own, that window comes forward and this chat stays.
-                          if (!chatWindowIds.includes(workBot.botChatId)) backToBotChat.current = workBot.botChatId
+                          if (!picksWindow(workBot)) backToBotChat.current = workBot.botChatId
                           pickBot(workBot)
                         }
                       }

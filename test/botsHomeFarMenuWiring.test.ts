@@ -35,13 +35,17 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
   it("opens a bot's Bot Chat in a window of its own from its menu, and brings that window forward when the bot is picked", () => {
     const source = squash(app())
     expect(source).toContain('const pickBot = useCallback(')
-    expect(source).toContain('if (bot.botChatId && chatWindowIds.includes(bot.botChatId) && !waits) void window.conduit.openChatWindow({ id: bot.botChatId,')
+    expect(source).toContain('!!bot.botChatId && chatWindowIds.includes(bot.botChatId) && !botAskWaits(bot)')
+    expect(source).toContain('if (bot.botChatId && picksWindow(bot)) void window.conduit.openChatWindow({ id: bot.botChatId,')
     // Every pick: the bots sidebar, the rail's faces and a workstream's way back to its bot.
     expect(source).toContain('onOpen: pickBot,')
     expect(source).toContain('tile.own ? pickBot(tile.bot) : openOtherBot(')
     expect(source).toContain('pickBot(workBot)')
     expect(source).toContain('openInWindow: { shown: windowedBot, open: (bot, host = statusUrl) => {')
     expect(source).toContain('author: bot.title, botChat: true, host })')
+    // Words waiting for the Bot Chat keep it here, from the menu and on the way back from a workstream too.
+    expect(source).toContain('if (host === statusUrl && botAskWaits(bot)) return openBot(bot)')
+    expect(source).toContain('if (!picksWindow(workBot)) backToBotChat.current = workBot.botChatId')
     // A group chat, an editor or another dashboard's chat over the Bot Chat stays up as it moves out.
     expect(source).toContain("const under = nextBot && (section !== 'chats' || dockedChat) ?")
   })
