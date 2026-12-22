@@ -74,7 +74,7 @@ import { checkClientCertificate, readClientCertificate } from './clientCertifica
 import { homedir, hostname } from 'node:os'
 import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
-import { Pairing } from './pairing'
+import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
 import { GuestMailbox } from './guestMailbox'
 import { GuestService, outcome } from './guestService'
@@ -386,6 +386,10 @@ function send(channel: string, payload: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(channel, payload)
   }
+}
+/** To the main window alone: what the other windows have no business reading. */
+function sendToMain(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
 }
 /** To every window and the main window's docked frames, which getAllWindows leaves out (a far chat's header reads which screens are open). */
 function sendWithDocked(channel: string, payload: unknown): void {
@@ -1125,7 +1129,8 @@ const guests = new GuestService({
 const pairing = new Pairing({
   fetch: globalThis.fetch.bind(globalThis),
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
-  onEvent: event => send(IPC.pairEvent, event),
+  // Its words and hosts are for the window that pairs, the main one.
+  onEvent: event => sendToMain(IPC.pairEvent, event),
   signIn: request => connection.signIn(request),
   switchHost: url => switchMainWindow(url),
   nameHost: (url, name) => {
@@ -1138,7 +1143,7 @@ const pairing = new Pairing({
 const phoneSignIn = new PhoneSignIn({
   fetch: globalThis.fetch.bind(globalThis),
   mailbox: process.env.CONDUIT_PAIR_MAILBOX || undefined,
-  onEvent: event => send(IPC.phoneSignInEvent, event),
+  onEvent: event => sendToMain(IPC.phoneSignInEvent, event),
   hosts: () => connection.hosts().flatMap(h => hostStore.get?.(h.url) ?? [])
 })
 
@@ -1975,9 +1980,7 @@ function registerIpc(): void {
     return invite
   })
   ipcMain.handle(IPC.guestTakeRevoked, () => guests.takeRevoked())
-  ipcMain.handle(IPC.pairStart, () => pairing.start())
-  ipcMain.handle(IPC.pairConfirm, () => pairing.confirm())
-  ipcMain.handle(IPC.pairCancel, () => pairing.cancel())
+  handlePairing(ipcMain, pairing, fromMain)
   // Sign-ins leave this computer only from its own window, and only once they're unlocked.
   ipcMain.handle(IPC.phoneSignInStart, async event => {
     if (!fromMain(event)) return { ok: false, error: t('Only Conduit’s main window can do that.') }
