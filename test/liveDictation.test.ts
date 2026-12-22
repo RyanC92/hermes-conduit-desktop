@@ -168,6 +168,30 @@ describe('live dictation over transcribe-stream', () => {
     expect(liveDictationAvailable(host, 'nahida')).toBe(true)
   })
 
+  it('lets only the next deliberate take retry live after the profile cooldown', async () => {
+    const refused = rig({ profile: 'zhongli' })
+    await refused.open()
+    refused.emit(wire({ type: 'error', message: 'stt.streaming is off' }))
+    const upload = vi.fn(async () => 'uploaded')
+    await expect(heardWords(refused.live.end(), upload)).resolves.toBe('uploaded')
+    expect(upload).toHaveBeenCalledOnce()
+
+    vi.advanceTimersByTime(59_999)
+    expect(liveDictationAvailable(host, 'zhongli')).toBe(false)
+    expect(liveDictationAvailable(host, 'furina')).toBe(true)
+    expect(liveDictationAvailable('https://other.test', 'zhongli')).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(liveDictationAvailable(host, 'zhongli')).toBe(true)
+    expect(refused.bridge.liveOpen).toHaveBeenCalledOnce()
+
+    const retry = rig({ profile: 'zhongli' })
+    await retry.open()
+    const text = heardWords(retry.live.end(), upload)
+    retry.emit(wire({ type: 'final', transcript: 'ready' }))
+    await expect(text).resolves.toBe('ready')
+    expect(upload).toHaveBeenCalledOnce()
+  })
+
   it('a cancel before the socket answers closes it once it does and sends nothing', async () => {
     const { bridge, live, open, off } = rig()
     live.cancel()

@@ -10,9 +10,9 @@
  *
  * An `error` before any partial and before the end of speech means this
  * profile has no live speech to text (stt.streaming off, a provider without a
- * live wire): later dictations there go straight to the upload until Conduit
- * starts again. A socket that fails otherwise sends only this one to the
- * upload; the next one tries again.
+ * live wire): later dictations there go straight to the upload for a minute.
+ * A new dictation after that can try live again. A socket that fails otherwise
+ * sends only this one to the upload.
  */
 import { TRANSCRIBE_SOCKET_PATH, type ConduitApi, type LiveSocketEvent } from '../../../shared/ipc'
 
@@ -40,12 +40,18 @@ type Bridge = Pick<ConduitApi, 'liveOpen' | 'liveSend' | 'liveClose' | 'onLive'>
  */
 export const profileQuery = (profile?: string | null): Record<string, string> => (profile && profile !== 'default' ? { profile } : {})
 
-const unavailable = new Set<string>()
+const UNAVAILABLE_COOLDOWN_MS = 60_000
+const unavailable = new Map<string, number>()
 const key = (host: string | null | undefined, profile: string | null | undefined) => `${host ?? ''}\n${profile || 'default'}`
 
-/** False once Hermes said this host's profile has no live speech to text. */
+/** False during the cooldown after Hermes said this host's profile has no live speech to text. */
 export function liveDictationAvailable(host: string | null | undefined, profile: string | null | undefined): boolean {
-  return !unavailable.has(key(host, profile))
+  const scope = key(host, profile)
+  const retryAt = unavailable.get(scope)
+  if (retryAt === undefined) return true
+  if (performance.now() < retryAt) return false
+  unavailable.delete(scope)
+  return true
 }
 
 /** For tests. */
@@ -147,7 +153,7 @@ export function liveDictation(options: {
       } else if (frame.type === 'final') {
         finish(ending && typeof frame.transcript === 'string' ? frame.transcript : null)
       } else if (frame.type === 'error') {
-        if (!sawPartial && !ending) unavailable.add(key(options.host, options.profile))
+        if (!sawPartial && !ending) unavailable.set(key(options.host, options.profile), performance.now() + UNAVAILABLE_COOLDOWN_MS)
         finish(null)
       }
     }
