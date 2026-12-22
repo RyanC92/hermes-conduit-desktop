@@ -8138,6 +8138,21 @@ a.file-link:hover {
   color: var(--accent);
 }
 
+/* A web address in inline code (issue 2375), opened like any other link in the reply */
+a.code-link {
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 2px;
+}
+
+a.code-link:hover {
+  color: var(--accent);
+}
+
+a.code-link code {
+  color: inherit;
+}
+
 /* A file's type beside its name, and a site's icon beside a link to it (issue 455). */
 .file-type {
   display: inline-block;
