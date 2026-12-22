@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GuestTranscript, isClosed } from '../src/shared/guestTranscript'
+import { GuestTranscript, guestReplyAfter, isClosed } from '../src/shared/guestTranscript'
 
 // The same cases as Conduit on iPhone's ConduitTests/GuestAccessTests+Transcript.swift.
 const vectors = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'guest_vectors.json'), 'utf8')) as {
@@ -123,5 +123,35 @@ describe('guest transcript', () => {
       { t: 'tool', name: 'book_table', state: 'started' },
     ] })
     expect(t.tools).toEqual([{ name: 'web_search', state: 'completed' }, { name: 'book_table', state: 'started' }])
+  })
+
+  it('attributes a reply to its own turn only when another turn has not retired the row', () => {
+    const messages = [
+      { id: 1, role: 'user', text: 'Yes', at: 1 },
+      { id: 2, role: 'assistant', text: 'Saved reply', at: 2, retiredBy: 't_other' },
+      { id: 3, role: 'assistant', text: 'Saved reply', at: 3, retiredBy: 't_own' },
+    ]
+    expect(guestReplyAfter(messages, 1, 'Saved reply', new Set(), undefined, undefined, 't_own')).toBe(3)
+    expect(guestReplyAfter(messages, 1, 'Saved reply', new Set(), undefined, undefined, 't_other')).toBe(2)
+    expect(guestReplyAfter(messages, 1, 'Saved reply', new Set(), undefined, undefined, 't_third')).toBeUndefined()
+  })
+
+  it('accepts a fresh known reply across another message or a gap, but never an empty one', () => {
+    const known = [
+      { id: 1, role: 'user', text: 'Yes', at: 1 },
+      { id: 2, role: 'user', text: 'Other', at: 2 },
+      { id: 3, role: 'assistant', text: 'Saved reply', at: 3, returnedAt: 104 },
+    ]
+    expect(guestReplyAfter(known, 1, 'Saved reply', new Set(), undefined, 103)).toBe(3)
+    expect(guestReplyAfter(known, 1, 'Saved reply', new Set(), new Set([2]), 103)).toBe(3)
+    expect(guestReplyAfter(known, 1, 'Saved reply', new Set(), undefined, 105)).toBeUndefined()
+    const card = [
+      { id: 1, role: 'user', text: 'Yes', at: 1 },
+      { id: 2, role: 'user', text: 'Other', at: 2 },
+      { id: 3, role: 'assistant', text: '', at: 3, returnedAt: 104 },
+    ]
+    expect(guestReplyAfter(card, 1, '', new Set(), undefined, 103)).toBeUndefined()
+    expect(guestReplyAfter(card, 1, '', new Set(), new Set([2]), 103)).toBeUndefined()
+    expect(guestReplyAfter([card[0], card[2]], 1, '', new Set(), undefined, 103)).toBe(3)
   })
 })

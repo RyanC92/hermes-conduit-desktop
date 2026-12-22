@@ -251,6 +251,79 @@ describe('guest chat', () => {
     } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
   })
 
+  it('reconciles a spanning read across another guest’s message when the exact reply is fresh', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000)
+    const row: { id: number; role: string; text: string; at: number; author: { kind: 'guest'; id: string; name: string } | null; truncated: boolean } =
+      { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const answer = { ok: true as const, value: { messages: [row], more: false } }
+    let finish!: (page: typeof answer) => void
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue(answer)
+      .mockImplementationOnce(() => new Promise<typeof answer>(resolve => { finish = resolve }))
+    const timer = vi.spyOn(globalThis, 'setInterval')
+    const chat = 'c_span_interleaved'
+    const { host, unmount } = await mount(chat, undefined, true)
+    try {
+      const send = (done = false) => turnListeners.forEach(l => l({ owner: 'i_eric', chat, bot: 'furina', text: 'Yes', sentAt: 103.2, retryOf: null, gone: false,
+        snapshot: { turn: chat, text: done ? 'Saved reply' : '', tools: [], prompts: [], openPrompt: null, lastContiguous: 0,
+          state: done ? { kind: 'done', usage: {} } : { kind: 'arriving' } } }))
+      clock.mockReturnValue(103_500)
+      await act(async () => send())
+      answer.value.messages.push(
+        { ...row, id: 2, text: 'Other', at: 103.5, author: { kind: 'guest' as const, id: 'g_ana', name: 'Ana' } },
+        { ...row, id: 3, role: 'assistant', text: 'Saved reply', at: 104 },
+      )
+      await act(async () => send(true))
+      clock.mockReturnValue(104_000)
+      await act(async () => finish(answer))
+      await settle()
+      expect(page).toHaveBeenCalledTimes(2)
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+      expect(host.textContent?.match(/Saved reply/g)).toHaveLength(1)
+    } finally { unmount(); page.mockRestore(); timer.mockRestore(); clock.mockRestore() }
+  })
+
+  it('collapses a finished turn from its own retiredBy rows, not another turn’s, and keeps a different answer', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(103_500)
+    const cases = [
+      { name: 'own', turn: 't_own', rows: [[1, 'user', 'Yes', 103, 't_own'], [2, 'assistant', 'Saved reply', 104, 't_own']], expect: { yes: 1, reply: 1, different: 0 } },
+      { name: 'other', turn: 't_own', rows: [[1, 'user', 'Yes', 103, 't_other'], [2, 'assistant', 'Saved reply', 104, 't_other']], expect: { yes: 2, reply: 2, different: 0 } },
+      { name: 'different', turn: 't_own', rows: [[1, 'user', 'Yes', 103, 't_own'], [2, 'assistant', 'Different', 104, 't_own']], expect: { yes: 1, reply: 1, different: 1 } },
+    ] as const
+    try {
+      for (const c of cases) {
+        const chat = `c_retired_${c.name}`
+        const messages = c.rows.map(([id, role, text, at, retiredBy]) => ({ id, role, text, at, author: null, truncated: false, retiredBy }))
+        const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue({ ok: true, value: { messages, more: false } })
+        const { host, unmount } = await mount(chat)
+        try {
+          const snapshot = { turn: c.turn, text: 'Saved reply', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'done', usage: {} } }
+          await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat, bot: 'furina', text: 'Yes', sentAt: 103.2, retryOf: null, gone: false, snapshot })))
+          await settle()
+          expect(host.textContent?.match(/Yes/g)?.length ?? 0, c.name).toBe(c.expect.yes)
+          expect(host.textContent?.match(/Saved reply/g)?.length ?? 0, c.name).toBe(c.expect.reply)
+          expect(host.textContent?.match(/Different/g)?.length ?? 0, c.name).toBe(c.expect.different)
+        } finally { unmount(); page.mockRestore() }
+      }
+    } finally { clock.mockRestore() }
+  })
+
+  it('shows a long reply once when the page holds only a shortened head of it', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(103_500)
+    const chat = 'c_shortened'
+    const question = { id: 1, role: 'user', text: 'Yes', at: 103, author: null, truncated: false }
+    const shortened = { id: 2, role: 'assistant', text: 'A long saved', at: 104, author: null, truncated: true }
+    const page = vi.spyOn(window.conduit.guest, 'page').mockResolvedValue({ ok: true, value: { messages: [question, shortened], more: false } })
+    const { host, unmount } = await mount(chat)
+    try {
+      const snapshot = { turn: 't_shortened', text: 'A long saved reply', tools: [], prompts: [], openPrompt: null, lastContiguous: 0, state: { kind: 'done', usage: {} } }
+      await act(async () => turnListeners.forEach((l) => l({ owner: 'i_eric', chat, bot: 'furina', text: 'Yes', sentAt: 103.2, retryOf: null, gone: false, snapshot })))
+      await settle()
+      expect(host.textContent?.match(/A long saved reply/g)).toHaveLength(1)
+      expect(host.textContent).not.toContain('(shortened:')
+      expect(host.textContent?.match(/Yes/g)).toHaveLength(1)
+    } finally { unmount(); page.mockRestore(); clock.mockRestore() }
+  })
+
   it('keeps a finished reply through interleaving, bounds rereads and retires the exact reply once', async () => {
     const own = { id: 1, role: 'user', text: 'Yes', at: 97, author: null, truncated: false }
     const another = { ...own, id: 2, text: 'Other', at: 98 }

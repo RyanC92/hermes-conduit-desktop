@@ -187,15 +187,16 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     if (fresh.length) setNewChatTurn(fresh.at(-1)!.snapshot.turn)
   }, [turns, chat, bot.id])
   const historyState = useMemo(() => ({ claims: new Map<number, string>(), retries: new Map<string, number>() }), [inbox, chat])
-  const { rows, claims } = useMemo(() => {
+  const { rows, claims, hidden } = useMemo(() => {
     const claims = new Map<number, string>()
     for (const message of messages) {
       const claimant = historyState.claims.get(message.id) ?? message.retiredBy
       if (claimant) claims.set(message.id, claimant)
     }
+    const hidden = new Set<number>()
     const rows = chatTurns(turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn ?? newTurn, retainedUserTexts,
-      { messages, earlier, readAt, claims })
-    return { rows, claims }
+      { messages, earlier, readAt, claims, hidden })
+    return { rows, claims, hidden }
   }, [turns, chat, bot.id, pageUserTexts, pageNewestAt, newChatTurn, newTurn, retainedUserTexts, messages, earlier, readAt, historyState])
   useLayoutEffect(() => {
     historyState.claims = claims
@@ -467,7 +468,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
         {shared ? <span className="guest-chip">{t('Shared with {owner}', { owner: ownerLabel(owner.ownerName) })}</span> : null}
       </header>
       <div className="guest-chat-body">
-        {messages.map((message) => (
+        {messages.filter((message) => !hidden.has(message.id)).map((message) => (
           <Fragment key={message.id}>
             {earlier.has(message.id) ? <button className="link-button" type="button" disabled={reading} onClick={() => void load(message.id)}>{t('Show earlier messages')}</button> : null}
             <GuestMessage message={message} owner={owner} onFollowUp={calling || running || sending > 0 ? undefined : (text) => void send(text)} />

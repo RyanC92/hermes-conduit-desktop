@@ -610,7 +610,7 @@ export class GuestSession {
   /** A new window still needs the completed answer while history contains
    * only the question. Never prune by a later timestamp or another guest's
    * words alone. Each assistant row can retire at most one kept answer. */
-  pruneClosed(chat: string, page: GuestPage, askedAt = this.now()): void {
+  pruneClosed(chat: string, page: GuestPage, askedAt: number): void {
     const used = new Set(page.messages.filter(row => this.retiredBy.has(`${chat}:${row.id}`)).map(row => row.id))
     for (const [turn, sent] of this.sentTurns) {
       if ((this.chatOfTurn.get(turn) ?? sent.chat) !== chat) continue

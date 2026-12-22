@@ -26,7 +26,10 @@ export function guestReplyAfter(messages: readonly { id: number; role: string; t
   for (const message of messages) {
     if (message.id <= after) continue
     if (message.role === 'user' || gaps?.has(message.id)) interleaved = true
-    if (requireFreshSince !== undefined && interleaved) return undefined
+    // A known text is attributed by its exact words and first receipt even
+    // across another message or a page gap; an empty answer has no words to
+    // attribute it, so a spanning read needs uninterrupted ordering.
+    if (requireFreshSince !== undefined && interleaved && !text) return undefined
     if (message.role !== 'assistant') continue
     // A single read can span the question AND its exact answer. Receipt,
     // not request time, rules out an answer already visible before the send.
