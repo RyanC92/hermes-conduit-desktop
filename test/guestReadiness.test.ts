@@ -552,6 +552,25 @@ describe('owner readiness', () => {
     expect(invite).toHaveBeenCalledWith('Sam', 'shared', ['default', 'hidden'], 'Owner', 'g_sam', 'rev-1')
   })
 
+  it('says what holds back a hidden live bot, so the owner knows why the device invite is off', async () => {
+    const guest = { ...row, bots: ['default', 'hidden'], stale_bots: [], grant_revision: 'rev-1' }
+    const client = target(() => ({ guests: [guest] }))
+    vi.spyOn(client.setup, 'state').mockImplementation(async (profile) => profile === 'hidden'
+      ? { ...ready('hidden'), ready: false, blockers: [{ message: 'Choose what guests may use.' }] } as never : ready(profile) as never)
+    const render = await show(client, undefined, true)
+    await render([{ id: 'default', name: 'First' }])
+    await click('.guest-owner-row')
+    await settle()
+    const device = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Invite another device')!
+    await act(async () => device.click())
+    await settle()
+    expect(submit().disabled).toBe(true)
+    const sheet = submit().closest('form')!.parentElement!
+    expect(sheet.textContent).toContain('Choose what guests may use.')
+    expect(sheet.textContent).toContain('Check again')
+    expect(sheet.textContent).not.toContain('Not in this bot list')
+  })
+
   it('device invite takes the same bots named in another order', async () => {
     const client = target((_method, path) => path.endsWith('/guests')
       ? { guests: [{ ...row, bots: ['mei', 'default'], stale_bots: [], grant_revision: 'rev-1' }] }

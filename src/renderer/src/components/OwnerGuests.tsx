@@ -350,10 +350,11 @@ function ReadinessRow({ bot, client, readiness, disabled, state = 'present' }: {
   if (state === 'stale') return (
     <div className="guest-readiness"><span role="status" className="warning-text">{t('No longer on this host')}</span></div>
   )
-  if (state === 'missing' || !readiness.known(bot.id)) return (
+  const status = readiness.status(bot.id)
+  // A device invite checks a live bot this list doesn't show: say what holds it back, or the invite stays off with no reason.
+  if (!readiness.known(bot.id) || (state === 'missing' && status !== 'blocked' && status !== 'unknown')) return (
     <div className="guest-readiness"><span role="status" className="warning-text">{t('Not in this bot list')}</span></div>
   )
-  const status = readiness.status(bot.id)
   const refresh = () => { void readiness.check([bot.id]) }
   const words = status === 'ready' ? t('Ready to share') : status === 'checking' ? t('Checking…')
     : status === 'blocked' ? t('Not ready to share') : t('Could not check sharing')

@@ -815,13 +815,13 @@ export function GptLiveCall({
           answers.current.input(true)
           closeLine('user', event.transcript)
           const final = event.transcript.trim() || words.current.open.trim()
-          const retry = delegatedTurn.current.retryId(final)
+          const retry = delegatedTurn.current.retry(final)
           if (delegatedTurn.current.userDone()) keepDelegated(event.transcript)
           else {
             userFinished(final)
             if (retry && !ending.current && !askFirst.current.draft && words.current.done.trim()) {
-              finishEarly(retry)
-              delegate(retry, '')
+              finishEarly(retry.id)
+              delegate(retry.id, retry.text)
             }
           }
         } else if (event.role === 'assistant') {

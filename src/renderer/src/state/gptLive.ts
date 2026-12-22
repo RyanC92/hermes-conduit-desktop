@@ -324,7 +324,7 @@ export class DelegatedTurn {
   private turn = 0
   private chat: { count: number; until: number } | null = null
   private speechAt: number | null = null
-  private early: { id: string; expected: string; bound: boolean; until: number } | null = null
+  private early: { id: string; expected: string; route: string; bound: boolean; until: number } | null = null
 
   private invalidateSearch(): void {
     this.turn++
@@ -366,14 +366,18 @@ export class DelegatedTurn {
   // A timeout by itself cannot associate a model call with future speech.
   // An empty call needs an already-started turn. Otherwise require the
   // exact spoken request, never replay a model marker or inferred consent.
+  // A "Job 2:" or "Add to job 2:" on speech already started keeps only which
+  // job: the user's own words must direct the change (hermes-conduit issue 5128).
   waitForWords(id: string, text: string, now = Date.now()): boolean {
     const plain = text.replace(/^\s*(?:quickly|quick|快速|快)\s*[:,，：]\s*/i, '')
     if (this.userOpen || (this.early && this.early.until >= now)) return false
     const expected = this.echo(plain)
     const bound = this.speechAt !== null && now >= this.speechAt && now - this.speechAt <= 5000
-    const started = bound && !/[:：]/.test(plain.replace(/\d:\d/g, ''))
+    const route = jobRoute(plain)
+    if (route && !bound) return false
+    const started = bound && (!!route || !/[:：]/.test(plain.replace(/\d:\d/g, '')))
     if (!expected && !started) return false
-    this.early = { id, expected: started ? '' : expected, bound, until: now + 5000 }
+    this.early = { id, expected: started ? '' : expected, route, bound, until: now + 5000 }
     return true
   }
 
@@ -381,12 +385,14 @@ export class DelegatedTurn {
     if (this.early?.id === id) this.early = null
   }
 
-  retryId(words: string, now = Date.now()): string | null {
+  /** The early delegation these final words are for, and the text to delegate it with: empty, or the job its marker named and these words. */
+  retry(words: string, now = Date.now()): { id: string; text: string } | null {
     const pending = this.early
     this.early = null
     this.speechAt = null
     if (!pending || now > pending.until || !this.echo(words)) return null
-    return !pending.expected || pending.expected === this.echo(words) ? pending.id : null
+    if (pending.route) return directs(pending.route, words) ? { id: pending.id, text: pending.route + words.trim() } : null
+    return !pending.expected || pending.expected === this.echo(words) ? { id: pending.id, text: '' } : null
   }
 
   static readonly TAIL_MS = 2000
@@ -720,6 +726,18 @@ export function directedJobChange(said: string, jobId: string, addition: boolean
     return directedJobChange(words.slice(numbered[0].length).replace(/^[ :]+/, ''), jobId, addition)
   }
   return (addition ? jobAddition : jobCorrection).test(words)
+}
+
+/** "Job 2: " or "Add to job 2: " when a delegation names a job, else empty. */
+const jobRoute = (text: string): string => {
+  const named = /^\s*(add\s+to\s+)?job\s*#?\s*(\d{1,2})\s*:/i.exec(text)
+  return named ? `${named[1] ? 'Add to job' : 'Job'} ${Number(named[2])}: ` : ''
+}
+
+/** Whether the user's words change or add to the job a route names, as the delegation itself is checked. */
+const directs = (route: string, words: string): boolean => {
+  const jobId = `job-${/\d+/.exec(route)![0]}`
+  return directedJobChange(words, jobId, true) || (!route.startsWith('Add') && directedJobChange(words, jobId, false))
 }
 
 export const isEndCall = (text: string) => /^\s*end[ -]?(?:(?:the|this)\s+)?call\s*:/i.test(text)

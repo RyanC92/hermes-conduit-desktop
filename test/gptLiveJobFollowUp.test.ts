@@ -164,6 +164,22 @@ async function startCall() {
 }
 
 describe("GPT-Live's job follow-ups (issue 2041)", () => {
+  it('puts a "Job 1:" handed over before its transcript into the job, once the words themselves change it (hermes-conduit issue 5128)', async () => {
+    seedRunningJob()
+    const { root } = await startCall()
+    const channel = channels[0]!
+    deliver(channel, { type: 'session.started' })
+    for (const [id, said] of [['early', 'Actually, make it Alex.'], ['room', 'Can you pass the salt?']] as const) {
+      deliver(channel, { type: 'input_audio_buffer.speech_started' })
+      delegate(channel, id, 'Job 1: change the name to Alex')
+      deliver(channel, { type: 'turn.done', turn: { role: 'user', transcript: said } })
+      for (let i = 0; i < 6; i++) await settle()
+    }
+    const changes = rpcCalls.filter(([method]) => method === 'session.redirect' || method === 'session.steer')
+    expect(changes).toEqual([['session.redirect', expect.objectContaining({ session_id: 's1', text: '(voice) Actually, make it Alex.' })]])
+    act(() => root.unmount())
+  })
+
   it('sends a taken-in "Job 1:" follow-up as commentary, never speakable', async () => {
     seedRunningJob()
     redirect = () => ({ status: 'redirected' })

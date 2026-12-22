@@ -30,9 +30,9 @@ describe('GPT-Live utterance reservations', () => {
     turn.speechStarted(200)
     expect(turn.waitForWords('early', 'Estimate travel time', 210)).toBe(true)
     expect(turn.input('ga', 250)).toBe(false)
-    expect(turn.retryId('How long is the route?', 300)).toBe('early')
+    expect(turn.retry('How long is the route?', 300)).toEqual({ id: 'early', text: '' })
     expect(turn.userDone()).toBe(false)
-    expect(turn.retryId('How long is the route?', 400)).toBeNull()
+    expect(turn.retry('How long is the route?', 400)).toBeNull()
   })
 
   it('ignores an expired speech blip before a fresh exact echo', () => {
@@ -40,7 +40,7 @@ describe('GPT-Live utterance reservations', () => {
     turn.speechStarted(1)
     expect(turn.waitForWords('echo', 'Check the route', 6000)).toBe(true)
     turn.speechStarted(6100)
-    expect(turn.retryId('Check the route', 6500)).toBe('echo')
+    expect(turn.retry('Check the route', 6500)).toEqual({ id: 'echo', text: '' })
   })
 
   it('expires early calls at a boundary, timeout, reconnect or mismatching final', () => {
@@ -49,15 +49,32 @@ describe('GPT-Live utterance reservations', () => {
     turn.speechStarted(1)
     expect(turn.waitForWords('a', '', 2)).toBe(true)
     turn.speechStarted(3)
-    expect(turn.retryId('room talk', 4)).toBeNull()
+    expect(turn.retry('room talk', 4)).toBeNull()
     expect(turn.waitForWords('b', 'send the file', 4)).toBe(true)
-    expect(turn.retryId('do not send the file', 5)).toBeNull()
-    expect(turn.retryId('send the file', 6)).toBeNull()
+    expect(turn.retry('do not send the file', 5)).toBeNull()
+    expect(turn.retry('send the file', 6)).toBeNull()
     expect(turn.waitForWords('c', 'send the file', 7)).toBe(true)
-    expect(turn.retryId('send the file', 6000)).toBeNull()
+    expect(turn.retry('send the file', 6000)).toBeNull()
     expect(turn.waitForWords('d', 'send the file', 6001)).toBe(true)
     turn.reset()
-    expect(turn.retryId('send the file', 6002)).toBeNull()
+    expect(turn.retry('send the file', 6002)).toBeNull()
+  })
+
+  it('keeps the job an early correction names, and only the words the user then says', () => {
+    const turn = new DelegatedTurn()
+    expect(turn.waitForWords('unheard', 'Job 2: make it Alex', 0)).toBe(false)
+    const early = (text: string, said: string) => {
+      turn.speechStarted(10)
+      expect(turn.waitForWords('a', text, 20)).toBe(true)
+      return turn.retry(said, 30)
+    }
+    expect(early('Job 2: change the name to Alex', 'Actually, make it Alex.')).toEqual({ id: 'a', text: 'Job 2: Actually, make it Alex.' })
+    expect(early('Add to job 2: parking', 'Also check parking')).toEqual({ id: 'a', text: 'Add to job 2: Also check parking' })
+    // The model's number and wording never stand in for the user's.
+    expect(early('Job 2: cancel that', 'Pass the salt')).toBeNull()
+    expect(early('Job 2: cancel that', 'Cancel job 1')).toBeNull()
+    expect(early('Add to job 2: parking', 'Cancel that')).toBeNull()
+    expect(early('Send: the note', 'Yes')).toBeNull()
   })
 
   it('does not revive search results across speech, timeout or reconnect', () => {

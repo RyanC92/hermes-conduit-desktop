@@ -56,6 +56,8 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   const [saveError, setSaveError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [customBudgetOpen, setCustomBudgetOpen] = useState(false)
+  // The preset on its way to the host. The numbers below stay the host's until it answers.
+  const [pendingBudget, setPendingBudget] = useState<WatchBudgetChoice | null>(null)
   // null while the fields follow the host's pair, so a stored pair shows its own
   // numbers on the first paint instead of flashing the bounds warning (#2266).
   const [readsInput, setReadsInput] = useState<string | null>(null)
@@ -144,7 +146,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
   const steps = quickStepsChoices(settings)
   const modelValue = workModelValue(settings.model)
   const watchBudget = settings.watchBudget
-  const budgetChoice: WatchBudgetChoice = customBudgetOpen ? 'custom' : watchBudget ? watchBudgetChoice(watchBudget) : 'standard'
+  const budgetChoice: WatchBudgetChoice = pendingBudget ? pendingBudget : customBudgetOpen ? 'custom' : watchBudget ? watchBudgetChoice(watchBudget) : 'standard'
   const readsShown = readsInput ?? (watchBudget ? String(watchBudget.reads) : '')
   const wakeupsShown = wakeupsInput ?? (watchBudget ? String(watchBudget.wakeups) : '')
   const budgetDraft = watchBudgetFromInput(readsShown, wakeupsShown)
@@ -164,7 +166,8 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
     if (!watchBudget) return
     const preset = WATCH_BUDGET_PRESETS[choice]
     if (preset.reads === watchBudget.reads && preset.wakeups === watchBudget.wakeups) return
-    void saveBudget(preset)
+    setPendingBudget(choice)
+    void saveBudget(preset).finally(() => setPendingBudget(null))
   }
 
   const applyBudget = async () => {
@@ -298,10 +301,12 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
                 </Select>
               </div>
               <p className="meta">
-                {t('{reads} helper model reads and {wakeups} Bot Chat wakeups per rolling hour.', {
-                  reads: String(watchBudget.reads),
-                  wakeups: String(watchBudget.wakeups)
-                })}
+                {pendingBudget
+                  ? t('Saving…')
+                  : t('{reads} helper model reads and {wakeups} Bot Chat wakeups per rolling hour.', {
+                      reads: String(watchBudget.reads),
+                      wakeups: String(watchBudget.wakeups)
+                    })}
               </p>
               {budgetChoice === 'custom' ? (
                 <>

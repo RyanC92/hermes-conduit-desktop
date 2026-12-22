@@ -301,6 +301,30 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     expect(trigger('Watch Budget')!.textContent).toContain('High')
   })
 
+  it('shows the picked preset as saving, and goes back when it fails', async () => {
+    const options = { failNext: true }
+    serve({ [`${HOST_A}|worker`]: baseSettings() }, options)
+    const answer = httpMock.getMockImplementation()!
+    let release = () => {}
+    httpMock.mockImplementation(async (method: string, ...rest: unknown[]) => {
+      if (method === 'POST') await new Promise<void>(resolve => (release = resolve))
+      return (answer as (...args: unknown[]) => unknown)(method, ...rest)
+    })
+    const page = await render()
+    for (const settled of ['Standard', 'High']) {
+      await choose('Watch Budget', 'High')
+      expect(trigger('Watch Budget')!.textContent).toContain('High')
+      expect(page.container.textContent).toContain('Saving…')
+      expect(page.container.textContent).not.toContain('per rolling hour.')
+      await act(async () => {
+        release()
+        for (let i = 0; i < 6; i++) await settle()
+      })
+      expect(trigger('Watch Budget')!.textContent).toContain(settled)
+      expect(page.container.textContent).not.toContain('Saving…')
+    }
+  })
+
   it('omits the controls on a legacy host and never sends watch_budget', async () => {
     for (const watch of [undefined, { reads: 0, wakeups: 12 }, { reads: '30', wakeups: 12 }, { reads: 30 }]) {
       calls = []
