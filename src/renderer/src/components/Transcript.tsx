@@ -834,6 +834,17 @@ export function clock(ms?: number): string {
   return sentTime(ms)
 }
 
+/**
+ * The one other writer of a gateway direct message (state/inboundDMAuthor), as the chat shows
+ * them: their name — that bot's title when the name is one of the gateway's bots — and its face
+ * when it is, their initial when it isn't. The name alone: which platform the chat came from is
+ * the chat list's to say, once.
+ */
+export interface InboundAuthor {
+  name: string
+  face?: (moving: boolean) => React.ReactNode
+}
+
 interface ItemProps {
   newest?: boolean
   /** Settings > Chat > Show reply speed: this reply's tokens per second, beside its time. */
@@ -875,6 +886,8 @@ interface ItemProps {
   teammates?: { name: string; title: string }[]
   /** The teammate this reply answers: folded under "Replied to Atlas", since it isn't for the user. */
   repliedTo?: string
+  /** Who wrote this row, on a gateway DM's inbound row alone; the operator's rows draw as before. */
+  inboundAuthor?: InboundAuthor
   /** React on a reply Hermes can address now; the chips show either way. */
   onReact?: (emoji: string | null) => void
   /** ⋯'s Branch: a new chat with the turns through this reply. */
@@ -1156,6 +1169,8 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     a.openThinking === b.openThinking &&
     a.live === b.live &&
     a.repliedTo === b.repliedTo &&
+    a.inboundAuthor?.name === b.inboundAuthor?.name &&
+    a.inboundAuthor?.face === b.inboundAuthor?.face &&
     a.jump === b.jump &&
     a.face === b.face &&
     a.newest === b.newest &&
@@ -1199,6 +1214,7 @@ const Item = memo(function Item({
   pinToggle,
   teammates,
   repliedTo,
+  inboundAuthor,
   onReact,
   onBranch,
   speed,
@@ -1231,6 +1247,18 @@ const Item = memo(function Item({
       const files = voice ? item.attachments?.filter(a => !baseName(a.value).includes(VOICE_FILE_PREFIX)) : item.attachments
       return (
         <div className={`user${item.pending ? ' pending' : ''}`} data-key={item.key}>
+          {/* Who wrote it, when the gateway brought it into a direct message: the bubble itself
+              is unchanged, as on the phone — this labels the row, it doesn't redraw the chat. */}
+          {inboundAuthor ? (
+            <span className="inbound-author">
+              {inboundAuthor.face?.(false) ?? (
+                <span className="reply-mark" aria-hidden="true">
+                  {[...inboundAuthor.name.trim()][0]?.toUpperCase() || '?'}
+                </span>
+              )}
+              <span className="reply-name">{inboundAuthor.name}</span>
+            </span>
+          ) : null}
           {envelope ? <QuotedCard name={author} quote={envelope.quote} onJump={jump(envelope.quote)} /> : null}
           {parts ? <QuotedParts name={author} parts={parts.parts} onJump={jump} /> : null}
           {files?.length ? <AttachmentChips attachments={files} /> : null}
@@ -1643,6 +1671,7 @@ export function Transcript({
   followedUp,
   pins,
   teammates,
+  inboundAuthor,
   onReact,
   onBranch,
   onRemoveNote,
@@ -1686,6 +1715,13 @@ export function Transcript({
   pins?: PinControls
   /** The bots, for a teammate's name on its messages and on a message sent to one. */
   teammates?: { name: string; title: string }[]
+  /**
+   * The one other writer of the open chat when it is a gateway direct message
+   * (state/inboundDMAuthor): its inbound rows are labelled with this name instead of reading as
+   * the operator's. Left out for every other chat, and where the chat's listed row isn't known
+   * (a chat beside the open one, a window of its own), as on the phone.
+   */
+  inboundAuthor?: InboundAuthor
   /** Saves your reaction on a reply (null takes it back); left out where replies can't take one. */
   onReact?: (key: string, emoji: string | null) => void
   /** ⋯'s Branch on a reply; left out while a turn runs or the chat isn't open. */
@@ -2203,6 +2239,7 @@ export function Transcript({
       speed={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
       servedBy={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
       repliedTo={repliesToTeammates.get(item.key)}
+      inboundAuthor={item.kind === 'user' && item.inbound ? inboundAuthor : undefined}
       onReact={onReact && reactable(item) ? forItem(item.key).react : undefined}
       onBranch={onBranch && item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? forItem(item.key).branch : undefined}
       pinToggle={

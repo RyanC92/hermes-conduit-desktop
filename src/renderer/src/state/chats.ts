@@ -8,6 +8,7 @@ import { formatDate, t } from '../../../shared/i18n'
 import { cleanTitle, previewText } from './text'
 import { silenceShown } from './silence'
 import { classifySource, type ChatSource } from './chatSources'
+import { inboundDMAuthorName } from './inboundDMAuthor'
 
 export interface ChatRow {
   id: string
@@ -40,6 +41,12 @@ export interface ChatRow {
   hasVoiceCalls?: boolean
   /** The call or chat a voice job started from: it nests under that row. */
   nestUnder?: string
+  /**
+   * The one other writer of a gateway direct message, from the row's `origin_json`
+   * (inboundDMAuthor.ts): the name its inbound rows are labelled with. None for a group or
+   * channel, a local chat, and a row whose listing carried no origin, which are never labelled.
+   */
+  inboundDMAuthor?: string
 }
 
 export interface ChatSection {
@@ -234,7 +241,8 @@ export function rowsFromResponse(body: unknown): ChatRow[] {
       sourceKind: classifySource(obj),
       messageCount: typeof obj.message_count === 'number' ? obj.message_count : undefined,
       autoArchived: obj.auto_archived === true || obj.auto_archived === 1 || undefined,
-      endReason: typeof obj.end_reason === 'string' && obj.end_reason ? obj.end_reason : undefined
+      endReason: typeof obj.end_reason === 'string' && obj.end_reason ? obj.end_reason : undefined,
+      inboundDMAuthor: inboundDMAuthorName(obj)
     })
   }
   return rows

@@ -19,6 +19,7 @@ import { shownToolName } from './liveDoing'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
+import { inboundDMRow } from './inboundDMAuthor'
 
 export interface UserItem {
   kind: 'user'
@@ -33,6 +34,12 @@ export interface UserItem {
   pending?: boolean
   /** Hermes took it into a running turn (Steer): part of that turn, not the start of a new one. */
   steer?: true
+  /**
+   * A stored row the gateway brought in, not a client's submission (inboundDMAuthor.ts): in a
+   * gateway direct message it takes the other writer's name, so their words don't read as the
+   * operator's. Never a live row, and never one whose payload carried no evidence to check.
+   */
+  inbound?: true
   /** Its stored row, which the agent's reaction names. */
   rowId?: number
   /** The agent's tapbacks on it (Hermes' display_metadata.reactions), drawn as the phone does (issue 1020). */
@@ -759,6 +766,9 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           items.push({
             ...item,
             ...(row.display_kind === 'steer' ? { steer: true as const } : {}),
+            // A client's own submission, or a row the gateway brought in: what lets a DM's
+            // inbound rows take their writer's name and nothing else (inboundDMAuthor.ts).
+            ...(inboundDMRow(row) ? { inbound: true as const } : {}),
             ...(row.row_id != null ? { rowId: row.row_id } : {}),
             ...(reactions.length ? { reactions } : {})
           })

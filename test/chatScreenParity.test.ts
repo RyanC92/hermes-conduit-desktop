@@ -30,14 +30,16 @@ describe('the side panel draws the main column’s chat screen (Eric, 2026-12-19
     expect(() => readFileSync(join(__dirname, '../src/renderer/src/components/BesideChat.tsx'))).toThrow()
   })
 
-  it('gives ChatScreen the main column’s transcript, except the main column’s own four', () => {
+  it('gives ChatScreen the main column’s transcript, except the main column’s own five', () => {
     const main = transcriptProps(read('App.tsx'))
     const screen = transcriptProps(read('components/ChatScreen.tsx'))
     // The main column's own:
     // - keepsPlace: its workspace tabs remember each chat's place;
     // - pins: its pinned-replies bar and list (not offered on a workstream's chat in the column either);
-    // - calls, onOpenCall: calls run in the main window, on the chat on screen (a chat window has had none).
-    const mainOnly = ['calls', 'keepsPlace', 'onOpenCall', 'pins']
+    // - calls, onOpenCall: calls run in the main window, on the chat on screen (a chat window has had none);
+    // - inboundAuthor: a gateway DM's other writer, read from the open chat's listed row, which
+    //   only the main window's list holds — a pane or window chat stays unlabelled, as on the phone.
+    const mainOnly = ['calls', 'inboundAuthor', 'keepsPlace', 'onOpenCall', 'pins']
     expect(main.filter(p => !mainOnly.includes(p))).toEqual(screen)
     expect(screen).toEqual(expect.arrayContaining(['requests', 'expired', 'onQuote', 'onCommand', 'onBranch', 'onLoadOlder', 'teammates', 'followedUp']))
   })

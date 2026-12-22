@@ -135,6 +135,7 @@ import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
 import { allBots, currentBotProfile, dropTabsForRenamedProfile, rosterFromProfiles, withoutPinsForRenamedProfile, type Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
+import { dmAuthorBot } from './state/inboundDMAuthor'
 import { forgetAvatars, forgetBotAvatar, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
 import { disbandWarning, followRoom, type Room } from './state/groups'
@@ -2740,6 +2741,13 @@ function Shell({
   // Voice and auto-archived rows are only in `listedRows`: using `list.rows` here would
   // leave an open voice chat's seen time unadvanced, so its dot comes back (issue 527).
   const readRow = readRowFor(listedRows, list.rows, dockedChat ? null : openId)
+  // A gateway DM's other writer, from the open chat's listed row (state/inboundDMAuthor), an
+  // archived one's too: its inbound rows take their name, and that bot's face when the name is
+  // one of this gateway's bots. No row, no label — missing evidence never misattributes one.
+  const dmAuthor = dockedChat ? undefined : (readRow ?? (openId ? list.archived.find(row => row.id === openId) : undefined))?.inboundDMAuthor
+  const dmBot = dmAuthor ? dmAuthorBot(dmAuthor, glowBots) : undefined
+  const dmFace = useReplyFace(dmBot)
+  const inboundAuthor = dmAuthor ? { name: dmBot?.title || dmAuthor, face: dmFace } : undefined
   const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
@@ -5072,6 +5080,7 @@ function Shell({
                       quoteDesk={quoteDesk}
                       onCommand={text => void onSend(text)}
                       teammates={glowBots}
+                      inboundAuthor={inboundAuthor}
                       display={chatDisplay}
                       sessionId={chat.liveId ?? undefined}
                       calls={chatCallList}
