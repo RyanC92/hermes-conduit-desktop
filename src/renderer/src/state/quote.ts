@@ -15,6 +15,8 @@
  * mention anyone.
  */
 import { splitReply, withoutBoardLines, withoutDrawnCards } from './media'
+import { replyMarkdown, type MarkdownNode } from './replyMarkdown'
+import { remarkHtmlTags } from './htmlInReplies'
 
 /** Protocol text, not translated: Hermes and its model read it, and every Conduit parses it. */
 export const REPLY_MARKER = '[Replying to your earlier message]'
@@ -323,11 +325,10 @@ export function givenBackSource(
   }
   for (let i = replies.length - 1; i >= 0; i--) {
     const reply = withoutDrawnCards(replies[i]!.text)
-    const quote = quotes.find(form => holdsPassage(reply, form))
-    if (quote === undefined) continue
-    // A short one is found as a whole line: marked there, not where its letters start a longer word earlier.
-    const at = wholeLineShowing(reply, quote)
-    return at === undefined ? { source: replies[i]!.key, passage: true } : { source: replies[i]!.key, passage: true, at }
+    for (const form of quotes) {
+      const match = passageMatch(reply, form)
+      if (match) return { source: replies[i]!.key, passage: true, ...match }
+    }
   }
   return null
 }
@@ -363,11 +364,12 @@ function foldDrawn(text: string): string {
 export function wholeLineShowing(reply: string, passage: string): number | undefined {
   const wanted = foldDrawn(passage)
   if (!wanted || [...wanted].length >= MIN_PASSAGE) return undefined
-  const lines = reply.split(/\r?\n/)
-  const index = lines.findIndex(line => foldDrawn(drawnLine(line)) === wanted)
+  if (!mayHaveTags.test(reply) && !foldDrawn(reply).includes(wanted)) return undefined
+  const lines = shortQuoteLines(reply)
+  const index = lines.findIndex(line => foldDrawn(line) === wanted)
   if (index < 0) return undefined
   const bare = (text: string) => text.replace(/\s+/g, '')
-  const before = bare(lines.slice(0, index).map(line => foldDrawn(drawnLine(line))).join(''))
+  const before = bare(lines.slice(0, index).map(foldDrawn).join(''))
   const target = bare(wanted)
   const through = before + target
   let count = 0
@@ -375,20 +377,55 @@ export function wholeLineShowing(reply: string, passage: string): number | undef
   return count
 }
 
+/** Use the transcript parser, not a prefix regexp: # inside a code block is part of the code. */
+function blockWords(node: MarkdownNode): string {
+  if (node.type === 'definition') return ''
+  if (node.type === 'break') return '\n'
+  if (!node.children) return node.value ?? ''
+  const inline = ['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'tableCell', 'htmlTag', 'htmlSummary'].includes(node.type)
+  return node.children.map(blockWords).join(inline ? '' : '\n')
+}
+
+function parsedWords(reply: string): string {
+  const tree = replyMarkdown(reply)
+  remarkHtmlTags()(tree)
+  return blockWords(tree)
+}
+
+// Paired text tags can split even the first word of a selection: <b>Ye</b>s is drawn as Yes.
+const mayHaveTags = /<[a-z]/i
+
+function shortQuoteLines(reply: string): string[] {
+  if (mayHaveTags.test(reply) || /```|~~~|^(?: {4}|\t)|\|[ \t]*:?-|-[ \t]*:?\|/m.test(reply)) {
+    return parsedWords(reply).split(/\r?\n/)
+  }
+  return reply.split(/\r?\n/).map(drawnLine)
+}
+
 /** Shorter passages are too common to find their reply by. */
 const MIN_PASSAGE = 4
 
 /** Whether `reply` holds `passage`, whitespace folded: a selection spans lines as drawn (issue 1672). */
 export function holdsPassage(reply: string, passage: string): boolean {
-  const fold = foldDrawn
-  const wanted = fold(passage)
-  if (!wanted) return false
+  return passageMatch(reply, passage) !== null
+}
+
+/** Keep a short match's position so restoring its mark doesn't parse the row a second time. */
+function passageMatch(reply: string, passage: string): { at?: number } | null {
+  const wanted = foldDrawn(passage)
+  if (!wanted) return null
   // A word or two is in too many replies to say which one it came from, unless it's a whole line of one, read
   // as it's drawn (drawnLine: without its quote marks, heading, list mark or checkbox) (`Yes`, `No`; hermes-conduit#4660).
   if ([...wanted].length < MIN_PASSAGE) {
-    return reply.split(/\r?\n/).some(line => fold(drawnLine(line)) === wanted)
+    const at = wholeLineShowing(reply, passage)
+    return at === undefined ? null : { at }
   }
-  return fold(reply).includes(wanted)
+  // A selection across blocks loses heading, list and quote marks. Try the literal form first (e.g. code).
+  const literal = foldDrawn(reply)
+  if (literal.includes(wanted)) return {}
+  // Skip parsing unrelated rows on a long transcript. A block boundary doesn't change the first word.
+  if (!mayHaveTags.test(reply) && (!reply.includes('\n') || !literal.includes(wanted.split(' ', 1)[0]!))) return null
+  return foldDrawn(parsedWords(reply)).includes(wanted) ? {} : null
 }
 
 /**
