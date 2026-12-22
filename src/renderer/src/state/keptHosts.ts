@@ -29,7 +29,8 @@ import type { BotWork } from './useWork'
 import type { NewChatLink } from '../../../shared/linkUrls'
 import { keepsFor } from './savedHosts'
 import { keptWaitsCounted } from '../../../shared/dashboardWindows'
-import { GUESTS_CAPABILITY } from './guests'
+import { GUESTS_CAPABILITY, isGuestPrivate, privateChatIds } from './guests'
+import { keptGateway } from '../gateway'
 
 export const keptStateLabel = (state: KeptHostState): string =>
   state === 'live'
@@ -315,8 +316,11 @@ export function useKeptChats(kept: readonly KeptHost[], on: boolean): OtherChatR
       if (read) profiles.current.set(url, { names: read, at: Date.now() })
       return read ?? last?.names ?? null
     }
+    const applied = new Map<string, number>()
+    let generation = 0
     const read = async (only?: string) => {
       if (document.hidden) return
+      const ticket = ++generation
       await Promise.all(
         urls.filter(url => !only || url === only).map(async url => {
           const names = await namesOf(url)
@@ -324,7 +328,11 @@ export function useKeptChats(kept: readonly KeptHost[], on: boolean): OtherChatR
           const outcomes = await Promise.all(paths.map(path => window.conduit.keptHttp(url, path)))
           if (stopped || !outcomes.some(o => o.ok)) return
           // A profile whose read failed keeps nothing back: the rest still show.
-          byHost.current.set(url, keepSameRows(byHost.current.get(url) ?? null, mergeKeptChats(url, outcomes.filter(o => o.ok).map(o => (o as { result: unknown }).result))))
+          const chats = mergeKeptChats(url, outcomes.filter(o => o.ok).map(o => (o as { result: unknown }).result))
+          const hidden = await privateChatIds(path => keptGateway(url).http('GET', path))
+          if (!hidden || stopped || ticket < (applied.get(url) ?? 0)) return
+          applied.set(url, ticket)
+          byHost.current.set(url, keepSameRows(byHost.current.get(url) ?? null, chats.filter(row => !isGuestPrivate([row.id, row.lineageRoot], hidden))))
           keptChatsRead.add(url)
         })
       )

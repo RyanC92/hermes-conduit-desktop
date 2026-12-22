@@ -12,6 +12,7 @@
  */
 import { useEffect, useState } from 'react'
 import { searchQuery } from './chatFinder'
+import { isGuestPrivate, privateChatIds } from './guests'
 import { isLegacyKanbanWorker, type ChatRow } from './chats'
 
 export const MIN_QUERY = 2
@@ -56,11 +57,16 @@ export interface ContentRow {
   snippet: SnippetRun[]
 }
 
+/** Hermes session_rules/session_ids.py. Only complete IDs bypass the word tokenizer off-page. */
+export const isSessionId = (text: string) => /^(?:\d{8}_\d{6}_[a-f0-9]{6,32}|cron_[\w.-]+_\d{8}_\d{6}|bg_(?:\d{6}_)?[a-f0-9]{6}|(?:room|run)_[a-f0-9]{32}|api_\d{9,}_[a-f0-9]{8}|api-[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(text)
+
+export const matchesSessionId = (row: ChatRow, id: string) => row.id === id || row.lineageRoot === id
+
 /** The words Hermes can search, or null while there's too little to ask about. */
 export function searchableQuery(raw: string): string | null {
   const trimmed = raw.trim()
   if ([...trimmed].length < MIN_QUERY) return null
-  return searchQuery(trimmed) || null
+  return isSessionId(trimmed) ? trimmed : searchQuery(trimmed) || null
 }
 
 export function contentSearchPath(query: string, profile: string): string {
@@ -158,6 +164,7 @@ const seconds = (v: unknown) => {
 export function hitsFrom(response: unknown, query: string, profile: string, host?: string): ContentHit[] | null {
   const rows = ((response ?? {}) as Raw).results
   if (!Array.isArray(rows)) return null
+  const exact = isSessionId(query)
   const seen = new Set<string>()
   return rows
     .flatMap((raw): ContentHit[] => {
@@ -166,6 +173,7 @@ export function hitsFrom(response: unknown, query: string, profile: string, host
       if (!id || seen.has(id) || isLegacyKanbanWorker(str(row.source), str(row.preview))) return []
       seen.add(id)
       const root = str(row.lineage_root).trim()
+      if (exact && id !== query && root !== query) return []
       return [
         {
           sessionId: id,
@@ -251,17 +259,17 @@ const targetFrom = (key: string): SearchTarget => {
  * matches and say nothing.
  */
 export function useContentSearch(raw: string, targets: SearchTarget[], http: (target: SearchTarget, path: string) => Promise<unknown>) {
-  const [state, setState] = useState<{ hits: ContentHit[]; searching: boolean }>({ hits: [], searching: false })
   const query = searchableQuery(raw)
   const key = targets.map(targetKey).join('\n')
+  const [state, setState] = useState<{ query: string | null; key: string; hits: ContentHit[]; searching: boolean }>({ query, key, hits: [], searching: false })
   useEffect(() => {
     const asked = key ? key.split('\n').map(targetFrom).filter(target => !unsupportedHosts.has(target.host)) : []
     if (!query || !asked.length) {
-      setState({ hits: [], searching: false })
+      setState({ query, key, hits: [], searching: false })
       return
     }
     let live = true
-    setState({ hits: [], searching: true })
+    setState({ query, key, hits: [], searching: true })
     const timer = setTimeout(async () => {
       const results = await Promise.all(
         asked.map(target =>
@@ -274,12 +282,25 @@ export function useContentSearch(raw: string, targets: SearchTarget[], http: (ta
           )
         )
       )
-      if (live) setState({ hits: results.flat(), searching: false })
+      // An off-page ID hit may be Private. Kept dashboards have no live exclusion
+      // set in ChatList, so check their message matches too, once per answering host.
+      if (live) {
+        const exact = isSessionId(query)
+        const hosts = new Map(asked.filter((target, index) => results[index].length && (exact || target.far)).map(target => [target.host, target]))
+        await Promise.all([...hosts.values()].map(async target => {
+          const hidden = await privateChatIds(path => http(target, path))
+          asked.forEach((source, index) => {
+            if (source.host === target.host) results[index] = results[index].filter(hit => hidden && !isGuestPrivate([hit.sessionId, hit.lineageRoot], hidden))
+          })
+        }))
+      }
+      if (live) setState({ query, key, hits: results.flat(), searching: false })
     }, 300)
     return () => {
       live = false
       clearTimeout(timer)
     }
   }, [query, key, http])
-  return state
+  // Never paint a previous host's or the preceding text query's results before the effect clears them.
+  return state.query === query && state.key === key ? state : { hits: [], searching: !!query }
 }

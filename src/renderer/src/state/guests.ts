@@ -129,6 +129,17 @@ export function guestBotStatus(guest: Pick<OwnerGuest, 'bots' | 'staleBots'>, id
 export const isGuestPrivate = (ids: readonly (string | null | undefined)[], hidden: ReadonlySet<string>) =>
   hidden.size > 0 && ids.some((id) => !!id && hidden.has(id))
 
+/** Check after reading rows, on the dashboard they came from. A missing route is a
+ * pre-guests host; an incomplete response or a failed read cannot clear exclusions. */
+export async function privateChatIds(read: (path: string) => Promise<unknown>): Promise<ReadonlySet<string> | null> {
+  try {
+    const ids = obj(await read(GUESTS_PATH)).private_sessions
+    return Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.length > 0 && id === id.trim()) ? new Set(ids) : null
+  } catch (error) {
+    return (error as { code?: number } | null)?.code === 404 ? NONE : null
+  }
+}
+
 export function guestsClient(http: GuestsHttp) {
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs?: number): Promise<Json> => {
     try {

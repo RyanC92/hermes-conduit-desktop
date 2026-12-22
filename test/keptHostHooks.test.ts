@@ -121,6 +121,7 @@ describe("a kept host's own chat changes", () => {
     const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
     const http = conduit.keptHttp as (url: string, path: string) => Promise<Outcome>
     conduit.keptHttp = async (url: string, path: string): Promise<Outcome> => {
+      if (path.endsWith('/guests')) return { ok: true, result: { private_sessions: [] } }
       if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
       if (path.includes('/api/profiles/sessions')) {
         paths.push(path)
@@ -164,12 +165,41 @@ describe("a kept host's own chat changes", () => {
 })
 
 describe("a kept host's chats read", () => {
+  it('publishes only chats checked against that host’s private exclusions after fetching them', async () => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    conduit.onKeptChatsChanged = () => () => {}
+    let checked = false
+    const reads: string[] = []
+    conduit.keptHttp = async (host: string, path: string): Promise<Outcome> => {
+      expect(host).toBe(HOST)
+      if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
+      if (path.endsWith('/guests')) {
+        reads.push('guests')
+        return { ok: true, result: { private_sessions: checked ? ['root'] : null } }
+      }
+      reads.push('chats')
+      return { ok: true, result: { sessions: [
+        { id: 'tip', _lineage_root_id: 'root', message_count: 1 }, { id: 'shared', message_count: 1 }
+      ] } }
+    }
+    const hook = renderHook(() => useKeptChats(live, true), {})
+    await settle()
+    expect(hook.result()).toEqual([])
+    checked = true
+    act(() => refreshKeptHostChats(HOST))
+    await settle()
+    expect(reads).toEqual(['chats', 'guests', 'chats', 'guests'])
+    expect(hook.result().map(row => row.id)).toEqual(['shared'])
+    hook.unmount()
+  })
+
   it('counts as read after a read that lists none, not after reads that all fail, and not past the hook', async () => {
     const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
     let fail = true
     conduit.onKeptChatsChanged = () => () => {}
     conduit.keptHttp = async (_url: string, path: string): Promise<Outcome> => {
       if (fail) return { ok: false, error: 'down' }
+      if (path.endsWith('/guests')) return { ok: true, result: { private_sessions: [] } }
       if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
       return { ok: true, result: { sessions: [] } }
     }
@@ -194,6 +224,7 @@ describe("a kept host's chats read", () => {
     let reads = 0
     conduit.onKeptChatsChanged = () => () => {}
     conduit.keptHttp = async (_url: string, path: string): Promise<Outcome> => {
+      if (path.endsWith('/guests')) return { ok: true, result: { private_sessions: [] } }
       if (path === '/api/profiles') return { ok: true, result: { profiles: [{ name: 'default' }] } }
       if (path.includes('/api/profiles/sessions')) {
         reads++

@@ -1787,6 +1787,7 @@ function Shell({
   const previewHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
   // Private guests' chats are theirs: the list leaves them out (notifier#1751's private_sessions).
   const guestPrivate = useGuestPrivateSessions(connected, status.url ?? '', guestsHttp)
+  const hiddenSearchIds = useMemo(() => new Set([...guestPrivate, ...workSessions, ...(pulseChat ? [pulseChat] : [])]), [guestPrivate, workSessions, pulseChat])
   const voicedRows = useMemo(() => {
     const rows = list.rows ? withVoice(list.rows, list.archived, voice) : list.rows
     return rows && (pulseChat || workSessions.size || guestPrivate.size)
@@ -4912,6 +4913,7 @@ function Shell({
               ) : (
                 <ChatList
                   rows={listedRows}
+                  hiddenSearchIds={hiddenSearchIds}
                   pageSearch={pagesAvailable ? pageSearch : undefined}
                   error={list.error}
                   updating={list.updating}

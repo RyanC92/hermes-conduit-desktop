@@ -48,12 +48,32 @@ describe("Running on another combined dashboard's rows (#3280)", () => {
 })
 
 describe("In messages on another combined dashboard (#3280)", () => {
+  it('keeps an older exact ID only on a dashboard that can show it', async () => {
+    const id = '20261203_101500_ab12cd'
+    const targets = ['private', 'failed', 'legacy'].map(host => ({ host, profile: 'default', far: true }))
+    const http = async (target: SearchTarget, path: string) => {
+      if (path.endsWith('/guests')) {
+        if (target.host === 'legacy') throw { code: 404 }
+        if (target.host === 'failed') throw { code: 503 }
+        return { private_sessions: ['root'] }
+      }
+      expect(path).toContain(`q=${id}&`)
+      return { results: [{ session_id: 'unrelated' }, { session_id: id, lineage_root: 'root' }] }
+    }
+    const hook = renderHook(() => useContentSearch(id, targets, http), {})
+    mounted.push(hook)
+    await new Promise(resolve => setTimeout(resolve, 350))
+    await settle()
+    expect(hook.result().hits.map(h => [h.sessionId, h.host])).toEqual([[id, 'legacy']])
+  })
+
   it('asks each target through its own connection and names the far host on its hits', async () => {
     const calls: string[] = []
     const http = async (target: SearchTarget, path: string) => {
+      if (path.endsWith('/guests')) return { private_sessions: ['private'] }
       calls.push(`${target.far ? 'far' : 'own'} ${target.host} ${path.includes('profile=atlas') ? 'atlas' : 'default'}`)
       if (target.host === 'https://old.example') throw { code: 404 }
-      return { results: [{ session_id: target.far ? 'far-1' : 'own-1', snippet: '>>>gpu<<<' }] }
+      return { results: [{ session_id: target.far ? 'far-1' : 'own-1', snippet: '>>>gpu<<<' }, ...(target.far ? [{ session_id: 'private' }] : [])] }
     }
     const targets: SearchTarget[] = [
       { host: 'https://here.example', profile: 'default' },

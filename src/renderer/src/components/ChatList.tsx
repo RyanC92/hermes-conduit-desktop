@@ -19,7 +19,7 @@ import { PluginRowSlot } from './PluginSlots'
 import { UpdatingCapsule } from './UpdatingCapsule'
 import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
-import { contentRows, useContentSearch, type SearchTarget } from '../state/contentSearch'
+import { contentRows, isSessionId, matchesSessionId, useContentSearch, type SearchTarget } from '../state/contentSearch'
 import type { PageRow } from '../state/livePages'
 import { LivePageFull, foundPageDetail, useFoundPages, type PageSearch } from './LivePages'
 import { arrangePinned, edgeScrollStep, moved, usePinnedOrder } from '../state/pinnedOrder'
@@ -195,6 +195,8 @@ interface Props {
   onArchived?: () => void
   /** The host, so a Hermes without message search isn't asked again. */
   searchScope?: string
+  /** This dashboard's Private, Work and Pulse chats stay out of message matches too. */
+  hiddenSearchIds?: ReadonlySet<string>
   /** Opens every pinned reply; left out while there are none. */
   onPinnedReplies?: () => void
   /** Move to Project: the projects a chat can move into (its profile's, each with its folder), read when asked. */
@@ -298,6 +300,7 @@ export function ChatList({
   onArchived,
   onPinnedReplies,
   searchScope = '',
+  hiddenSearchIds,
   moveTargets,
   onMove,
   onOpenBeside,
@@ -317,7 +320,12 @@ export function ChatList({
   pageSearch
 }: Props) {
   const [query, setQuery] = useState('')
-  const foundPages = useFoundPages(pageSearch, query)
+  // A copied ID is a lookup, not words to send to every combined dashboard. Recognize
+  // custom IDs from the catalog too, but only show matches within the normal filters.
+  const trimmed = query.trim()
+  const knownId = useMemo(() => !!trimmed && !!(rows?.some(r => matchesSessionId(r, trimmed)) || otherRows.some(r => matchesSessionId(r, trimmed))), [trimmed, rows, otherRows])
+  const exact = knownId || isSessionId(trimmed)
+  const foundPages = useFoundPages(pageSearch, exact ? '' : query)
   const [openPage, setOpenPage] = useState<PageRow | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const [menu, setMenu] = useState<{ row: ChatRow; x: number; y: number } | null>(null)
@@ -619,17 +627,18 @@ export function ChatList({
     // What Filter › Projects and Filter › Sources leave out, as the app icon's number reads it (state/listedChats).
     const hiding = { projects: hiddenProjects, projectsIndex, sources: readSources, host: searchScope }
     const sourced = q ? selected : selected.filter(r => !listHides(r, hiding, listsWaits && waitingIds.has(r.id), chosenSources))
-    const filtered = q ? sourced.filter(r => searchText(r).includes(q)) : sourced
+    const matches = (r: ChatRow) => exact ? matchesSessionId(r, trimmed) : searchText(r).includes(q)
+    const filtered = q ? sourced.filter(matches) : sourced
     // Another combined host's chats, only in All with no filter but Filter › Dashboards: found by title or by the host's
     // name, and left out by their own host's source choices. Another dashboard's face shows only its profile's, and none
     // of this dashboard's.
     const others = otherProfile
-      ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || searchText(r).includes(q)))
+      ? otherRows.filter(r => r.host === otherProfile.host && sameProfile(r, otherProfile.name) && (!q || matches(r)))
       : !profile && !narrowing.length
         ? otherRows.filter(
             r =>
               hostShown(r.host) &&
-              (q ? searchText(r).includes(q) || searchFold(badgeFor?.(r.host)?.name ?? '').includes(q) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host }))
+              (q ? matches(r) || (!exact && searchFold(badgeFor?.(r.host)?.name ?? '').includes(q)) : !listHides(r, { ...hiding, projects: new Set<string>(), host: r.host }))
           )
         : []
     // The other hosts' chats In messages searches the profiles of: those the list shows while browsing, whatever the
@@ -715,7 +724,7 @@ export function ChatList({
       nesting,
       hidesEverything: !filtered.length && selected.length > 0 && !q
     }
-  }, [rows, inShown, query, profile, marks, active, narrowing, chosenHosts, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categories, categoryOpenId])
+  }, [rows, inShown, query, exact, trimmed, profile, marks, active, narrowing, chosenHosts, looksUp, filterContext, pinOrder.orders, pinOrder.arrange, grouped, showingAll, groupOpenId, bots, botNames, allLeftOut, otherRows, otherProfile, badgeFor, hiddenProjects, projectsIndex, waitingIds, readSources, searchScope, categorizes, filedCategories, categories, categoryOpenId])
   /**
    * The pins a pinned row moves among: the Pinned section, or grouped by
    * profile its own section's, so a move there orders only that profile's
@@ -770,7 +779,7 @@ export function ChatList({
   // profile alone, or in All every profile its listed chats come from, while All lists them.
   const searchTargets = useMemo<SearchTarget[]>(() => {
     if (otherProfile) return [{ host: otherProfile.host, profile: otherProfile.name, far: true }]
-    const own: SearchTarget[] = !rows
+    const own: SearchTarget[] = !rows || (chosenHosts.size > 0 && !chosenHosts.has(searchScope))
       ? []
       : (profile
           ? [profile]
@@ -785,16 +794,19 @@ export function ChatList({
     }
     const others = [...far].flatMap(([host, names]) => [...names].sort().slice(0, MAX_SEARCH_PROFILES).map(name => ({ host, profile: name, far: true })))
     return [...own, ...others]
-  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers])
-  const content = useContentSearch(query, searchTargets, searchHttp)
+  }, [rows, profile, otherProfile, botNames, allLeftOut, searchScope, searchedOthers, chosenHosts])
+  const content = useContentSearch(knownId ? '' : query, searchTargets, searchHttp)
   const contentMatches = useMemo(
     () =>
-      content.hits.length
-        ? contentRows(content.hits, [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed).filter(m =>
+      !knownId && content.hits.length
+        ? contentRows(
+            content.hits.filter(hit => hit.host || !(hiddenSearchIds?.has(hit.sessionId) || (hit.lineageRoot && hiddenSearchIds?.has(hit.lineageRoot)))),
+            [...listed, ...listedOthers], [...(rows ?? []), ...otherRows], allowed
+          ).filter(m =>
             isOther(m.row) ? !otherProfile || (m.row.host === otherProfile.host && sameProfile(m.row, otherProfile.name)) : !otherProfile && (!profile || sameProfile(m.row, profile))
           )
         : [],
-    [content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
+    [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
   const tiles = useMemo<MixedTile[]>(

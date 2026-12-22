@@ -5,6 +5,15 @@ import type { ChatRow } from '../src/renderer/src/state/chats'
 const row = (id: string, profile?: string): ChatRow => ({ id, title: `Chat ${id}`, pinned: false, profile })
 
 describe('In messages', () => {
+  it('preserves a pasted Hermes ID and admits only the exact conversation, even beyond the listed page', () => {
+    const id = '20261203_101500_ab12cd'
+    expect(searchableQuery(`  ${id} `)).toBe(id)
+    expect(searchableQuery('20261203_101500')).toBe('20261203 101500')
+    const results = [{ session_id: 'irrelevant', title: id }, { session_id: 'tip', lineage_root: id }]
+    expect(hitsFrom({ results }, id, 'default')?.map(hit => hit.sessionId)).toEqual(['tip'])
+    expect(hitsFrom({ results }, '20261203_101500_ef34ab', 'default')).toEqual([])
+  })
+
   it('asks only once there are words to search', () => {
     expect(searchableQuery(' a ')).toBeNull()
     expect(searchableQuery('"gpu": setup*')).toBe('gpu setup')
