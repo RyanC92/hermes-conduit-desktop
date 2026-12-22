@@ -172,7 +172,105 @@ describe('the Context panel, layout A with the cache pill', () => {
       ['Estimated cost', true],
       ['API calls', false]
     ])
+    // An older plugin keeps no last turn: no disclosure and no cache tiles.
+    expect(host.querySelector('.usage-last-turn')).toBeNull()
     unmount()
+  })
+  it('shows the chat’s Cache writes and Reasoning, and rounds its cache hit share half up', async () => {
+    const withUsage = (result: Record<string, unknown>) => {
+      ;(window as unknown as { conduit: { httpOutcome: unknown } }).conduit.httpOutcome = async (_method: string, path: string) =>
+        path.includes('/sessions/usage') ? { ok: true, result } : { ok: false, error: 'none', code: 404 }
+    }
+    const chat = { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' }
+    // 23 cached of 40 prompt tokens is 57.5%: half a percent and up rounds up.
+    withUsage({ input_tokens: 17, output_tokens: 10, cache_read_tokens: 23, reasoning_tokens: 12, api_call_count: 9, cost_status: 'unknown' })
+    const first = await mount('ContextPanel', { chat, running: false, onClose: () => undefined, onCompress: () => undefined })
+    const tiles = [...first.host.querySelectorAll('.usage-tiles .usage-tile')].map(t => [t.querySelector('.usage-tile-label')?.textContent, t.querySelector('.usage-tile-value')?.textContent])
+    expect(tiles).toEqual([
+      ['Input', '17'],
+      ['Output', '10'],
+      ['Cache reads', '23'],
+      ['Reasoning', '12'],
+      ['Cache hit', '58%'],
+      ['Cost', 'Not reported by this host'],
+      ['API calls', '9']
+    ])
+    first.unmount()
+    withUsage({ input_tokens: 17, output_tokens: 10, cache_write_tokens: 250, cost_status: 'unknown' })
+    const second = await mount('ContextPanel', { chat, running: false, onClose: () => undefined, onCompress: () => undefined })
+    expect([...second.host.querySelectorAll('.usage-tiles .usage-tile')].map(t => [t.querySelector('.usage-tile-label')?.textContent, t.querySelector('.usage-tile-value')?.textContent])).toEqual([
+      ['Input', '17'],
+      ['Output', '10'],
+      ['Cache writes', '250'],
+      ['Cost', 'Not reported by this host'],
+      ['API calls', '0']
+    ])
+    second.unmount()
+  })
+  it('draws the Last reply disclosure collapsed, with a Reply speed label and only its measured tiles', async () => {
+    ;(window as unknown as { conduit: { httpOutcome: unknown } }).conduit.httpOutcome = async (_method: string, path: string) =>
+      path.includes('/sessions/usage')
+        ? { ok: true, result: {
+            input_tokens: 1700, output_tokens: 170, cache_read_tokens: 3900, api_call_count: 9, cost_status: 'unknown',
+            last_turn: { tokens_per_s: 42.5, ttft_s: 0.4, input_tokens: 100, output_tokens: 85, cache_read_tokens: 1900, cache_write_tokens: 0 }
+          } }
+        : { ok: false, error: 'none', code: 404 }
+    const { host, unmount } = await mount('ContextPanel', {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' },
+      running: false,
+      onClose: () => undefined,
+      onCompress: () => undefined
+    })
+    const details = host.querySelector('details.usage-last-turn') as HTMLDetailsElement | null
+    expect(details).not.toBeNull()
+    // Collapsed by default, so the chat's totals stay the whole visible card.
+    expect(details?.open).toBe(false)
+    expect(details?.querySelector('summary')?.textContent).toBe('Last reply')
+    const tiles = [...(details?.querySelectorAll('.usage-tile') ?? [])].map(t => [t.querySelector('.usage-tile-label')?.textContent, t.querySelector('.usage-tile-value')?.textContent])
+    // The dedicated label: the shared "Speed" string is the voice speech rate in several languages.
+    expect(tiles).toEqual([
+      ['Reply speed', '43 tok/s'],
+      ['First token', '0.4 s'],
+      ['Cache hit', '95%'],
+      ['Cache reads', '1,900'],
+      ['Input', '100'],
+      ['Output', '85']
+    ])
+    unmount()
+  })
+  it('shows only what a last reply measured, and a reported zero input on a fully cached reply', async () => {
+    const withLastTurn = (last_turn: Record<string, unknown>) => {
+      ;(window as unknown as { conduit: { httpOutcome: unknown } }).conduit.httpOutcome = async (_method: string, path: string) =>
+        path.includes('/sessions/usage')
+          ? { ok: true, result: { input_tokens: 1700, output_tokens: 170, api_call_count: 9, cost_status: 'unknown', last_turn } }
+          : { ok: false, error: 'none', code: 404 }
+    }
+    const props = {
+      chat: { messages: [], liveId: 'live-1', storedId: 'stored-1', model: 'm', provider: 'p' },
+      running: false,
+      onClose: () => undefined,
+      onCompress: () => undefined
+    }
+    const lastTiles = async () => {
+      const { host, unmount } = await mount('ContextPanel', props)
+      const tiles = [...host.querySelectorAll('details.usage-last-turn .usage-tile')].map(t => [t.querySelector('.usage-tile-label')?.textContent, t.querySelector('.usage-tile-value')?.textContent])
+      unmount()
+      return tiles
+    }
+    // A wait Hermes timed below three decimals never reads as zero.
+    withLastTurn({ ttft_s: 0.0004 })
+    expect(await lastTiles()).toEqual([['First token', '<0.001 s']])
+    // Fully cached: the provider reported 0 uncached input beside its cache reads, so the Input tile shows 0.
+    withLastTurn({ input_tokens: 0, cache_read_tokens: 23, output_tokens: 50 })
+    expect(await lastTiles()).toEqual([
+      ['Cache hit', '100%'],
+      ['Cache reads', '23'],
+      ['Input', '0'],
+      ['Output', '50']
+    ])
+    // An old store kept no prompt split: its zero input is missing, not a measured zero.
+    withLastTurn({ output_tokens: 85 })
+    expect(await lastTiles()).toEqual([['Output', '85']])
   })
   it("says an unknown window as a dash, never 0%", async () => {
     ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async () => ({ ok: true, result: { categories: breakdown.categories } })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { locale, t } from '@shared/i18n'
-import { contextBaselinePath, money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
+import { cacheHitPercent, contextBaselinePath, money, parseBreakdown, parseSessionUsage, sessionUsagePath, type ContextBreakdown, type SessionUsage } from '../state/context'
 import { replySpeedLabel } from '../state/replySpeeds'
 import type { OpenChat } from '../state/useChat'
 import { Icon } from './icons'
@@ -103,6 +103,10 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
   const free = capacity > filled ? capacity - filled : 0
   const percent = Math.round(window_?.percent ?? 0)
   const used = window_?.used ?? 0
+  // The chat's prompt split, as the plugin reported it: null while nothing was cached or read.
+  const sessionCacheHit = usage.kind === 'loaded'
+    ? cacheHitPercent(usage.usage.cacheRead, usage.usage.input + usage.usage.cacheRead + usage.usage.cacheWrite)
+    : null
 
   return (
     <div className="model-picker context-panel" role="dialog" aria-label={t('Context')} ref={panel}>
@@ -180,8 +184,8 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                 {usage.usage.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.cacheRead)} /> : null}
                 {usage.usage.cacheWrite ? <UsageTile label={t('Cache writes')} value={count(usage.usage.cacheWrite)} /> : null}
                 {usage.usage.reasoning ? <UsageTile label={t('Reasoning')} value={count(usage.usage.reasoning)} /> : null}
-                {usage.usage.cacheRead && usage.usage.input + usage.usage.cacheRead + usage.usage.cacheWrite > 0 ? (
-                  <UsageTile label={t('Cache hit')} value={`${Math.round((usage.usage.cacheRead / (usage.usage.input + usage.usage.cacheRead + usage.usage.cacheWrite)) * 100)}%`} />
+                {sessionCacheHit !== null ? (
+                  <UsageTile label={t('Cache hit')} value={`${sessionCacheHit}%`} />
                 ) : null}
                 <UsageTile label={usage.usage.costStatus === 'estimated' ? t('Estimated cost') : t('Cost')} value={costText(usage.usage)} cost />
                 <UsageTile label={t('API calls')} value={count(usage.usage.apiCalls)} />
@@ -191,7 +195,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                   <summary>{t('Last reply')}</summary>
                   <div className="usage-tiles">
                     {usage.usage.lastTurn.tokensPerSecond !== null ? (
-                      <UsageTile label={t('Speed')} value={replySpeedLabel(usage.usage.lastTurn.tokensPerSecond)} />
+                      <UsageTile label={t('Reply speed')} value={replySpeedLabel(usage.usage.lastTurn.tokensPerSecond)} />
                     ) : null}
                     {usage.usage.lastTurn.ttftSeconds !== null ? (
                       <UsageTile label={t('First token')} value={secondsLabel(usage.usage.lastTurn.ttftSeconds)} />
@@ -201,7 +205,7 @@ export function ContextPanel({ chat, profile, running, onClose, onCompress, onAl
                     ) : null}
                     {usage.usage.lastTurn.cacheRead ? <UsageTile label={t('Cache reads')} value={count(usage.usage.lastTurn.cacheRead)} /> : null}
                     {usage.usage.lastTurn.cacheWrite ? <UsageTile label={t('Cache writes')} value={count(usage.usage.lastTurn.cacheWrite)} /> : null}
-                    {usage.usage.lastTurn.input ? <UsageTile label={t('Input')} value={count(usage.usage.lastTurn.input)} /> : null}
+                    {usage.usage.lastTurn.inputReported ? <UsageTile label={t('Input')} value={count(usage.usage.lastTurn.input)} /> : null}
                     {usage.usage.lastTurn.output ? <UsageTile label={t('Output')} value={count(usage.usage.lastTurn.output)} /> : null}
                     {usage.usage.lastTurn.reasoning ? <UsageTile label={t('Reasoning')} value={count(usage.usage.lastTurn.reasoning)} /> : null}
                   </div>
@@ -278,8 +282,13 @@ function PromptCachePill({ warmUntil }: { warmUntil?: number }) {
   )
 }
 
-/** A wait in seconds: "0.4s", "2.5s", whole past ten, as Hermes timed the first chunk. */
+/** A wait in seconds: "0.4 s", "2.5 s", whole past ten, as Hermes timed the first chunk; a positive wait below what
+ * three decimals show reads "<0.001 s", never as zero. */
 function secondsLabel(value: number): string {
+  if (value > 0 && value < 0.0005) {
+    const floor = new Intl.NumberFormat(locale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(0.001)
+    return t('{count} s', { count: `<${floor}` })
+  }
   const amount = new Intl.NumberFormat(locale(), { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 0.1 ? 3 : value < 10 ? 1 : 0 }).format(value)
   return t('{count} s', { count: amount })
 }

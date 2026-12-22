@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { contextBaselinePath, contextFromUsage, money, normalizedPercent, parseBreakdown, parseSessionUsage, sessionUsagePath } from '../src/renderer/src/state/context'
+import { cacheHitPercent, contextBaselinePath, contextFromUsage, money, normalizedPercent, parseBreakdown, parseLastTurn, parseSessionUsage, sessionUsagePath } from '../src/renderer/src/state/context'
 
 describe('the Context panel', () => {
   it('reads the window from a usage tick, and an unknown window as no reading', () => {
@@ -52,12 +52,39 @@ describe('the Context panel', () => {
     expect(usage).toMatchObject({ cacheWrite: 250, reasoning: 12 })
     expect(usage.lastTurn).toEqual({
       tokensPerSecond: 42.5, ttftSeconds: 0.4, input: 100, output: 85, cacheRead: 1900, cacheWrite: 0,
-      reasoning: 0, prompt: 2000, cacheHitPercent: 95
+      reasoning: 0, prompt: 2000, inputReported: true, cacheHitPercent: 95
     })
     // No kept turn, or nothing measured in it: no last turn to show.
     expect(parseSessionUsage({ input_tokens: 1 }).lastTurn).toBeNull()
     expect(parseSessionUsage({ last_turn: null }).lastTurn).toBeNull()
     expect(parseSessionUsage({ last_turn: { tokens_per_s: 0, ttft_s: 0 } }).lastTurn).toBeNull()
+  })
+
+  it('rounds a cache hit share half up and never past 100, for the chat and the reply alike', () => {
+    // 23 of 40 is 57.5%: (23 / 40) * 100 is 57.4999…, which would round down.
+    expect(cacheHitPercent(23, 40)).toBe(58)
+    expect(cacheHitPercent(1, 2)).toBe(50)
+    expect(cacheHitPercent(1, 3)).toBe(33)
+    expect(cacheHitPercent(2, 3)).toBe(67)
+    expect(cacheHitPercent(1900, 2000)).toBe(95)
+    // Counts that don't add up never show more than every token cached; large ones keep their share.
+    expect(cacheHitPercent(200, 100)).toBe(100)
+    expect(cacheHitPercent(10 ** 12, 2 * 10 ** 12)).toBe(50)
+    expect(cacheHitPercent(0, 40)).toBeNull()
+    expect(cacheHitPercent(23, 0)).toBeNull()
+    expect(parseLastTurn({ cache_read_tokens: 23, input_tokens: 17 })?.cacheHitPercent).toBe(58)
+  })
+
+  it('tells a reported zero uncached input on a fully cached reply from a missing count', () => {
+    // Fully cached: the provider reported 0 uncached input beside its cache reads.
+    expect(parseLastTurn({ input_tokens: 0, cache_read_tokens: 2000, output_tokens: 50 })).toMatchObject({
+      input: 0, inputReported: true, cacheHitPercent: 100
+    })
+    expect(parseLastTurn({ input_tokens: 0, cache_write_tokens: 30 })).toMatchObject({ inputReported: true })
+    expect(parseLastTurn({ input_tokens: 2, output_tokens: 5 })).toMatchObject({ input: 2, inputReported: true })
+    // An old store kept no prompt split: its zero is a missing count, never a measured zero.
+    expect(parseLastTurn({ output_tokens: 85 })).toMatchObject({ input: 0, inputReported: false, cacheHitPercent: null })
+    expect(parseLastTurn({ input_tokens: 0, output_tokens: 5 })).toMatchObject({ input: 0, inputReported: false })
   })
 
   it('names a non-default profile on the usage route', () => {

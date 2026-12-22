@@ -109,12 +109,21 @@ export interface LastTurn {
   reasoning: number
   /** The prompt the turn was sent: billed uncached, served from cache and written to it. */
   prompt: number
+  /** Whether the uncached input was reported: a reported 0 on a fully cached reply is a measurement, an old store's missing count is not. */
+  inputReported: boolean
   /** Share of the prompt served from cache, as a whole percent; null while nothing was cached or reported. */
   cacheHitPercent: number | null
 }
 
 const rate = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+
+/** A whole percent of the prompt served from cache: half a percent and up rounds up, never above 100. */
+export function cacheHitPercent(cacheRead: number, prompt: number): number | null {
+  if (!(cacheRead > 0) || !(prompt > 0)) return null
+  // Integer multiplication: 23 of 40 is 57.5%, and (23 / 40) * 100 is 57.4999… which would round down.
+  return Math.min(100, Math.round((cacheRead * 100) / prompt))
+}
 
 /** The plugin's `last_turn` block, or null when it's absent or measured nothing. */
 export function parseLastTurn(raw: unknown): LastTurn | null {
@@ -138,7 +147,10 @@ export function parseLastTurn(raw: unknown): LastTurn | null {
     cacheWrite,
     reasoning,
     prompt,
-    cacheHitPercent: prompt > 0 && cacheRead > 0 ? Math.min(100, Math.round((cacheRead / prompt) * 100)) : null
+    // The plugin sends 0 both for a reported zero and for a count it never kept (old stores), so only cache activity
+    // proves the prompt split was measured: a fully cached reply reports 0 uncached input beside its cache reads.
+    inputReported: input > 0 || cacheRead > 0 || cacheWrite > 0,
+    cacheHitPercent: cacheHitPercent(cacheRead, prompt)
   }
 }
 
