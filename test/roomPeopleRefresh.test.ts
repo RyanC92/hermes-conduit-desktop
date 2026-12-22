@@ -5,6 +5,10 @@ import { renderHook, settle } from './hookHarness'
 import { useRoom, ROOM_PEOPLE_RETRY_LIMIT } from '../src/renderer/src/state/useGroups'
 import { ROOM_POLL_MS, type Room } from '../src/renderer/src/state/groups'
 import { refreshOpenRoomPeople } from '../src/renderer/src/state/roomPeopleRefresh'
+import { setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
+
+/** The dashboard this window shows, as App's useDashboardProfiles sets it. */
+const HOST = 'https://host-a'
 
 const wire = (seq: number, kind: string, payload: Record<string, unknown> = {}, eventId = `e${seq}`) => ({
   room_id: 'r1',
@@ -90,6 +94,7 @@ const poll = async () => {
 }
 
 beforeEach(() => {
+  setDashboardProfilesHost(HOST)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   fake.log = []
   fake.peopleReads = 0
@@ -151,7 +156,7 @@ describe('the open room’s people (Linked Rooms, #4795)', () => {
     fake.peopleOwner = 'Bo'
     fake.holdPeople = false
     await act(async () => {
-      refreshOpenRoomPeople()
+      refreshOpenRoomPeople(HOST)
       await settle()
     })
     expect(fake.peopleReads).toBe(1)
@@ -227,10 +232,21 @@ describe('the open room’s people (Linked Rooms, #4795)', () => {
     expect(fake.peopleReads).toBe(1)
     fake.peopleOwner = 'Ana'
     await act(async () => {
-      refreshOpenRoomPeople()
+      refreshOpenRoomPeople(HOST)
       await settle()
     })
     expect(fake.peopleReads).toBe(2)
     expect(hook.result().whosWho?.people.get('m-pe')?.owner).toBe('Ana')
+  })
+
+  it('keeps its people when a mark is saved on another dashboard', async () => {
+    draw(linked)
+    await settle()
+    expect(fake.peopleReads).toBe(1)
+    await act(async () => {
+      refreshOpenRoomPeople('https://host-b')
+      await settle()
+    })
+    expect(fake.peopleReads).toBe(1)
   })
 })

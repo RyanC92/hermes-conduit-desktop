@@ -25,6 +25,7 @@ import type { Bot } from './bots'
 import { parsePeople, type RoomPerson } from './roomChoices'
 import { ROOM_PEOPLE_PATH } from './roomCopies'
 import { onOpenRoomPeopleRefresh } from './roomPeopleRefresh'
+import { dashboardHost } from './dashboardProfile'
 import { t } from '../../../shared/i18n'
 import { everyWhileVisible } from './visibility'
 import { keepsFor } from './savedHosts'
@@ -305,7 +306,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
 
   useEffect(
     () =>
-      onOpenRoomPeopleRefresh(() => {
+      // Only a mark saved on the dashboard this window shows is this room's news (desktop#2259).
+      onOpenRoomPeopleRefresh(dashboardHost(), () => {
         const control = people.current
         if (control.roomId && linkedRef.current && readPeopleRef.current) schedulePeople(false)
       }),

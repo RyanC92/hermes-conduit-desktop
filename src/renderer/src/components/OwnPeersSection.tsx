@@ -67,13 +67,17 @@ export function OwnPeersSection({ host }: { host: string }) {
     setActionError(null)
     try {
       const marked = await client.set(peer.id, own)
-      if (!alive.current) return
+      if (!alive.current) {
+        // The user left Settings while the save was out: a room that opened meanwhile on this host still reads the mark.
+        refreshOpenRoomPeople(at)
+        return
+      }
       // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
       if (changingSave.current !== save) {
         if (at === current.current) {
           await load(at)
           // The old save's mark is news to the open room only when no newer save owns the switches now.
-          if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople()
+          if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople(at)
         }
         return
       }
@@ -82,12 +86,12 @@ export function OwnPeersSection({ host }: { host: string }) {
       generation.current++
       setLoaded(prior => (prior && prior.key === at ? { key: at, peers: prior.peers.map(p => (p.id === peer.id ? { ...p, own: marked } : p)) } : prior))
       // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
-      refreshOpenRoomPeople()
+      refreshOpenRoomPeople(at)
     } catch (error) {
       if (!alive.current || at !== current.current) return
       if (changingSave.current !== save) {
         await load(at)
-        if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople()
+        if (alive.current && changingSave.current === 0 && at === current.current) refreshOpenRoomPeople(at)
         return
       }
       setActionError(t('Could not change {name}: {reason}', { name: ownPeerName(peer), reason: linksMessage(error) }))
@@ -97,7 +101,7 @@ export function OwnPeersSection({ host }: { host: string }) {
       // The re-read shows the mark saved after all: the error no longer holds, unless a newer save owns it now.
       if (alive.current && changingSave.current === save && at === current.current && reread?.some(p => p.id === peer.id && p.own === own)) {
         setActionError(null)
-        refreshOpenRoomPeople()
+        refreshOpenRoomPeople(at)
       }
     } finally {
       if (changingSave.current === save) {

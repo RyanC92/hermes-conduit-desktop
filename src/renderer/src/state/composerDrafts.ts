@@ -185,7 +185,8 @@ function sameDraft(kept: ComposerDraft | undefined, draft: ComposerDraft): boole
       (a.comment ?? '') === (b.comment ?? '') &&
       (a.source ?? '') === (b.source ?? '') &&
       (a.passage ?? false) === (b.passage ?? false) &&
-      (a.at ?? 0) === (b.at ?? 0))
+      (a.at ?? 0) === (b.at ?? 0) &&
+      (a.threadId ?? '') === (b.threadId ?? ''))
   const sameAttachment = (a: StagedAttachment, b: StagedAttachment) =>
     a === b ||
     (a.id === b.id &&

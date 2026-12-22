@@ -45,6 +45,15 @@ describe('drafts kept across a quit (issue 4311)', () => {
     expect(next.peek(key)).toEqual({ text: 'half a thought', attachments: [picture], quotes: [{ author: 'Furina', text: 'Earlier', comment: 'about this' }] })
   })
 
+  it('brings back a room quote’s thread id in the next launch (desktop#2259)', async () => {
+    const store = windowStore()
+    store.save(key, { text: 'in the thread', attachments: [], quotes: [{ author: 'Ada', text: 'Earlier', threadId: 't1' }] })
+    vi.advanceTimersByTime(1000)
+    await relaunch()
+    const next = windowStore()
+    expect(next.peek(key)?.quotes).toEqual([{ author: 'Ada', text: 'Earlier', threadId: 't1' }])
+  })
+
   it('sends a file’s bytes once, then names it by id', () => {
     const sent: DraftChange[][] = []
     const store = new DraftStore(12, {

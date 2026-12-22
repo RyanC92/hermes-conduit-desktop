@@ -35,6 +35,8 @@ export interface StoredQuote {
   source?: string
   passage?: true
   at?: number
+  /** A room message's thread: a restored quote still replies in that discussion (desktop#2259). */
+  threadId?: string
 }
 
 export interface StoredDraft {
@@ -92,7 +94,8 @@ function cleanQuote(raw: unknown): StoredQuote | null {
     ...(str(q.comment) && q.comment ? { comment: q.comment } : {}),
     ...(str(q.source) && q.source ? { source: q.source } : {}),
     ...(q.passage === true ? { passage: true as const } : {}),
-    ...(q.passage === true && Number.isInteger(q.at) && (q.at as number) > 0 ? { at: q.at as number } : {})
+    ...(q.passage === true && Number.isInteger(q.at) && (q.at as number) > 0 ? { at: q.at as number } : {}),
+    ...(str(q.threadId) && q.threadId ? { threadId: q.threadId } : {})
   }
 }
 

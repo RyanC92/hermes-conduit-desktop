@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DraftStore, chatDraft, claimedDraftKey, draftStoreKey, isEmptyDraft, joinDrafts } from '../src/renderer/src/state/composerDrafts'
+import type { DraftChange } from '../src/shared/composerDrafts'
 import type { WorkspaceReference } from '../src/renderer/src/state/workspaceReferences'
 
 const words = (text: string) => ({ text, attachments: [], quotes: [] })
@@ -92,6 +93,24 @@ describe('composer drafts', () => {
   it('counts a quoted reply or a file as a draft', () => {
     expect(isEmptyDraft(words(''))).toBe(true)
     expect(isEmptyDraft({ text: '', attachments: [], quotes: [{ text: 'quoted' } as never] })).toBe(false)
+  })
+
+  it('keeps a room quote’s thread as part of the draft the disk hears (desktop#2259)', () => {
+    const sent: DraftChange[][] = []
+    const store = new DraftStore(12, {
+      read: () => [],
+      send: changes => {
+        sent.push(changes)
+      }
+    })
+    const quote = { author: 'Ada', text: 'in the thread' }
+    store.save('room', { text: '', attachments: [], quotes: [quote] })
+    store.flush()
+    store.save('room', { text: '', attachments: [], quotes: [{ ...quote, threadId: 't1' }] })
+    store.flush()
+    expect(store.peek('room')?.quotes[0]?.threadId).toBe('t1')
+    expect(sent).toHaveLength(2)
+    expect((sent[1]![0] as Extract<DraftChange, { kind: 'set' }>).draft.quotes).toEqual([{ ...quote, threadId: 't1' }])
   })
 })
 
