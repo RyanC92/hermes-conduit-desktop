@@ -19,9 +19,9 @@ window of their own. Send pictures and files (attach, paste or drop them,
 and click one to preview it before it goes); several pictures in a message
 show as one mosaic, and open full screen with arrows, a strip of thumbnails
 and a grid of all of them,
-pop a chat out into its own window (it opens there again after you quit and
-reopen Conduit), ask from anywhere with Quick Ask, call
-your bot with the phone's voice modes (or from anywhere, in a small window,
+pop a chat or a bot out into its own window (right-click it and choose
+**Open in New Window**; it opens there again after you quit and reopen
+Conduit), ask from anywhere with Quick Ask, call your bot with the phone's voice modes (or from anywhere, in a small window,
 with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
 on the Mac), so approvals and finished replies still reach you as

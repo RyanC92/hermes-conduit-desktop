@@ -143,6 +143,28 @@ describe("a bot's right-click menu does not depend on which dashboard is shown (
     }
   })
 
+  it("offers Open in New Window for a bot with a Bot Chat, and Show Window once it has one", async () => {
+    const open = vi.fn()
+    const windowed = new Set(['far-chat'])
+    const openInWindow = { shown: (b: { botChatId?: string }) => windowed.has(b.botChatId!), open }
+    const own = bot('nahida', 'Nahida', { botChatId: 'own-chat' })
+    const far = bot('furina', 'Furina', { botChatId: 'far-chat' })
+    await draw({ openInWindow, bots: [own, bot('klee', 'Klee')], otherBots: [{ host: FAR, bot: far }] })
+    await openMenu(ownKey)
+    expect(labels()[0]).toBe('Open in New Window')
+    await click(item('window'))
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ botChatId: 'own-chat' }), undefined)
+
+    await openMenu(farKey)
+    expect(labels()[0]).toBe('Show Window')
+    await click(item('window'))
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ botChatId: 'far-chat' }), FAR)
+
+    // A bot that hasn't chatted yet has nothing to move.
+    await openMenu(`${OWN}\u001fklee`)
+    expect(item('window')).toBeNull()
+  })
+
   it("steps a far bot in the group's one order, like this dashboard's bots", async () => {
     const calls = await draw({ mixedOrder: [ownKey, farKey] })
     await openMenu(farKey)

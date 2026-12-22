@@ -32,6 +32,20 @@ describe('the App-side wiring of a bot\'s menu across combined dashboards', () =
     expect(source).toContain('if (botsAutoOpen.current.blocks()) return')
   })
 
+  it("opens a bot's Bot Chat in a window of its own from its menu, and brings that window forward when the bot is picked", () => {
+    const source = squash(app())
+    expect(source).toContain('const pickBot = useCallback(')
+    expect(source).toContain('if (bot.botChatId && chatWindowIds.includes(bot.botChatId) && !waits) void window.conduit.openChatWindow({ id: bot.botChatId,')
+    // Every pick: the bots sidebar, the rail's faces and a workstream's way back to its bot.
+    expect(source).toContain('onOpen: pickBot,')
+    expect(source).toContain('tile.own ? pickBot(tile.bot) : openOtherBot(')
+    expect(source).toContain('pickBot(workBot)')
+    expect(source).toContain('openInWindow: { shown: windowedBot, open: (bot, host = statusUrl) => {')
+    expect(source).toContain('author: bot.title, botChat: true, host })')
+    // A group chat, an editor or another dashboard's chat over the Bot Chat stays up as it moves out.
+    expect(source).toContain("const under = nextBot && (section !== 'chats' || dockedChat) ?")
+  })
+
   it("offers Share with a guest per host and points the sheet at the bot's own host's guest routes", () => {
     const source = squash(app())
     expect(source).toContain('const keptGuestHosts = useKeptGuestHosts(keptHosts, botsListShown)')

@@ -191,6 +191,11 @@ interface Props {
   rooms: Room[] | null;
   canStartRooms: boolean;
   onOpen: (bot: Bot) => void;
+  /**
+   * Open in New Window, in a bot's menu: its Bot Chat in a window of its own, or its window to the front when it has
+   * one (`shown`). `host`: another combined dashboard's bot. A bot with no Bot Chat yet has no such line.
+   */
+  openInWindow?: { shown: (bot: Bot) => boolean; open: (bot: Bot, host?: string) => void };
   onOpenRoom: (room: Room) => void;
   onCreateRoom: (roomId: string, name: string, bots: Bot[]) => Promise<Room>;
   /** Edit Bot, from a bot's right-click menu; `host`: another combined dashboard's bot, whose editor opens there. */
@@ -353,6 +358,7 @@ export function BotsHome({
   rooms,
   canStartRooms,
   onOpen,
+  openInWindow,
   onOpenRoom,
   onCreateRoom,
   onEdit,
@@ -1101,8 +1107,10 @@ export function BotsHome({
     const host = menuHostFor(menu.tile);
     const tileHost = menu.tile?.host ?? hostUrl ?? "";
     const canShare = !!shareWithGuest?.hosts.has(tileHost);
+    const windowable = !!openInWindow && !!menu.bot.botChatId;
     const rows =
       1 +
+      (windowable ? 1 : 0) +
       (canShare ? 1 : 0) +
       (canMove && menu.tile ? 2 : 0) +
       (onAction ? 3 + (canDelete(menu.bot) ? 1 : 0) : 0) +
@@ -1116,6 +1124,11 @@ export function BotsHome({
           top: Math.max(8, Math.min(menu.y, window.innerHeight - 36 * rows)),
         }}
       >
+        {openInWindow && windowable ? (
+          <button role="menuitem" data-bot-menu="window" onClick={() => openInWindow.open(menu.bot, host)}>
+            {openInWindow.shown(menu.bot) ? t("Show Window") : t("Open in New Window")}
+          </button>
+        ) : null}
         <button role="menuitem" data-bot-menu="edit" onClick={() => onEdit(menu.bot, host)}>
           {t("Edit Bot")}
         </button>

@@ -2298,7 +2298,7 @@ function Shell({
    * Open in New Window moves its chat the same way, and the pane closes.
    */
   const popOut = useCallback(
-    async (target: { id: string; profile?: string; title?: string; botChat?: boolean; host?: string; lineageRoot?: string }) => {
+    async (target: { id: string; profile?: string; title?: string; author?: string; botChat?: boolean; host?: string; lineageRoot?: string }) => {
       const far = !!target.host && target.host !== status.url
       const targetProfile = far ? target.profile : (currentBotProfile(target.profile, rosterAll) ?? target.profile)
       // Another dashboard's row brings its own: its window keys the chat's saved Pinned place and category by it (desktop#1467 review).
@@ -2324,7 +2324,13 @@ function Shell({
           : undefined
       // A chat in a tab gives its place to the tab beside it, as closing that tab would.
       const besideTab = onScreen && !nextBot ? dropRenamedChatTabs(tabsRef.current, target).show : undefined
-      if (nextBot) openBot(nextBot)
+      // Popped out from the bots sidebar while a group chat, an editor or another dashboard's chat is over it: that stays.
+      const under = nextBot && (section !== 'chats' || dockedChat) ? { id: nextBot.botChatId ?? null, profile: nextBot.name, title: nextBot.title, botChat: true } : undefined
+      if (under) {
+        setSelected(under)
+        setDocked(current => (current?.over === selected ? { ...current, over: under } : current))
+      }
+      else if (nextBot) openBot(nextBot)
       else if (besideTab) {
         setTabs(current => ({ ...current, active: besideTab.key }))
         setSelected(tabTarget(besideTab))
@@ -2334,18 +2340,20 @@ function Shell({
         id: target.id,
         profile: targetProfile,
         title: target.title,
-        author: bot?.title ?? 'Hermes',
+        author: bot?.title ?? target.author ?? 'Hermes',
         host: target.host ?? status.url,
         ...(target.botChat ? { botChat: true } : {}),
         // What its category is kept under, so a delete from its window unfiles it (issue 3658).
         ...(lineageRoot && lineageRoot !== target.id ? { lineageRoot } : {})
       })
       if (!opened) {
+        const back = { id: target.id, profile: targetProfile, title: target.title, botChat: target.botChat }
+        if (under) setDocked(current => (current?.over === under ? { ...current, over: back } : current))
         if (onScreen)
           setSelected(current =>
             // Back only if nothing else was opened meanwhile.
             (nextBot ? current.id === (nextBot.botChatId ?? null) && sameBotProfile(current.profile, nextBot.name) : current.id === null && current.profile === selected.profile)
-              ? { id: target.id, profile: targetProfile, title: target.title, botChat: target.botChat }
+              ? back
               : current
           )
         // At the limit, say so; otherwise its dashboard went (a sign-out, a switch) as it opened.
@@ -2355,7 +2363,21 @@ function Shell({
       }
       setBeside(current => (current?.id === target.id ? null : current))
     },
-    [roster.bots, rosterAll, sameBotProfile, list.rows, orderedRoster, openBot, selected.id, selected.profile, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds, dropRenamedChatTabs]
+    [roster.bots, rosterAll, sameBotProfile, list.rows, orderedRoster, openBot, selected, section, dockedChat, chat.storedId, status.url, callHere, dockedCalling, docked, chatWindowIds, dropRenamedChatTabs]
+  )
+  /**
+   * A bot picked from the bots sidebar or the rail's faces: one whose Bot Chat has a window of its own brings that
+   * window to the front, as a chat's row does (Eric, 2026-12-22); any other opens here.
+   */
+  const pickBot = useCallback(
+    (bot: Bot) => {
+      // An ask waiting for its Bot Chat needs it here, as selectRow's does.
+      const waits = pendingAsks.current.some(a => sameAsk(a, bot.botChatId ?? null, bot.name))
+      if (bot.botChatId && chatWindowIds.includes(bot.botChatId) && !waits)
+        void window.conduit.openChatWindow({ id: bot.botChatId, profile: bot.name, title: bot.title, author: bot.title, botChat: true })
+      else openBot(bot)
+    },
+    [chatWindowIds, openBot]
   )
   /** A row whose chat has a window of its own brings that window to the front; any other opens here. */
   const selectRow = useCallback(
@@ -3185,6 +3207,7 @@ function Shell({
       ...otherBots.filter(other => windowed(other.bot)).map(other => ({ host: other.host, bot: other.bot }))
     ]
   }, [roster.bots, otherBots, chatWindowIds, seenHost])
+  const windowedBot = (bot: Bot) => !!bot.botChatId && chatWindowIds.includes(bot.botChatId)
   const windowedKeys = useMemo(() => new Set(windowedBots.map(w => botSeenKey(w.host, w.bot.name))), [windowedBots])
   const windowedSeenKey = windowedBots.map(w => `${w.host}\t${w.bot.name}\t${w.bot.lastActive ?? 0}`).join('\n')
   useEffect(() => {
@@ -4680,7 +4703,16 @@ function Shell({
     otherChatsDoing: answering,
     rooms: orderedRooms,
     canStartRooms: groupRooms.capabilities?.supported === true && connected,
-    onOpen: openBot,
+    onOpen: pickBot,
+    openInWindow: {
+      shown: windowedBot,
+      open: (bot, host = statusUrl) => {
+        if (!bot.botChatId) return
+        // The Bot Chat on screen goes by the id it has now, which the roster can be a read behind on.
+        const here = host === statusUrl && selected.botChat && sameBotProfile(selected.profile, bot.name)
+        void popOut({ id: (here && chat.storedId) || bot.botChatId, profile: bot.name, title: bot.title, author: bot.title, botChat: true, host })
+      }
+    },
     onOpenRoom: showRoom,
     onCreateRoom: groupRooms.create,
     // Beside a chat or a group chat, Edit Bot and New Bot open on Bots, and closing goes back.
@@ -4905,7 +4937,7 @@ function Shell({
                 running={runningProfiles}
                 workOf={tile => (tile.own ? botWork.get(tile.bot.name) : otherBotWork.get(keptWorkKey(tile.host, tile.bot.name)))}
                 badgeFor={tileBadge}
-                onOpen={tile => (tile.own ? openBot(tile.bot) : openOtherBot({ host: tile.host, bot: tile.bot }))}
+                onOpen={tile => (tile.own ? pickBot(tile.bot) : openOtherBot({ host: tile.host, bot: tile.bot }))}
               />
             ) : undefined
           }
@@ -5035,8 +5067,9 @@ function Shell({
                         back: !!workBot.botChatId,
                         onClick: () => {
                           if (!workBot.botChatId) return
-                          backToBotChat.current = workBot.botChatId
-                          openBot(workBot)
+                          // In a window of its own, that window comes forward and this chat stays.
+                          if (!chatWindowIds.includes(workBot.botChatId)) backToBotChat.current = workBot.botChatId
+                          pickBot(workBot)
                         }
                       }
                     : undefined
