@@ -11,7 +11,7 @@
  * Change…, Keep or Other takes.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { EXPORT_STOPPED, STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
+import { EXPORT_STOPPED, STUDIO_FPS, clipFrame, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { Compose } from './Compose'
@@ -165,7 +165,7 @@ export function Cut({
     }
   }, [otherSrc])
 
-  const fr = () => Math.round((a.current?.currentTime ?? 0) * fps + 1e-3)
+  const fr = () => clipFrame(a.current?.currentTime ?? 0, fps, total / fps)
   const seekTo = (f: number) => {
     if (!a.current || !src) return
     a.current.currentTime = Math.max(0, Math.min(total - 1, f)) / fps + 0.001

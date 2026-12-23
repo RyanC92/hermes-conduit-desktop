@@ -44,8 +44,23 @@ it.each(['Cut', 'Film'] as const)('keeps the same source frame in %s through a t
     const original = video().src
     expect(original).toContain('original.mp4')
     metadata(original)
+    // A pause in the latter half of frame 48 still shows that frame.
     act(() => {
-      video().currentTime = 48 / 24 // take's render frame 8 + (48 - 24) = 32
+      video().currentTime = 48.75 / 24
+      video().dispatchEvent(new Event('seeked'))
+    })
+    expect(div.querySelector('.timecode')?.getAttribute('title')).toBe('2.000 s · frame 48')
+    act(() => div.querySelector<HTMLButtonElement>('[aria-label="Next frame"]')!.click())
+    expect(video().currentTime).toBeCloseTo(49 / 24 + 0.001, 5)
+    act(() => {
+      video().currentTime = 72 / 24
+      video().dispatchEvent(new Event('timeupdate'))
+    })
+    expect(div.querySelector('.timecode')?.getAttribute('title')).toBe('2.958 s · frame 71')
+    act(() => div.querySelector<HTMLButtonElement>('[aria-label="Previous frame"]')!.click())
+    expect(video().currentTime).toBeCloseTo(70 / 24 + 0.001, 5)
+    act(() => {
+      video().currentTime = 48.75 / 24 // take's render frame 8 + (48 - 24) = 32
       video().dispatchEvent(new Event('timeupdate'))
     })
     await draw(make('trimmed', [{ ...take, in: 20 }, intro]))
@@ -53,7 +68,7 @@ it.each(['Cut', 'Film'] as const)('keeps the same source frame in %s through a t
     await load()
     expect(video().src).toContain('trimmed.mp4')
     metadata(original) // a late event from the previous preview must not consume the pending seek
-    expect(video().currentTime).toBe(2)
+    expect(video().currentTime).toBe(48.75 / 24)
     metadata(video().src)
     expect(video().currentTime).toBeCloseTo(12 / 24 + 0.001, 5) // render frame 32 minus new in 20
     expect(div.querySelector('.timecode')?.getAttribute('title')).toBe('0.500 s · frame 12')
