@@ -34710,7 +34710,7 @@
     "zh-Hant": "需關注的事"
   },
   "Thinking": {
-    "de": "Denkt nach",
+    "de": "Nachdenken",
     "es": "Pensamiento",
     "fr": "Réflexion",
     "id": "Berpikir",
@@ -34718,11 +34718,11 @@
     "ja": "思考",
     "ko": "생각",
     "pl": "Myślenie",
-    "pt-BR": "Pensando",
+    "pt-BR": "Raciocínio",
     "ru": "Размышления",
-    "tr": "Düşünüyor",
-    "zh-Hans": "思考中",
-    "zh-Hant": "思考中"
+    "tr": "Düşünme",
+    "zh-Hans": "思考",
+    "zh-Hant": "思考"
   },
   "Thinking…": {
     "de": "Denkt nach …",

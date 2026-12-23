@@ -217,7 +217,7 @@ export function GuestClassicBar({ owner, bot, turns, send, stop, close }: Props)
         : phase === 'failed' && failedInChat ? t('Call stopped. The reason is in the chat.')
         : phase === 'failed' ? t('Call stopped. Check bot access, host version, microphone and offline speech.')
         : phase === 'listening' ? t('Listening') : phase === 'muted' ? t('Muted') : phase === 'speaking' ? t('Speaking')
-        : phase === 'waiting' ? t('Thinking') : phase === 'download' ? t('Download the speech model') : t('Connecting…')}
+        : phase === 'waiting' ? t('Thinking…') : phase === 'download' ? t('Download the speech model') : t('Connecting…')}
     </div>
     {active && voice.current && <small>{t('Voice')}: {voice.current.name} ({voice.current.lang})</small>}
     {phase === 'download' && <select aria-label={t('Download the speech model')} value={lang} onChange={e => setLang(e.target.value)}>

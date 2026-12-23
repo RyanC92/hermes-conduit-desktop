@@ -450,7 +450,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, home,
       : phase === 'listening'
         ? t('Listening')
         : phase === 'hearing' || phase === 'thinking'
-          ? t('Thinking')
+          ? t('Thinking…')
           : phase === 'speaking'
             ? t('Speaking')
             : phase === 'muted'
