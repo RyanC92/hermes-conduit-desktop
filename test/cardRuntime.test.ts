@@ -83,6 +83,20 @@ describe("an interactive card's code on desktop", () => {
     expect(list(taken.actions)[1]!.label).toBe('Book Ana')
   })
 
+  it('draws a text field its user clears empty, not back at its start', () => {
+    const card = {
+      type: 'composed',
+      state: [{ name: 'note', text: 'Draft' }],
+      code: '',
+      sections: [{ items: [{ kind: 'field', id: 'note', input: 'text', value: 'Draft', bind: [{ to: 'value', expr: 'note' }] }] }]
+    } as Card
+    const answer = ConduitCardRuntime.createCard(card).dispatch({ path: 'sections.0.items.0', value: '' })
+    const field = list(list((answer.card as Card).sections)[0]!.items)[0]!
+    expect(field.value).toBe('')
+    expect(answer.errors ?? []).toEqual([])
+    expect(list(list(checkedCard(card, answer.card).sections)[0]!.items)[0]!.value).toBe('')
+  })
+
   it('keeps its state on the host in the card’s own shape, under its live name or title', () => {
     expect(cardStateKey(counter)).toBe('counter')
     expect(cardStateKey({ ...counter, live: ' Gym\u200B Plan ' } as Card)).toBe('gym plan')
