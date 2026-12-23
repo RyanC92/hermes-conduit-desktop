@@ -398,6 +398,29 @@ function theme(): Record<string, string> {
   }
 }
 
+/** Keep the line being read when xterm changes the viewport's size. Never pin live output or a fullscreen program. */
+function fitTerminal(term: Terminal, fit: FitAddon) {
+  const b = term.buffer.active
+  if (!(b.type === 'normal' && b.viewportY < b.baseY)) {
+    fit.fit()
+    return
+  }
+  const cursor = b.baseY + b.cursorY
+  const mark = term.registerMarker(b.viewportY - cursor)
+  // Widening can merge away the physical row. Remember the start of its logical line as a fallback.
+  let start = b.viewportY
+  while (start > 0 && b.getLine(start)?.isWrapped) start--
+  const logical = start < b.viewportY ? term.registerMarker(start - cursor) : undefined
+  try {
+    fit.fit()
+    const anchor = mark && !mark.isDisposed ? mark : logical
+    if (anchor && !anchor.isDisposed && term.buffer.active.type === 'normal') term.scrollToLine(anchor.line)
+  } finally {
+    mark?.dispose()
+    logical?.dispose()
+  }
+}
+
 export function TerminalView({
   code,
   row,
@@ -564,7 +587,7 @@ export function TerminalView({
     const observer = new ResizeObserver(() => {
       if (host.current?.offsetParent) {
         try {
-          fit.fit()
+          fitTerminal(term, fit)
         } catch {
           // Not laid out yet.
         }
@@ -601,7 +624,7 @@ export function TerminalView({
     const current = view.current
     if (!current || !current.term.options || current.term.options.fontSize === font) return
     current.term.options.fontSize = font
-    if (shown && !away) current.fit.fit()
+    if (shown && !away) fitTerminal(current.term, current.fit)
   }, [font, shown, away])
 
   useEffect(() => {
@@ -609,7 +632,7 @@ export function TerminalView({
     const { term, fit } = view.current
     const frame = requestAnimationFrame(() => {
       try {
-        fit.fit()
+        fitTerminal(term, fit)
       } catch {
         // Not laid out yet.
       }
