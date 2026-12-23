@@ -13,6 +13,7 @@ import { t } from '../../../shared/i18n'
  * any other pin.
  */
 import { copyableReply } from './quote'
+import { isProgressNote } from './transcript'
 import { withoutBoardLines } from './media'
 
 export interface PinnedReply {
@@ -129,7 +130,7 @@ export function newPin(item: PinnableItem, chat: string, profile: string | undef
  */
 export function resolved(pins: PinnedReply[], items: PinnableItem[]): Map<string, string> {
   const result = wholeResolved(pins.filter(p => !p.passage), items)
-  const replies = items.filter(i => i.kind === 'assistant' && !i.commentaryOf)
+  const replies = items.filter(i => i.kind === 'assistant' && !isProgressNote(i))
   for (const pin of pins) {
     if (!pin.passage) continue
     const exact = pin.rowId === null ? undefined : replies.find(r => rowIdOf(r.key) === pin.rowId)
@@ -144,7 +145,7 @@ export function resolved(pins: PinnedReply[], items: PinnableItem[]): Map<string
 function wholeResolved(pins: PinnedReply[], items: PinnableItem[]): Map<string, string> {
   const result = new Map<string, string>()
   if (!pins.length) return result
-  const replies = items.filter(i => i.kind === 'assistant' && !i.commentaryOf)
+  const replies = items.filter(i => i.kind === 'assistant' && !isProgressNote(i))
   const claimed = new Set<string>()
   for (const pin of pins) {
     if (pin.rowId === null) continue

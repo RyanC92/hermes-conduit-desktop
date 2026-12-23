@@ -146,18 +146,19 @@ describe('a card’s fold belongs to its chat (issue 1013)', () => {
     expect(el.querySelector('.review-run')!.textContent).toContain('b first')
   })
 
-  it('does not open a lone step’s own details in the next chat that carries the same row key', () => {
+  it('does not open a lone step in the next chat that carries the same row key', () => {
     const el = host()
+    const head = '.step-run-head'
     show(el, 'a', loneStepChat('a'))
-    const details = () => el.querySelector<HTMLDetailsElement>('.lone-step details.card-details')!
-    act(() => {
-      details().open = true
-    })
-    expect(details().open).toBe(true)
+    expect(el.querySelectorAll('.step-run').length).toBe(1)
+    act(() => el.querySelector<HTMLButtonElement>(head)!.click())
+    expect(el.querySelector('.step-run')!.className).toContain('open')
 
     show(el, 'b', loneStepChat('b'))
-    expect(details().open).toBe(false)
-    expect(el.querySelector('.lone-step')!.textContent).toContain('ls b')
+    expect(el.querySelector('.step-run')!.className).not.toContain('open')
+    act(() => el.querySelector<HTMLButtonElement>(head)!.click())
+    expect(el.querySelector('.step-run')!.textContent).toContain('ls b')
+    expect(el.querySelector('.step-run')!.textContent).not.toContain('ls a')
   })
 
   it('keeps a card open while the chat it belongs to stays, and redraws', () => {

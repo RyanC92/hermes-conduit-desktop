@@ -1,35 +1,119 @@
 /**
  * Runs in a chat, after the phone's ChatStepGroup and ChatReviewRun: a turn's
- * consecutive thinking and tool rows read as one card, folded to "4 steps ·
- * 12s" once the turn is done; consecutive self-improvement reviews read as
- * one line ("5 self-improvement reviews"), folded until opened (#1518).
+ * progress notes, thinking and tool rows read as one worked section, folded
+ * to "Worked for 1m 12s · 4 tools" once the turn is done; consecutive
+ * self-improvement reviews read as one line ("5 self-improvement reviews"),
+ * folded until opened (#1518).
  */
-import type { ReviewItem, ThinkingItem, ToolItem, TranscriptItem } from './transcript'
+import { isProgressNote, type AssistantItem, type ReviewItem, type ThinkingItem, type ToolItem, type TranscriptItem } from './transcript'
 
 export type StepItem = ThinkingItem | ToolItem
+export type WorkItem = StepItem | AssistantItem
+
+export interface WorkRow {
+  type: 'steps'
+  id: string
+  items: WorkItem[]
+  trailing: boolean
+  /** The user message that started this turn, for its elapsed time. */
+  turnKey?: string
+  /** That message's words, seeding its worked sections’ live/history fold keys. */
+  turnPrompt?: string
+  /** The occurrence of this turn's prompt among turns with the same prompt. */
+  turnOrdinal?: number
+  /** This worked section's ordinal among worked sections in its turn. */
+  sectionOrdinal?: number
+  turnStartAt?: number
+  turnEndAt?: number
+  /** Hermes' own turn duration in seconds (`_turnDuration`). */
+  turnDurationS?: number
+}
+
 export type Row =
   | { type: 'item'; item: TranscriptItem }
-  | { type: 'steps'; id: string; items: StepItem[]; trailing: boolean }
+  | WorkRow
   | { type: 'reviews'; id: string; items: ReviewItem[] }
 
-/** A thinking or tool row that joins a run: a clarify reads as its own question, and a board is part of the reply. */
+/** A thinking or tool row that joins a step run: a clarify reads as its own question, and a board is part of the reply. */
 export function isStep(item: TranscriptItem): item is StepItem {
   if (item.kind === 'thinking') return item.text.length > 0
   return item.kind === 'tool' && !item.board && item.name.toLowerCase() !== 'clarify'
 }
 
-/** The rows the transcript draws: runs of two or more steps or reviews as one row each. */
+/** A progress note or a step: the rows one turn's worked section folds. */
+export function isWorkItem(item: TranscriptItem): item is WorkItem {
+  return isStep(item) || (item.kind === 'assistant' && isProgressNote(item) && item.text.trim().length > 0)
+}
+
+function userTurnOrdinals(items: TranscriptItem[]): Map<number, number> {
+  const counts = new Map<string, number>()
+  const ordinals = new Map<number, number>()
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!
+    if (item.kind !== 'user' || item.steer) continue
+    const prompt = item.text.trim()
+    const ordinal = (counts.get(prompt) ?? 0) + 1
+    counts.set(prompt, ordinal)
+    ordinals.set(i, ordinal)
+  }
+  return ordinals
+}
+
+function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number, sectionOrdinal: number, turnOrdinals: ReadonlyMap<number, number>) {
+  let turnKey: string | undefined
+  let turnPrompt: string | undefined
+  let turnOrdinal: number | undefined
+  let turnStartAt: number | undefined
+  for (let i = runStart - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.kind === 'user' && !item.steer) {
+      turnKey = item.key
+      turnPrompt = item.text.trim()
+      turnOrdinal = turnOrdinals.get(i)
+      turnStartAt = item.at
+      break
+    }
+  }
+  let turnEndAt: number | undefined
+  let turnDurationS: number | undefined
+  for (let i = runEnd; i < items.length; i++) {
+    const item = items[i]!
+    if (item.kind === 'user' && !item.steer) break
+    if (item.kind !== 'assistant') continue
+    if (typeof item.turnDuration === 'number' && Number.isFinite(item.turnDuration) && item.turnDuration >= 0) turnDurationS = item.turnDuration
+    if (item.at != null) turnEndAt = turnEndAt == null ? item.at : Math.max(turnEndAt, item.at)
+  }
+  return {
+    ...(turnKey ? { turnKey } : {}),
+    ...(turnPrompt ? { turnPrompt } : {}),
+    ...(turnOrdinal != null ? { turnOrdinal } : {}),
+    sectionOrdinal,
+    ...(turnStartAt != null ? { turnStartAt } : {}),
+    ...(turnEndAt != null ? { turnEndAt } : {}),
+    ...(turnDurationS != null ? { turnDurationS } : {})
+  }
+}
+
+/** The rows the transcript draws: runs of work items or reviews as one row each. */
 export function foldRuns(items: TranscriptItem[]): Row[] {
   const rows: Row[] = []
+  const turnOrdinals = userTurnOrdinals(items)
+  let sectionsInTurn = 0
   let i = 0
   while (i < items.length) {
     const item = items[i]!
-    if (isStep(item)) {
+    if (isWorkItem(item)) {
       let j = i
-      while (j < items.length && isStep(items[j]!)) j++
-      const run = items.slice(i, j) as StepItem[]
-      if (run.length >= 2) rows.push({ type: 'steps', id: run[0]!.key, items: run, trailing: j === items.length })
-      else rows.push({ type: 'item', item })
+      while (j < items.length && isWorkItem(items[j]!)) j++
+      const run = items.slice(i, j) as WorkItem[]
+      rows.push({
+        type: 'steps',
+        id: run[0]!.key,
+        items: run,
+        trailing: j === items.length,
+        ...turnDetails(items, i, j, sectionsInTurn, turnOrdinals)
+      })
+      sectionsInTurn++
       i = j
     } else if (item.kind === 'review') {
       let j = i
@@ -39,6 +123,7 @@ export function foldRuns(items: TranscriptItem[]): Row[] {
       else rows.push({ type: 'item', item })
       i = j
     } else {
+      if (item.kind === 'user' && !item.steer) sectionsInTurn = 0
       rows.push({ type: 'item', item })
       i++
     }
@@ -46,26 +131,41 @@ export function foldRuns(items: TranscriptItem[]): Row[] {
   return rows
 }
 
-/** From the first step's start to the last one's end, in seconds; null without usable times. */
-export function span(steps: StepItem[]): number | null {
+/** From the first work item's start to the last one's end, in seconds; null without usable times. */
+export function span(items: readonly WorkItem[]): number | null {
   let first: number | null = null
   let last: number | null = null
-  for (const step of steps) {
-    if (step.at == null) continue
-    const end = step.at + (step.durationS ?? 0) * 1000
-    first = first === null ? step.at : Math.min(first, step.at)
+  for (const item of items) {
+    if (item.at == null) continue
+    const duration = 'durationS' in item && typeof item.durationS === 'number' ? item.durationS : 0
+    const end = item.at + duration * 1000
+    first = first === null ? item.at : Math.min(first, item.at)
     last = last === null ? end : Math.max(last, end)
   }
   if (first !== null && last !== null) return (last - first) / 1000
-  // No row times: the steps' own durations.
-  const durations = steps.flatMap(s => (s.durationS != null ? [s.durationS] : []))
+  const durations = items.flatMap(item => ('durationS' in item && typeof item.durationS === 'number' ? [item.durationS] : []))
   return durations.length ? durations.reduce((a, b) => a + b, 0) : null
 }
 
-/** When a run's first timed step started, which its line counts up from while the turn runs; null without one. */
-export function runStart(steps: StepItem[]): number | null {
+/** How long a worked section took: Hermes' own turn duration, else the turn's timestamps, else its work rows. */
+export function workedSpan(row: WorkRow): number | null {
+  if (row.turnDurationS != null) return row.turnDurationS
+  if (row.turnStartAt != null && row.turnEndAt != null && row.turnEndAt >= row.turnStartAt) {
+    return (row.turnEndAt - row.turnStartAt) / 1000
+  }
+  return span(row.items)
+}
+
+/** When a running worked section started, for its timer; null without a usable time. */
+export function workedStart(row: WorkRow): number | null {
+  if (row.turnStartAt != null) return row.turnStartAt
+  return runStart(row.items)
+}
+
+/** When a run's first timed work item started; null without one. */
+export function runStart(items: readonly WorkItem[]): number | null {
   let first: number | null = null
-  for (const step of steps) if (step.at != null) first = first === null ? step.at : Math.min(first, step.at)
+  for (const item of items) if (item.at != null) first = first === null ? item.at : Math.min(first, item.at)
   return first
 }
 

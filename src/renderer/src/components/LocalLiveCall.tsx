@@ -5,7 +5,7 @@ import { CALL_ME_WHEN_DONE, CallBacks, callbackScope, chatWork, jobWork, withSes
 import { language, t } from '@shared/i18n'
 import type { PendingRequest } from '@shared/ipc'
 import { stopReading } from '../state/readAloud'
-import type { TranscriptItem } from '../state/transcript'
+import { isProgressNote, type TranscriptItem } from '../state/transcript'
 import { gateway } from '../gateway'
 import { askedQuestionsForCall } from '../state/askedForCalls'
 import { rebaseRequestCount, rebaseSideChatRequest } from '../state/sideChatRequest'
@@ -685,7 +685,7 @@ export function LocalLiveCall({
     closeTurn(id)
   }
 
-  const assistantItems = () => live.current.items.filter((item): item is Extract<TranscriptItem, { kind: 'assistant' }> => item.kind === 'assistant' && !item.commentaryOf)
+  const assistantItems = () => live.current.items.filter((item): item is Extract<TranscriptItem, { kind: 'assistant' }> => item.kind === 'assistant' && !isProgressNote(item))
 
   /** Follows the reply running now: only what it writes from here on is spoken. */
   const followRunning = () => {
@@ -1099,7 +1099,7 @@ export function LocalLiveCall({
     if (!current || ended.current) return
     if (running) current.started = true
     for (const item of items) {
-      if (item.kind !== 'assistant' || item.commentaryOf || current.before.has(item.key)) continue
+      if (item.kind !== 'assistant' || isProgressNote(item) || current.before.has(item.key)) continue
       const said = current.spoken.get(item.key)
       if (said === undefined) {
         // A new paragraph of the reply, after a tool ran.

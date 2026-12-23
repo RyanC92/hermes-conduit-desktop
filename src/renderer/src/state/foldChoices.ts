@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import { isDistinct, runKey } from './stepSummaries'
+import { isStep, type WorkItem } from './runs'
 
 /**
  * The step runs and tool cards the reader opened or closed, per chat, kept while Conduit runs:
@@ -43,9 +44,13 @@ export function thoughtFoldKeys(thought: { key: string; text: string; streaming?
   const rowKey = thought.key
   const words = thought.streaming ? '' : thought.text.trim()
   if (!words) return [rowKey]
+  return [rowKey, `thought:${hashWords(words)}`]
+}
+
+function hashWords(words: string): string {
   let hash = 5381
   for (let i = 0; i < words.length; i++) hash = ((hash << 5) + hash + words.charCodeAt(i)) | 0
-  return [rowKey, `thought:${words.length}:${hash >>> 0}`]
+  return `${words.length}:${hash >>> 0}`
 }
 
 export function foldChoice(chat: string | undefined, keys: string | string[]): boolean | undefined {
@@ -88,9 +93,47 @@ export function noteFoldToggle(chat: string | undefined, keys: string | string[]
   rememberFold(chat, keys, open)
 }
 
-/** A run's key: its first tool call's id (runKey, as its summary is kept), else its first row's key. */
-export function runFoldKeys(rowId: string, steps: Parameters<typeof runKey>[0]): string[] {
-  const id = runKey(steps)
-  // A run that began with thoughts moves its pick to the call's key as a call joins (StepRun).
-  return id ? [`steps:call:${id}`] : [`steps:${rowId}`]
+/**
+ * A worked section's keys: its first distinct tool call's id (runKey, as its summary is kept),
+ * and a section fingerprint from the turn's prompt occurrence, the section's ordinal in that
+ * turn, and its first settled note or thought. Both are the same live and in history, stay local
+ * to the section, and distinguish turns or sections that share the same words. The first row's
+ * key comes last. The section fingerprint stays as an alias when a tool call joins the section.
+ */
+export function runFoldKeys(
+  rowId: string,
+  items: readonly WorkItem[],
+  turnPrompt?: string,
+  turnOrdinal?: number,
+  sectionOrdinal?: number
+): string[] {
+  const keys: string[] = []
+  const id = runKey(items.filter(isStep))
+  if (id) keys.push(`steps:call:${id}`)
+  const section = sectionFingerprint(items, turnPrompt, turnOrdinal, sectionOrdinal)
+  if (section) keys.push(`steps:section:${section}`)
+  keys.push(`steps:${rowId}`)
+  return keys
+}
+
+function sectionFingerprint(
+  items: readonly WorkItem[],
+  turnPrompt?: string,
+  turnOrdinal?: number,
+  sectionOrdinal?: number
+): string | null {
+  for (const item of items) {
+    if (item.kind === 'tool' || item.streaming) continue
+    const text = item.text.trim()
+    if (!text) continue
+    const kind = item.kind === 'thinking' ? 'thought:' : 'note:'
+    const words = [
+      (turnPrompt ?? '').trim(),
+      String(turnOrdinal ?? 1),
+      String(sectionOrdinal ?? 0),
+      `${kind}${text}`
+    ].join('\u0000')
+    return hashWords(words)
+  }
+  return null
 }

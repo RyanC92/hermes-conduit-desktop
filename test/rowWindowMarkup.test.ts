@@ -61,7 +61,7 @@ describe('a running run of steps (issue 1114)', () => {
     expect(folded).toContain('class="step-run"')
     expect(folded).toContain('aria-expanded="false"')
     expect(folded).not.toContain('drawn-child')
-    expect(folded).toContain('2 steps')
+    expect(folded).toContain('2 tools')
     expect(draw(false, true)).toContain('class="step-run open"')
   })
 })

@@ -154,7 +154,7 @@ export function chatSections(config: Row): Section[] {
           key: TOOL_CARDS_OPEN_KEY,
           label: t('Open tool cards'),
           help: t(
-            'Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.'
+            "Always keeps a turn's progress notes, steps and tool details open. While running opens the worked section as Hermes works, then folds it into the worked row when the reply is done; individual tool details stay closed unless you open them. When I open them keeps the section folded until you open it."
           ),
           control: {
             kind: 'options',
