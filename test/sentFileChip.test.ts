@@ -73,6 +73,52 @@ describe('a sent message’s file chip opens what was sent', () => {
   })
 })
 
+describe('a sent message’s file named from the chat’s folder (hermes-conduit 5111)', () => {
+  const NAMED = `.hermes/attachments/${PASTE}`
+
+  async function openedIn(cwd: string | null, answer: { serves: boolean; path?: string | null }) {
+    calls.length = 0
+    const { gateway } = await import('../src/renderer/src/gateway')
+    const http = vi.spyOn(gateway, 'http').mockImplementation((async (_method: string, path: string) => {
+      calls.push(['http', _method, path])
+      if (path.startsWith('/api/plugins/conduit_push/capabilities') || path.includes('/status')) {
+        return { installed: true, capabilities: answer.serves ? ['workspace-resolve-folders'] : [] }
+      }
+      if (path.includes('/workspace/resolve')) return { path: answer.path ?? null, isDirectory: false }
+      return { text: 'stored', dataUrl: 'data:text/plain;base64,c3RvcmVk' }
+    }) as never)
+    const components = '../src/renderer/src/components'
+    const { FileChip } = (await import(/* @vite-ignore */ `${components}/Transcript`)) as { FileChip: never }
+    const { FileLinks } = (await import(/* @vite-ignore */ `${components}/Markdown`)) as { FileLinks: { Provider: never } }
+    const { useLinkOpener } = await import('../src/renderer/src/state/linkOpener')
+    const Chat = () => {
+      const links = useLinkOpener({ cwd, dashboard: 'h', profile: 'default', sessionIds: ['s1'], reveal: () => undefined, notice: () => undefined })
+      return createElement(FileLinks.Provider, { value: links }, createElement(FileChip, { attachment: { kind: 'file', value: NAMED } } as never))
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(Chat)))
+    act(() => host.querySelector<HTMLButtonElement>('button.chip')!.click())
+    await settle()
+    await settle()
+    const read = calls.map(call => String(call[2])).find(path => path.includes('/api/fs/read-text')) ?? ''
+    act(() => root.unmount())
+    http.mockRestore()
+    return new URLSearchParams(read.split('?')[1]).get('path')
+  }
+
+  it('opens where the plugin finds it for the chat', async () => {
+    expect(await openedIn('/srv/work', { serves: true, path: `/srv/work/${NAMED}` })).toBe(`/srv/work/${NAMED}`)
+  })
+
+  it('is joined to the chat’s folder when the plugin can’t say, and read from the home folder otherwise', async () => {
+    expect(await openedIn('/home/me', { serves: false })).toBe(`/home/me/${NAMED}`)
+    expect(await openedIn('/srv/work', { serves: true, path: null })).toBe(`~/${NAMED}`)
+    expect(await openedIn(null, { serves: false })).toBe(`~/${NAMED}`)
+  })
+})
+
 describe('a room message’s file is read from where it is kept', () => {
   it('reads a stored file through the plugin only when it reads any type, else Hermes’ attachment, else nothing', async () => {
     const { roomFileReader } = await import('../src/renderer/src/state/roomPictures')

@@ -184,18 +184,25 @@ async function loadBoards(
 /** Hermes' "session no longer live; retry resume" and "session disconnect interrupt settling". */
 const RESUME_UNSETTLED = [4007, 4009]
 const RESUME_RETRY_MS = [400, 1_200]
+/** The session authority's word for a chat it hasn't got (a 4001). It can be wrong for a moment, so it is asked once more (hermes-conduit 5227). */
+const RESUME_NOT_FOUND = 'not_found'
 
 /**
  * `session.resume`, asked again when Hermes says the chat's live session is
  * between two states (a socket that dropped mid-turn and came straight
- * back can land there): the refusal asks for exactly that.
+ * back can land there): the refusal asks for exactly that. A chat the session
+ * authority says it hasn't got is asked for once more, then the refusal stands.
  */
 async function resumeSettled(params: Record<string, unknown>): Promise<ResumeResult> {
+  let missing = false
   for (const wait of RESUME_RETRY_MS) {
     try {
       return await gateway.rpc<ResumeResult>('session.resume', params)
     } catch (e) {
-      if (!(e instanceof GatewayError) || !RESUME_UNSETTLED.includes(e.code as number)) throw e
+      if (!(e instanceof GatewayError)) throw e
+      const notFound = e.reason === RESUME_NOT_FOUND
+      if (notFound ? missing : !RESUME_UNSETTLED.includes(e.code as number)) throw e
+      missing ||= notFound
       await new Promise(resolve => setTimeout(resolve, wait))
     }
   }

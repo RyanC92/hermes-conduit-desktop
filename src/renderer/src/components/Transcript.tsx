@@ -6,6 +6,7 @@ import { flushSync } from 'react-dom'
 import { cronReportMediaTags, cronReportPreview, joinReplyPictures, livePageBlockKeys, mediaKind, splitReply, withoutBoardLines } from '../state/media'
 import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
+import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
 import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
@@ -21,7 +22,7 @@ import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
 import { drawnRowElement, heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
-import { Markdown, StreamingMarkdown } from './Markdown'
+import { FileLinks, Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
 import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
 import { chatPictures } from '../state/chatPictures'
@@ -611,11 +612,16 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
  * opens it in the viewer, as the phone's chip opens it in Quick Look: from
  * the bytes still here for one this window just sent, otherwise read from the
  * host, with Download. A folder, a picture that wouldn't load and a bare name
- * with nothing to read stay a name.
+ * with nothing to read stay a name. One Hermes named from the chat's folder is
+ * found on the host first, or its read would fail (hermes-conduit 5111).
  */
 export function FileChip({ attachment: a }: { attachment: Attachment }) {
   const profile = useContext(PictureProfile)
+  const links = useContext(FileLinks)
   const [viewing, setViewing] = useState(false)
+  // Kept with the name it was found for: the chip outlives a sent row turning into its stored one.
+  const [found, setFound] = useState<{ value: string; path: string } | null>(null)
+  const path = found?.value === a.value ? found.path : a.value
   const [saving, setSaving] = useState(false)
   const closeViewer = useCallback(() => setViewing(false), [])
   const name = displayName(baseName(a.value))
@@ -632,23 +638,29 @@ export function FileChip({ attachment: a }: { attachment: Attachment }) {
       </span>
     )
   }
+  const open = async () => {
+    if (!a.staged && namedFromChatFolder(a.value)) {
+      setFound({ value: a.value, path: links ? await links.locate(a.value) : sentFileWithoutFolder(a.value) })
+    }
+    setViewing(true)
+  }
   const download = async () => {
     setSaving(true)
     try {
-      sayIfFailed(await saveHostFile(a.value, profile))
+      sayIfFailed(await saveHostFile(path, profile))
     } finally {
       setSaving(false)
     }
   }
   return (
     <>
-      <button className="chip" title={t('Open {name}', { name })} onClick={() => setViewing(true)}>
+      <button className="chip" title={t('Open {name}', { name })} onClick={() => void open()}>
         {label}
       </button>
       {/* FileViewer portals itself (OverWindow). */}
       {viewing ? (
         <FileViewer
-          file={a.staged ? { staged: a.staged } : { path: a.value, profile, saving, onDownload: () => void download() }}
+          file={a.staged ? { staged: a.staged } : { path, profile, saving, onDownload: () => void download() }}
           name={name}
           onClose={closeViewer}
         />

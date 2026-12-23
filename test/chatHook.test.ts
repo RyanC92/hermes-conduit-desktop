@@ -1358,6 +1358,39 @@ describe('/reload-skills (hermes-conduit issue 3695)', () => {
   })
 })
 
+describe('a chat Hermes says it hasn’t got (hermes-conduit 5227)', () => {
+  const refusing = (times: number) => {
+    const conduit = (window as unknown as { conduit: Record<string, unknown> }).conduit
+    const base = conduit.rpcOutcome as (method: string, params: Record<string, unknown>) => Promise<unknown>
+    const asked = { resumes: 0 }
+    conduit.rpcOutcome = (method: string, params: Record<string, unknown>) => {
+      if (method === 'session.resume' && ++asked.resumes <= times) {
+        return Promise.resolve({ ok: false, error: 'session.resume (not_found)', code: 4001, reason: 'not_found' })
+      }
+      return base(method, params)
+    }
+    return asked
+  }
+
+  it('is asked for once more, and opens when it’s there', async () => {
+    const asked = refusing(1)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await vi.waitFor(() => expect(hook.result().chat.liveId).toBe('live-a'), { timeout: 3_000 })
+    expect(asked.resumes).toBe(2)
+  })
+
+  it('stays refused when it isn’t there the second time', async () => {
+    const asked = refusing(99)
+    const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
+    await vi.waitFor(() => expect(asked.resumes).toBe(2), { timeout: 3_000 })
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1_500))
+    })
+    expect(asked.resumes).toBe(2)
+    expect(hook.result().chat.liveId).toBeFalsy()
+  })
+})
+
 describe("a refused send's turn-surface report (#899)", () => {
   it('is forgotten under the chat it was made in when a send that resumed a reaped runtime is refused', async () => {
     const discarded: unknown[] = []
