@@ -1,3 +1,5 @@
+import { dashboardHost } from './dashboardProfile'
+import { keepRoomLog, keptRoomLog } from './keptRoomLogs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { ROOM_POLL_MS, mergeEvents, type DriverStatus, type RoomEvent } from './groups'
@@ -181,6 +183,8 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
   const [error, setError] = useState<string | null>(null)
   const [you, setYou] = useState<string | undefined>(undefined)
   const cursor = useRef(0)
+  /** The room `events` is drawn for, by its dashboard. */
+  const drawn = useRef<string | null>(null)
   const ticket = useRef(0)
   const [outbox, setOutbox] = useState<CopyOutgoing[]>([])
   const [posts, setPosts] = useState<Record<string, RoomPost>>({})
@@ -216,7 +220,10 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    setEvents([])
+    // As a hosted room's (useRoom): what it had shows at once, and the one already drawn keeps all of it through a drop.
+    const key = `${dashboardHost()}\n${roomId ?? ''}`
+    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : [])
+    drawn.current = key
     setError(null)
     setYou(undefined)
     setOutbox([])
@@ -244,6 +251,10 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
       void readPosts(roomId, mine).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, refreshCopies, readPosts])
+
+  useEffect(() => {
+    if (roomId) keepRoomLog(dashboardHost(), 'copy', roomId, events)
+  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A post the log now holds, at the seq the host gave it, is no longer waiting.
   useEffect(() => {

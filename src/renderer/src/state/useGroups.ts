@@ -26,6 +26,7 @@ import { parsePeople, type RoomPerson } from './roomChoices'
 import { ROOM_PEOPLE_PATH } from './roomCopies'
 import { onOpenRoomPeopleRefresh } from './roomPeopleRefresh'
 import { dashboardHost } from './dashboardProfile'
+import { keepRoomLog, keptRoomLog } from './keptRoomLogs'
 import { t } from '../../../shared/i18n'
 import { everyWhileVisible } from './visibility'
 import { keepsFor } from './savedHosts'
@@ -215,6 +216,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   const [pending, setPending] = useState<PendingSend[]>([])
   const [whosWho, setWhosWho] = useState<{ roomId: string; people: Map<string, RoomPerson> } | null>(null)
   const cursor = useRef(0)
+  /** The room `events` is drawn for, by its dashboard. */
+  const drawn = useRef<string | null>(null)
   const ticket = useRef(0)
   /** Each approval's answer: on its way, sent, or failed with why; kept by the approval's id. */
   const [answers, setAnswers] = useState<Record<string, RoomApprovalAnswer>>({})
@@ -367,7 +370,11 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
-    setEvents([])
+    // What the room had read shows at once and the log is read over it. The room already drawn keeps all
+    // it has through a drop, which can be more than what's kept of a room that was left.
+    const key = `${dashboardHost()}\n${roomId ?? ''}`
+    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : [])
+    drawn.current = key
     setPending([])
     setError(null)
     setAnswers({})
@@ -390,6 +397,11 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
       void Promise.all([readLog(roomId, mine), readState(roomId, mine)]).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, readState, retryPeopleOnPoll])
+
+  // Kept as they come, under the room they were read for: `events` never holds another room's past the open above.
+  useEffect(() => {
+    if (roomId) keepRoomLog(dashboardHost(), 'room', roomId, events)
+  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reading an already-linked room on open, or a room that becomes linked on a poll, reads who's who.
   // Events already on hand are covered by that first read, so a roster trigger at the same time coalesces with it.

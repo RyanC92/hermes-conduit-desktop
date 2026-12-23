@@ -5,6 +5,7 @@ import { keptCapabilities, keptInvites } from './useRoomInvites'
 import { keptRoomsByHost } from './keptHosts'
 import { forgetAvatarHosts } from './useBots'
 import { forgetSavedTranscriptHosts } from './savedTranscripts'
+import { forgetRoomLogHosts } from './keptRoomLogs'
 import { forgetTranscriptHosts } from './transcriptCache'
 import { setSavedHosts } from './savedHosts'
 
@@ -16,5 +17,6 @@ export function forgetHostCaches(hosts: readonly string[]): void {
   }
   forgetAvatarHosts(hosts)
   forgetTranscriptHosts(hosts)
+  forgetRoomLogHosts(hosts)
   void forgetSavedTranscriptHosts(hosts)
 }

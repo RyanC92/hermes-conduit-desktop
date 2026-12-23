@@ -63,6 +63,11 @@ describe('chats saved on this computer', () => {
     expect(kept?.items.map(i => i.key)).toEqual(['c', 'd'])
   })
 
+  it('leave out a row too long on its own, and keep the rest', () => {
+    const kept = chatToSave({ running: false, items: [reply('one', 'a'), reply('x'.repeat(SAVED_CHAT_CHARS), 'b')] })
+    expect(kept?.items.map(i => i.key)).toEqual(['a'])
+  })
+
   it('let the chat saved longest ago go past the limit, on its own dashboard only', async () => {
     await saveTranscript('there', undefined, state('there'), B)
     for (let i = 0; i <= SAVED_CHATS; i++) {

@@ -2500,6 +2500,8 @@ function Shell({
         if (patch === null) forgetChatCategory(status.url ?? '', row, categoriesHttp)
         // And the copy kept on this computer.
         if (patch === null) for (const id of new Set([row.id, openedAs ?? row.id])) void forgetSavedTranscript(id, row.profile, status.url ?? '')
+        // The open chat's was kept under the profile useChat was given, which can differ from its row's.
+        if (patch === null && openedAs) void forgetSavedTranscript(openedAs, selectedProfile, status.url ?? '')
         // And its saved Pinned place, here and in the combined order (desktop#1438).
         if (patch === null && row.pinned) dropFromSavedOrder(status.url ?? '', row, prefsHttp)
       } catch (e) {
@@ -2513,7 +2515,7 @@ function Shell({
       setProjectsChanged(n => n + 1)
       return true
     },
-    [list, selected.id, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
+    [list, selected.id, selected.profile, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
   )
   /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
   const pinOtherChat = useCallback(async (row: OtherChatRow): Promise<boolean> => {

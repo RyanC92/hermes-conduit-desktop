@@ -3,9 +3,10 @@ import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { renderHook, settle } from './hookHarness'
 import { useChat } from '../src/renderer/src/state/useChat'
+import { addChatNote } from '../src/renderer/src/state/chatNotes'
 import { memoryLargeStore } from '../src/renderer/src/state/keptLarge'
 import { saveTranscript, savedTranscript, setSavedChatStore } from '../src/renderer/src/state/savedTranscripts'
-import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
+import { forgetTranscripts, keyOf } from '../src/renderer/src/state/transcriptCache'
 import type { TranscriptItem } from '../src/renderer/src/state/transcript'
 
 const HOST = 'https://h'
@@ -54,6 +55,17 @@ describe('chats while Hermes can’t be reached (mcchung52, 2026-12-22)', () => 
     hook.rerender({ id: 's2', connected: true })
     expect(texts(hook)).toEqual(['words of s2'])
     await until(() => texts(hook)[0] === 'newer words', 'the read after the drop')
+    hook.unmount()
+  })
+
+  it('draw a note that came after the chat was left', async () => {
+    const hook = open({ id: 'n1', connected: true })
+    await until(() => texts(hook).length === 1, 'the first chat')
+    hook.rerender({ id: 'n2', connected: true })
+    await until(() => texts(hook)[0] === 'words of n2', 'the second chat')
+    addChatNote(keyOf('n1', undefined, HOST), { text: 'the background answer', format: 'markdown' })
+    hook.rerender({ id: 'n1', connected: false })
+    expect(texts(hook)).toEqual(['words of n1', 'the background answer'])
     hook.unmount()
   })
 

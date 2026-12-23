@@ -758,8 +758,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     if (!connected) {
       // The chat that was open stays drawn through a drop; another one picked meanwhile draws what was
       // kept of it here, or else saved on this computer. The resume once connected replaces it.
-      if (drawn.current !== storedId || !transcriptRef.current.items.length)
-        dispatch({ type: 'reset', state: keptTranscript(storedId, profile, host) ?? emptyTranscript })
+      if (drawn.current !== storedId || !transcriptRef.current.items.length) {
+        const kept = keptTranscript(storedId, profile, host)
+        dispatch({ type: 'reset', state: kept ? withChatNotes(kept, chatNotes(keyOf(storedId, profile, host))) : emptyTranscript })
+      }
       drawn.current = storedId
       dropped.current = storedId
       if (transcriptRef.current.items.length) return

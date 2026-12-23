@@ -59,7 +59,11 @@ function withoutBytes(item: TranscriptItem): TranscriptItem {
 export function chatToSave(state: TranscriptState): { items: TranscriptItem[]; plan?: TranscriptState['plan'] } | null {
   const copy = standIn(state)
   if (!copy) return null
-  const sized = copy.items.map(item => withoutBytes(item)).map(item => ({ item, chars: JSON.stringify(item).length }))
+  // A row too long for the copy on its own (a pasted log) is left out, so the rest of the chat is still kept.
+  const sized = copy.items
+    .map(item => withoutBytes(item))
+    .map(item => ({ item, chars: JSON.stringify(item).length }))
+    .filter(row => row.chars <= SAVED_CHAT_CHARS)
   let from = sized.length
   for (let chars = 0; from > 0; from--) {
     chars += sized[from - 1]!.chars
