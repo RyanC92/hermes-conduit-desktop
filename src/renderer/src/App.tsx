@@ -2864,6 +2864,13 @@ function Shell({
       ? selected.title
       : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
 
+  // The main window is named for the chat it shows, so window-title tools (time trackers, the window list) can tell chats apart.
+  const windowChatTitle = section === 'chats' ? (dockedChat ? cleanTitle(dockedChat.title ?? '') : title) : ''
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    document.title = windowChatTitle ? `${windowChatTitle} · Conduit` : 'Conduit'
+  }, [windowChatTitle])
+
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
   const menuItemsFor = (row: ChatRow, more?: { skip?: Array<keyof ChatMenuSteps>; excludingProject?: string; folder?: string }) => {
     // A pinned chat put in a category leaves Pinned, as the list does it (issue 1238). A made row (`skip` has pin) doesn't
