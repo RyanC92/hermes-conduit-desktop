@@ -10,7 +10,20 @@ import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
 import { afterReply, continuousConversation, isClassicEndCommand, pushToTalk } from '../state/classicVoice'
 import { spokenBrief, type CallBrief } from '../state/callBrief'
+import { SelfStartedTurns } from '../state/selfStartedTurns'
+import type { TranscriptItem, TurnEnd } from '../state/transcript'
 import { Icon } from './icons'
+
+/** A chat whose turns the call follows. */
+export interface CallTurns {
+  items: readonly TranscriptItem[]
+  running: boolean
+  /** Counts its finished turns. */
+  turnsDone: number
+  turnEnd?: TurnEnd
+  /** Its history is still opening. */
+  loading?: boolean
+}
 
 interface Props {
   profile?: string
@@ -23,6 +36,10 @@ interface Props {
   turnsDone: number
   /** The chat's newest reply, spoken when its turn ends. */
   lastReply: string | null
+  /** The call's chat: a turn there nobody asked for is said at the next quiet moment. */
+  home?: CallTurns
+  /** The side chat of it the call talks in instead, if any: its own such turns are said too. */
+  side?: CallTurns
   /** The turn's error notice when it wrote no reply: shown on the call, since a side chat's isn't drawn. */
   lastFailure?: string | null
   /** Stops the running reply. */
@@ -36,6 +53,42 @@ interface Props {
   brief?: CallBrief | null
 }
 
+/** Self-started replies kept for a quiet moment, as the phone keeps them (maximumPendingChatContext). */
+const MAX_WAITING_REPLIES = 3
+
+/**
+ * Calls `onEnd` as each turn Hermes started itself in `chat` ends, with its reply (null when it was stopped, failed or
+ * said nothing) and the chat's count of finished turns. Keep it above any effect that takes a turn's end for the
+ * answer to a request: effects run in order.
+ */
+function useSelfStartedTurns(chat: CallTurns | undefined, onEnd: (reply: string | null, count: number) => void) {
+  const turns = useRef<SelfStartedTurns | null>(null)
+  const counted = useRef(0)
+  /** A turn's end shows before it's counted: until then its rows aren't idle ones. */
+  const open = useRef(false)
+  useEffect(() => {
+    if (!chat || chat.loading) {
+      turns.current = null
+      return
+    }
+    if (!turns.current) {
+      turns.current = new SelfStartedTurns(chat.items, chat.running)
+      counted.current = chat.turnsDone
+      open.current = chat.running
+      return
+    }
+    if (counted.current !== chat.turnsDone) {
+      counted.current = chat.turnsDone
+      open.current = chat.running
+      const ended = turns.current.end(chat.items, chat.turnEnd)
+      if (ended.self) onEnd(ended.reply, chat.turnsDone)
+      return
+    }
+    if (chat.running) open.current = true
+    else if (!open.current) turns.current.idle(chat.items)
+  }, [chat?.items, chat?.running, chat?.turnsDone, chat?.loading])
+}
+
 /**
  * A Classic voice call in the open chat, as the phone's Classic mode: it
  * listens until you stop talking, sends what Hermes heard as your message,
@@ -44,7 +97,7 @@ interface Props {
  * microphone button held down; with Continuous Conversation off, the call
  * waits after each reply for you to start the next turn (classicVoice.ts).
  */
-export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastFailure, onStop, onEnd, modeMenu, pictureControls, brief = null }: Props) {
+export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, home, side, lastFailure, onStop, onEnd, modeMenu, pictureControls, brief = null }: Props) {
   const recorder = useRecorder()
   const host = useContext(SummaryHost)
   const [phase, setPhase] = useState<CallPhase>('starting')
@@ -71,6 +124,12 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
   const holding = useRef(false)
   /** Why Hermes called is still to be said, before the reply that was running as the call opened. */
   const briefOwed = useRef(false)
+  /** Replies of turns Hermes started itself, waiting for a quiet moment. */
+  const waitingReplies = useRef<string[]>([])
+  const [repliesQueued, setRepliesQueued] = useState(0)
+  /** The chat's count of finished turns as one of those ended: it never answers the call's request. */
+  const selfStarted = useRef<number | null>(null)
+  const sayWaitingNow = useRef<() => void>(() => undefined)
 
   const listen = async () => {
     if (ended.current || (capture.current && !capture.current.claimed)) return
@@ -147,7 +206,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       // Held down, a pause never ends the turn; letting go does (or the longest turn).
       if (step.done && (!holdToTalk || elapsedNow.current >= MAX_TURN_S)) {
         void finishNow.current()
-      }
+      } else if (waitingReplies.current.length) sayWaitingNow.current()
     })
     return () => {
       unsubscribe()
@@ -269,9 +328,43 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, lastF
       })
   }
 
+  const keepReply = (reply: string) => {
+    waitingReplies.current = [...waitingReplies.current, reply].slice(-MAX_WAITING_REPLIES)
+    setRepliesQueued(n => n + 1)
+  }
+  useSelfStartedTurns(home, (reply, count) => {
+    if (!side) selfStarted.current = count
+    if (reply) keepReply(reply)
+  })
+  useSelfStartedTurns(side, (reply, count) => {
+    selfStarted.current = count
+    if (reply) keepReply(reply)
+  })
+
+  // A turn Hermes started itself (a background agent finished) is said once nobody talks: never over the user, whose
+  // words go first, nor over another reply (hermes-conduit issue 5271). Any sound counts as talking until it has
+  // passed, since speech is only told from a noise after a moment.
+  const sayWaiting = () => {
+    const quiet = phase === 'listening' ? !voice.current.heard && !voice.current.loudAt && !capture.current?.claimed : phase === 'ready'
+    if (!quiet || holding.current || ended.current) return
+    let words = ''
+    while (!words && waitingReplies.current.length) words = spokenText(waitingReplies.current.shift()!)
+    if (!words) return
+    capture.current = null
+    recorder.cancel()
+    sayLine(words)
+  }
+  sayWaitingNow.current = sayWaiting
+  useEffect(sayWaiting, [phase, repliesQueued])
+
   // The reply's turn ended: speak it, then listen.
   useEffect(() => {
     if (phase !== 'thinking' || waitingFrom.current === null || turnsDone === waitingFrom.current || running) return
+    // That turn was Hermes' own, its reply (if any) said later: the request's is still to come.
+    if (selfStarted.current === turnsDone) {
+      waitingFrom.current = turnsDone
+      return
+    }
     waitingFrom.current = null
     const owed = briefOwed.current && brief ? spokenBrief(brief) : ''
     briefOwed.current = false

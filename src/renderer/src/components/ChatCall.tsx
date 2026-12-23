@@ -712,6 +712,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
 
   // A call's transcript and last reply: a call draws them as they stream, so only a call reads them every frame.
   const items = useTranscriptValue(store, state => (calling ? state.items : null)) ?? NO_ITEMS
+  const turnEnd = useTranscriptValue(store, state => (calling ? state.turnEnd : undefined))
   const homeReply = useTranscriptValue(store, state => (calling ? settledReplyOf(state.items) : null))
   const homeReadable = useTranscriptValue(store, state => (calling ? readableReplyOf(state.items) : null))
   // While a live call is kept with the Bot Chat, the hidden work-update turns it draws are queued for the model.
@@ -729,6 +730,7 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   // A side chat call hears its replies from the side chat, and starts knowing its home.
   const sideStore = sideData?.store ?? EMPTY_SIDE_STORE
   const sideItems = useTranscriptValue(sideStore, state => (calling && side ? state.items : null)) ?? NO_ITEMS
+  const sideTurnEnd = useTranscriptValue(sideStore, state => (calling && side ? state.turnEnd : undefined))
   const sideReply = useTranscriptValue(sideStore, state => (calling && side ? settledReplyOf(state.items) : null))
   const sideReadable = useTranscriptValue(sideStore, state => (calling && side ? readableReplyOf(state.items) : null))
   const lastReply = side ? sideReply : homeReply
@@ -885,6 +887,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         running={side ? sideRunning : running}
         turnsDone={side ? sideTurnsDone : turnsDone}
         lastReply={lastReply}
+        home={{ items, running, turnsDone, turnEnd, loading: chatLoading }}
+        side={side ? { items: sideItems, running: sideRunning, turnsDone: sideTurnsDone, turnEnd: sideTurnEnd, loading: sideData?.loading ?? true } : undefined}
         lastFailure={lastFailure}
         onStop={side ? () => sideData?.stop() : onStop}
         onEnd={end}

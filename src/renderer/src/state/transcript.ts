@@ -536,7 +536,12 @@ export function reviewFromText(raw: string, unprefixed = false): { summary: stri
   return { summary, details, body }
 }
 
+/** How a turn ended: `cut` when it was stopped or failed, so what it had written is no reply. */
+export type TurnEnd = 'finished' | 'cut'
+
 export interface TranscriptState {
+  /** How the newest turn ended, from its own events; unset while one runs, or when only a read said it was over. */
+  turnEnd?: TurnEnd
   items: TranscriptItem[]
   running: boolean
   /** The running turn's latest status line (`status.update`). */
@@ -1017,7 +1022,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // reply that named it (issue 550).
       const items = promotePending(state.items)
       const admission = event.admission_id ?? str(payload.admission_id)
-      const started = { ...state, running: true, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission }
+      const started = { ...state, running: true, turnEnd: undefined, status: undefined, items, turnFrom: items.length, turnAt: Date.now(), turnAdmission: admission }
       if (admission) return releaseHeld(started, admission)
       // `hermes dashboard` relays a forwarded message's own turn without naming it: the oldest held one
       // (liveWork.ts). The Webapp names every turn's admission, so this never guesses there.
@@ -1165,7 +1170,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       } else if (status === 'interrupted') {
         items = [...items, { kind: 'notice', key: nextKey('n'), text: t('Stopped'), tone: 'info' }]
       }
-      return { ...state, items, running: false, status: undefined, turnFrom: undefined, turnAt: undefined, newestUndrawn: drew ? undefined : true }
+      // An interrupt already said this turn was stopped: the complete that follows may not name it.
+      const turnEnd: TurnEnd = state.turnEnd === 'cut' || status === 'error' || status === 'interrupted' ? 'cut' : 'finished'
+      return { ...state, items, running: false, turnEnd, status: undefined, turnFrom: undefined, turnAt: undefined, newestUndrawn: drew ? undefined : true }
     }
     case 'message.reaction': {
       // The agent reacted (or a reaction changed elsewhere): the row's whole list. A live reply
@@ -1208,17 +1215,19 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     case 'session.interrupted': {
       // As at a turn's end: a stopped turn's tools aren't running any more, so the next turn's call under the same
       // id draws its own card.
-      const items = seal(state.items)
+      const stopped = state.running || state.turnFrom !== undefined
+      // The stopped turn took its prompt, as at `message.complete`.
+      const items = seal(stopped ? confirmPending(state.items, state.turnFrom) : state.items)
       // A turn stopped before it drew a reply leaves none of its own to name, as at `message.complete`: naming the
       // earlier turn's reply as "the newest" lands a reaction on the stopped turn's stored row (issue 1097).
       // Only a turn still open here has anything to recompute: a duplicate or late interrupt, after
       // `message.complete` cleared `turnFrom` and set the flag, must leave it as the turn's end set it.
       // `turnFrom` stays, since a `message.complete` for this same stop can still follow and needs where the turn began.
-      const stopped = state.running || state.turnFrom !== undefined
       const drew = stopped && drewSinceTurn(items, state.turnFrom)
       return {
         ...state,
         running: false,
+        turnEnd: stopped ? 'cut' : state.turnEnd,
         status: undefined,
         turnAt: undefined,
         newestUndrawn: stopped ? (drew ? undefined : true) : state.newestUndrawn,
