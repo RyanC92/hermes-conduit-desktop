@@ -70,7 +70,7 @@ export function workFlags(items: readonly TranscriptItem[], running = false): bo
     const words = item.text.trim().length > 0
     const next = items[i + 1]
     const introduces = next?.kind === 'tool' && !isStep(next)
-    flags[i] = words && (!!item.commentaryOf || (!!item.interim && answered && !introduces))
+    flags[i] = words && !introduces && (!!item.commentaryOf || (!!item.interim && answered))
     if (words && !flags[i]) answered = true
   }
   return flags

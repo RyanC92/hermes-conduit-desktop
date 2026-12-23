@@ -250,4 +250,25 @@ describe('folding a turn behind its worked row', () => {
     live = applyEvent(live, { type: 'message.interim', payload: { text: 'Looking now.', already_streamed: true } })
     expect(live.items[0]).toMatchObject({ kind: 'assistant', interim: 'streamed' })
   })
+
+  it('keeps saved commentary leading into a question out', () => {
+    const items = fromHistory([
+      { role: 'user', content: 'Book it', row_id: 1 },
+      { role: 'assistant', content: '', display_commentary: ['One thing first.'], row_id: 2 },
+      { role: 'tool', name: 'clarify', tool_call_id: 'c1', row_id: 3 },
+      { role: 'assistant', content: 'Booked.', row_id: 4 }
+    ] as never[])
+    expect(items.map(i => i.kind)).toEqual(['user', 'assistant', 'tool', 'assistant'])
+    expect(foldRuns(items, { foldNotes: true }).map(r => r.type)).toEqual(['item', 'item', 'item', 'item'])
+  })
+
+  it('counts the whole turn when its reply was said before its last tools', () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    let live = applyEvent(emptyTranscript, { type: 'message.start' })
+    live = applyEvent(live, { type: 'message.interim', payload: { text: 'All clear.', already_streamed: false } })
+    live = applyEvent(live, { type: 'tool.start', payload: { tool_id: 'c1', name: 'todo' } })
+    vi.advanceTimersByTime(72_000)
+    live = applyEvent(live, { type: 'message.complete', payload: { text: 'All clear.' } })
+    expect(live.items.find(i => i.kind === 'assistant')).toMatchObject({ text: 'All clear.', turnDuration: 72 })
+  })
 })
