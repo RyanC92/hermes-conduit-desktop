@@ -35,6 +35,7 @@ describe('pinned replies', () => {
   it('keeps a reply’s start on one line, and labels trimmed', () => {
     expect(excerptOf('  First line\n\n  second   line ')).toBe('First line second line')
     expect(excerptOf('x'.repeat(400))).toHaveLength(280)
+    expect(excerptOf('Here:\n```ui\n<Card title="Bagels">\n</Card>\n```')).toBe('Here: 🗂 Bagels')
 
     // A reply that is only a board line still gets a stable excerpt, so a pin made
     // before its row id exists can be found again (issue 526).

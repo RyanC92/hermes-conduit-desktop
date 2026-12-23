@@ -20,7 +20,7 @@ describe("a dashboard's card tap capabilities", () => {
     const hook = renderHook(({ connected }: { connected: boolean }) => useCardTapCapabilities(connected, 'https://a'), { connected: true })
     await settle()
     expect(gatewayHttp).toHaveBeenCalledTimes(1)
-    expect(hook.result()).toEqual({ taps: true, drops: true, states: true })
+    expect(hook.result()).toEqual({ taps: true, drops: true, states: true, written: false })
     // Another caller's read of the same version asks nothing more.
     await askPluginStatus(async () => status('0.300.0'))
     await settle()

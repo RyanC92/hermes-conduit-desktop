@@ -36,6 +36,7 @@ import { replySelection } from '../state/replySelection'
 import { blockquote, copyableReply, excerpt, givenBackSource, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
+import { ReplyCardView } from './ReplyCard'
 import { LivePageCard } from './LivePages'
 import { placeBoards, sameBoards, withCurrentLiveCards, type PlacedBoard } from '../state/boards'
 import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } from '../state/display'
@@ -796,6 +797,9 @@ export const Reply = memo(function Reply({
           <Text key={i} text={block.text} />
         ) : block.kind === 'board' ? (
           <PlacedBoardView key={block.id} board={boards?.find(board => board.id === block.id)} />
+        ) : block.kind === 'card' ? (
+          // Keyed by which of the reply's cards it is, so one still being written stays mounted, its values with it.
+          <ReplyCardView key={`card:${blocks.slice(0, i).filter(before => before.kind === 'card').length}`} markup={block.markup} complete={block.complete || !streaming} />
         ) : block.kind === 'preview' ? (
           <PagePreview key={i} path={block.path} name={baseName(block.path)} fallback={<FileCard path={block.path} />} />
         ) : block.kind === 'livePage' ? (

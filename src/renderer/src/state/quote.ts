@@ -17,6 +17,7 @@
 import { splitReply, withoutBoardLines, withoutDrawnCards } from './media'
 import { replyMarkdown, type MarkdownNode } from './replyMarkdown'
 import { remarkHtmlTags } from './htmlInReplies'
+import { fencedCard } from './replyCardBlocks'
 
 /** Protocol text, not translated: Hermes and its model read it, and every Conduit parses it. */
 export const REPLY_MARKER = '[Replying to your earlier message]'
@@ -128,7 +129,7 @@ export function copyableReply(text: string): string {
   return splitReply(withoutBoardLines(text))
     // `splitReply` is called without board ids here, so no board block can appear;
     // the branch only keeps the union exhaustive.
-    .map(block => (block.kind === 'markdown' ? block.text.trim() : block.kind === 'board' || block.kind === 'livePage' ? '' : block.kind === 'page' ? block.html : block.path))
+    .map(block => (block.kind === 'markdown' ? block.text.trim() : block.kind === 'board' || block.kind === 'livePage' ? '' : block.kind === 'page' ? block.html : block.kind === 'card' ? fencedCard(block.markup) : block.path))
     .filter(Boolean)
     .join('\n\n')
 }

@@ -10,6 +10,7 @@ import { gateway } from '../gateway'
 import type { BusyMode } from './busyMode'
 import { withSpokenCards } from './desktopCards'
 import { withPagesSaid } from './htmlInReplies'
+import { withReplyCardsSaid } from './replyCardBlocks'
 import { applyCorrections, vocabularyReady } from './dictationVocabulary'
 
 /** The file name a voice message gets, as the phone names it, so the chat shows it as one. */
@@ -111,9 +112,12 @@ export async function heardWords(live: Promise<string | null> | undefined, uploa
   return applyCorrections(words.trim())
 }
 
-/** A reply as Hermes' speech says it: the words, without Markdown's marks, code, tags or links' addresses; a page said to be one. */
+/** What speech says for a card a reply wrote: that it's there, and what it's called. */
+const writtenCardSaid = (title: string | null) => (title ? `${t('(There’s a card here.)')} ${title}.` : t('(There’s a card here.)'))
+
+/** A reply as Hermes' speech says it: the words, without Markdown's marks, code, tags or links' addresses; a page or a card said to be one. */
 export function spokenText(markdown: string): string {
-  return withPagesSaid(withSpokenCards(markdown), t('(There’s a page here.)'))
+  return withPagesSaid(withSpokenCards(withReplyCardsSaid(markdown, writtenCardSaid)), t('(There’s a page here.)'))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')

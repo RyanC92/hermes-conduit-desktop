@@ -4619,6 +4619,21 @@
     "zh-Hans": "卡号",
     "zh-Hant": "卡號"
   },
+  "Card": {
+    "de": "Karte",
+    "es": "Tarjeta",
+    "fr": "Carte",
+    "id": "Kartu",
+    "it": "Scheda",
+    "ja": "カード",
+    "ko": "카드",
+    "pl": "Karta",
+    "pt-BR": "Cartão",
+    "ru": "Карточка",
+    "tr": "Kart",
+    "zh-Hans": "卡片",
+    "zh-Hant": "卡片"
+  },
   "Card {number}": {
     "de": "Karte {number}",
     "es": "Tarjeta {number}",

@@ -287,6 +287,11 @@ export class CardStateSaver {
     private readonly after = SAVE_AFTER_MS
   ) {}
 
+  /** Nothing here waits to reach the host, or is on its way. */
+  get isSettled(): boolean {
+    return !this.waiting && !this.inFlight
+  }
+
   /** The newest state to keep (`written` is its entries written out); saved a second from now. */
   want(state: unknown, written: string): void {
     this.clearTimer()
@@ -355,31 +360,81 @@ export interface CardProgram {
   run: (path: string) => Promise<void>
 }
 
-/** Runs a card's code while it's on screen, in this chat, saving its state on the chat's dashboard. */
-export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
+/** A field moved or a button tapped, until the card's code has answered it. */
+interface PendingEvent {
+  event: Record<string, unknown>
+  done: () => void
+}
+
+/** A card with what its user put in the fields no state value holds, taken from the card drawn before it, by the field's id. */
+function withFieldsFrom(card: Card, before: Card): Card {
+  const values = new Map(
+    list(before.sections)
+      .flatMap(section => list(section.items))
+      .filter(item => item.kind === 'field' && typeof item.value === 'string')
+      .map(item => [item.id, item.value])
+  )
+  return {
+    ...card,
+    sections: list(card.sections).map(section => ({
+      ...section,
+      items: list(section.items).map(item =>
+        item.kind === 'field' && values.has(item.id) && !list(item.bind).some(bind => bind.to === 'value') ? { ...item, value: values.get(item.id) } : item
+      )
+    }))
+  }
+}
+
+/**
+ * Runs a card's code while it's on screen, in this chat, saving its state on the chat's dashboard. A `growing` card
+ * (one a reply is still writing) that changes goes on from the values it holds, shows as it was until the new one is
+ * drawn, and hears again what its old code hadn't answered: a place in it never moves as more is written. Any other
+ * changed card starts over.
+ */
+export function useCardProgram(card: Card, chat: CardChat | null, growing = false): CardProgram {
   const [drawn, setDrawn] = useState<Card | null>(null)
   const [stopped, setStopped] = useState(false)
   const worker = useRef<CardWorker | null>(null)
   const saver = useRef<CardStateSaver | null>(null)
+  // What the card last drew, for the card it grows into.
+  const held = useRef<{ chatKey: string | null; names: string; unread: boolean; drawn: Card; state: Record<string, unknown> } | null>(null)
   const chatKey = chat ? `${chat.chat}\u0000${chat.states}` : null
+  const pending = useRef<{ chatKey: string | null; events: PendingEvent[] }>({ chatKey, events: [] })
+  const drawing = useRef(card)
+  // Asks the card's code about an event, on the worker it runs in now.
+  const post = useRef<(entry: PendingEvent) => void>(() => undefined)
 
   useEffect(() => {
     let live = true
     const running = new CardWorker()
     worker.current = running
-    setDrawn(null)
+    const sameKey = cardStateKey(drawing.current) === cardStateKey(card)
+    drawing.current = card
+    const names = stateTypes(card).join('\n')
+    const before = growing && held.current?.chatKey === chatKey ? held.current : null
+    if (!before) {
+      held.current = null
+      setDrawn(null)
+    }
     setStopped(false)
     const failed = () => {
       if (!live) return
       setStopped(true)
       setDrawn(card)
     }
-    saver.current = null
+    // A growing card's change on its way to the host still goes a second after the last one, and again if it fails.
+    if (!before || !sameKey || saver.current?.isSettled) {
+      saver.current?.flush()
+      saver.current = null
+    }
     let unread = false
     // The load is asked first, so a change made while the saved state is read waits for it.
-    const loading = readSaved(card, chat).then(kept => {
+    // A card that grew with the same values has what the host kept already.
+    const read = before && before.names === names ? Promise.resolve<KeptRead>({ unread: before.unread }) : readSaved(card, chat)
+    const loading = read.then(kept => {
       unread = kept.unread
-      return { op: 'load', card, saved: kept.saved }
+      if (!before) return { op: 'load', card, saved: kept.saved }
+      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: { ...kept.saved, ...before.state } }
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
@@ -387,17 +442,54 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
         running.stop()
         return failed()
       }
-      setDrawn(checkedCard(card, answer.card))
+      const shown = checkedCard(card, answer.card)
+      held.current = { chatKey, names, unread, drawn: shown, state: answer.state as Record<string, unknown> }
+      setDrawn(shown)
       // The values it starts with are kept already, or the card's own: only the user's changes are saved. A save
       // replaces the card's whole state on the host, so a card whose kept state couldn't be read saves nothing:
       // its first change would put every untouched field back to its default.
-      if (chat?.states && !unread) {
-        saver.current = new CardStateSaver(state => save(card, chat, state), JSON.stringify(stateEntries(card, answer.state)))
+      if (unread) saver.current = null
+      else if (chat?.states && !saver.current) {
+        saver.current = new CardStateSaver(state => save(drawing.current, chat, state), JSON.stringify(stateEntries(card, answer.state)))
       }
     }, failed)
+    // The card's code hears of an event; its answer counts only while this is still the card on screen.
+    post.current = entry => {
+      const settled = () => {
+        pending.current.events = pending.current.events.filter(other => other !== entry)
+        entry.done()
+      }
+      if (running.stopped) return settled()
+      running.ask({ op: 'event', event: entry.event }, EVENT_MS).then(
+        answer => {
+          if (worker.current !== running) return
+          if (drawnBy(answer)) {
+            const shown = checkedCard(card, answer.card)
+            if (held.current) held.current = { ...held.current, drawn: shown, state: answer.state as Record<string, unknown> }
+            setDrawn(shown)
+            saver.current?.want(answer.state, JSON.stringify(stateEntries(card, answer.state)))
+          }
+          settled()
+        },
+        () => {
+          if (worker.current !== running) return
+          setStopped(true)
+          setDrawn(card)
+          settled()
+        }
+      )
+    }
+    const { chatKey: heardIn, events } = pending.current
+    const again = growing && heardIn === chatKey
+    pending.current = { chatKey, events: again ? events : [] }
+    for (const entry of events) {
+      if (again) post.current(entry)
+      else entry.done()
+    }
     return () => {
       live = false
       running.stop()
+      if (growing) return
       saver.current?.flush()
       saver.current = null
     }
@@ -405,28 +497,20 @@ export function useCardProgram(card: Card, chat: CardChat | null): CardProgram {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card, chatKey])
 
+  useEffect(() => () => saver.current?.flush(), [])
+
   return useMemo(() => {
-    const answered = (running: CardWorker, answer: Record<string, unknown>) => {
-      // An answer from before the card changed belongs to the old card.
-      if (worker.current !== running || !drawnBy(answer)) return
-      setDrawn(checkedCard(card, answer.card))
-      saver.current?.want(answer.state, JSON.stringify(stateEntries(card, answer.state)))
-    }
-    const send = async (event: Record<string, unknown>) => {
-      const running = worker.current
-      if (!running || running.stopped) return
-      await running.ask({ op: 'event', event }, EVENT_MS).then(answer => answered(running, answer), () => {
-        if (worker.current !== running) return
-        setStopped(true)
-        setDrawn(card)
+    const send = (event: Record<string, unknown>) =>
+      new Promise<void>(done => {
+        const entry = { event, done }
+        pending.current.events.push(entry)
+        post.current(entry)
       })
-    }
     return {
       drawn,
       stopped,
       change: (path, value) => send({ path, value }),
       run: path => send({ path })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [card, chatKey, drawn, stopped])
+  }, [drawn, stopped])
 }

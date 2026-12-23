@@ -15,6 +15,7 @@
 import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { gateway, keptGateway, shownHostHttp } from '../gateway'
 import { list, plainMessage, text, type Card } from './boards'
+import { REPLY_CARDS_CAPABILITY } from './replyCards'
 
 export { plainMessage }
 import { STATUS_PATH, askAgainMs, askPluginStatus, onPluginStatusRead } from './plugin'
@@ -52,6 +53,8 @@ export interface CardChat {
   drops: boolean
   /** The plugin keeps an interactive card's state (`card-state`), so every Conduit draws it as the user left it. */
   states: boolean
+  /** The plugin compiles the cards a reply writes (`ui-cards`, replyCards.ts); null until it has said. */
+  written: boolean | null
   /** Sends a message as the user's own, as a board's follow-up does: false when it didn't go. */
   send: (text: string) => Promise<boolean>
   /** The chat as it is now, read when a tap's answer lands; null once the chat's window page is gone. */
@@ -80,13 +83,13 @@ export function useCardChat(given: Omit<CardChat, 'chat' | 'latest'> | null): Ca
     () => (given ? { ...given, chat, latest } : null),
     // `send` is read through the given object each time the chat or its gate changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chat, given?.canSend, given?.taps, given?.drops, given?.states, given?.send, latest]
+    [chat, given?.canSend, given?.taps, given?.drops, given?.states, given?.written, given?.send, latest]
   )
 }
 
 /** Whether this dashboard's plugin takes taps and forgets the ones whose message didn't go; asked again when it couldn't tell. */
-export function useCardTapCapabilities(connected: boolean, host: string | undefined): { taps: boolean; drops: boolean; states: boolean } {
-  const [served, setServed] = useState<{ host: string | undefined; taps: boolean; drops: boolean; states: boolean } | null>(null)
+export function useCardTapCapabilities(connected: boolean, host: string | undefined): { taps: boolean; drops: boolean; states: boolean; written: boolean | null } {
+  const [served, setServed] = useState<{ host: string | undefined; taps: boolean; drops: boolean; states: boolean; written: boolean } | null>(null)
   useEffect(() => {
     if (!connected) return
     let live = true
@@ -106,7 +109,7 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
         if (!status) return void (timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt)))
         loaded = status.state === 'reported' ? status.loadedVersion : null
         const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
-        setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY), states: has(CARD_STATE_CAPABILITY) })
+        setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY), states: has(CARD_STATE_CAPABILITY), written: has(REPLY_CARDS_CAPABILITY) })
         if ([...heard].some(version => version !== loaded)) read(0)
       })
     }
@@ -127,7 +130,7 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
       setServed(null)
     }
   }, [connected, host])
-  return served && served.host === host ? { taps: served.taps, drops: served.drops, states: served.states } : { taps: false, drops: false, states: false }
+  return served && served.host === host ? { taps: served.taps, drops: served.drops, states: served.states, written: served.written } : { taps: false, drops: false, states: false, written: null }
 }
 
 /** The message the user sends with a tap: what they tapped and on what, the title only while it stays a plain message. */

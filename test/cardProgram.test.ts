@@ -41,6 +41,7 @@ const chat: CardChat = {
   taps: true,
   drops: true,
   states: true,
+  written: true,
   send: async () => true,
   latest: () => ({ chat: chat.chat, canSend: true })
 }
@@ -214,5 +215,48 @@ describe("the runtime frame's start", () => {
     expect(hook.result().stopped).toBe(true)
     hook.unmount()
     document.querySelector('iframe')?.remove()
+  })
+
+  it('goes on from its values as a card still being written grows', async () => {
+    const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true), { card: counter })
+    await settle()
+    await act(async () => void (await hook.result().run('actions.0')))
+    expect(shownText(hook.result().drawn)).toBe('5')
+    const reads = () => http.mock.calls.filter(call => call[1] === 'GET').length
+    expect(reads()).toBe(1)
+    const more = { ...counter, sections: [...(counter.sections as object[]), { items: [{ kind: 'text', text: 'More' }] }] } as Card
+    hook.rerender({ card: more })
+    // The card it was stays up until the new one is drawn.
+    expect(shownText(hook.result().drawn)).toBe('5')
+    await settle()
+    expect((hook.result().drawn!.sections as unknown[]).length).toBe(2)
+    expect(shownText(hook.result().drawn)).toBe('5')
+    expect(reads()).toBe(1)
+    // A new value of the card's is read from the host; the others stay as the user left them.
+    hook.rerender({ card: { ...more, state: [{ name: 'count', number: 0 }, { name: 'extra', number: 1 }] } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('5')
+    expect(reads()).toBe(2)
+    hook.unmount()
+  })
+
+  it('hears again what it had not answered as the card grows, and saves it once', async () => {
+    const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true), { card: counter })
+    await settle()
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    let answered = false
+    void hook.result().run('actions.0').then(() => (answered = true))
+    const more = { ...counter, sections: [...(counter.sections as object[]), { items: [{ kind: 'text', text: 'More' }] }] } as Card
+    hook.rerender({ card: more })
+    await settle()
+    await settle()
+    expect(answered).toBe(true)
+    expect(shownText(hook.result().drawn)).toBe('6')
+    const saves = () => http.mock.calls.filter(call => call[1] === 'POST').map(call => (call[3] as { state: { number: number }[] }).state[0]!.number)
+    expect(saves()).toEqual([])
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(saves()).toEqual([6])
+    hook.unmount()
   })
 })

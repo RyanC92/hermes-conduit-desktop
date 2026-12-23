@@ -38,6 +38,8 @@ export const PRESENT_FEATURES = [
   'composed-cards',
   // A composed card's state, code, binds, run buttons, new inputs and nested sections (state/cardRuntime.ts).
   'card-code',
+  // A card written in the reply as a `ui` block, drawn as it streams (state/replyCards.ts).
+  'ui-cards',
   'placed-boards',
   // The plugin's `::conduit-pulse{…}` line is drawn as "Added to Pulse" (pulseAdded.ts, plugin 0.245.0).
   'pulse-added',

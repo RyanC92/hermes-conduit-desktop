@@ -3,6 +3,7 @@
  * shows them, the way the phone does (HermesClient's `removingContextFooter`,
  * `splitLeadingFileReferences`, and the voice background-job brief).
  */
+import { withReplyCardsSaid } from './replyCardBlocks'
 import { inbound } from './teammateMessages'
 import { t } from '../../../shared/i18n'
 import { withPagesSaid, withoutTags } from './htmlInReplies'
@@ -410,7 +411,7 @@ export function previewText(raw: string): string {
   // It can be cut off anywhere, even inside the marker.
   if (attachments.length || CONTEXT_REFERENCE.test(raw)) text = text.replace(/\s*---(?:\s[\s\S]*)?$/, '')
   // The plugin's Pulse line reads as what it says, as the phone's preview does (pulseAdded.ts).
-  const said = withoutTags(withPagesSaid(plainReferences(withPulseAddedSaid(text), true), `🗂 ${t('Page')}`)).replace(/\s+/g, ' ').trim()
+  const said = withoutTags(withPagesSaid(plainReferences(withPulseAddedSaid(withReplyCardsSaid(text, cardSaid)), true), `🗂 ${t('Page')}`)).replace(/\s+/g, ' ').trim()
   // A teammate's delivery previews as "Atlas: what it said".
   const teammate = inbound(said)
   const words = teammate ? `${teammate.sender}: ${teammate.body}` : said
@@ -429,10 +430,13 @@ export function cleanTitle(title: string): string {
   return plainReferences(stripped, true).trim()
 }
 
+/** A card a reply writes, as a line of the chat list or a notification names it. */
+export const cardSaid = (title: string | null) => `🗂 ${title ?? t('Card')}`
+
 /** Markdown down to a line a notification can show. */
 export function plainLine(text: string, max = 180): string {
   // The plugin's Pulse line is the chat's to draw (pulseAdded.ts): a notification says the reply's own words.
-  const plain = withoutTags(withPagesSaid(withoutPulseAddedLines(text), `🗂 ${t('Page')}`))
+  const plain = withoutTags(withPagesSaid(withoutPulseAddedLines(withReplyCardsSaid(text, cardSaid)), `🗂 ${t('Page')}`))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/^\s*(?:MEDIA:|\[\[(?:audio_as_voice|as_document)\]\]).*$/gim, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')

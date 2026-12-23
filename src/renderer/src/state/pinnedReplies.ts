@@ -14,6 +14,8 @@ import { t } from '../../../shared/i18n'
  */
 import { copyableReply } from './quote'
 import { withoutBoardLines } from './media'
+import { withReplyCardsSaid } from './replyCardBlocks'
+import { cardSaid } from './text'
 
 export interface PinnedReply {
   id: string
@@ -53,12 +55,12 @@ export function folded(text: string, limit: number): string {
   return [...text.replace(/\s+/g, ' ').trim()].slice(0, limit).join('')
 }
 
-/** A reply's start as a pin keeps it: its words without the files and boards it carries. */
+/** A reply's start as a pin keeps it: its words without the files and boards it carries, a card it wrote as its title. */
 export function excerptOf(text: string): string {
   // A reply that is only a board line has no words after the directive is removed.
   // Its directive is still a stable excerpt, so a pin made before the reply has a
   // row id can be found again (issue 526).
-  return folded(copyableReply(text), EXCERPT_LENGTH) || folded(withoutBoardLines(text), EXCERPT_LENGTH) || folded(text, EXCERPT_LENGTH)
+  return folded(copyableReply(withReplyCardsSaid(text, cardSaid)), EXCERPT_LENGTH) || folded(withoutBoardLines(text), EXCERPT_LENGTH) || folded(text, EXCERPT_LENGTH)
 }
 
 /** A label on one line; undefined when blank, which clears it. */
