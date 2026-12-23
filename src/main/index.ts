@@ -171,7 +171,7 @@ function rpcFailure(error: unknown): RpcOutcome {
 }
 import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
-import { STALLED_CLOSE_CODE, STALLED_REASON, liveSendDecision } from './liveBacklog'
+import { LiveUplink, STALLED_CLOSE_CODE, STALLED_REASON } from './liveBacklog'
 import { keepAlive, type Keepalive, type Pingable } from './liveKeepalive'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
@@ -2345,6 +2345,7 @@ function registerIpc(): void {
   const liveSockets = new Map<string, WebSocketLike>()
   /** Each live socket's way to end itself when it stops taking frames. */
   const liveStalls = new Map<string, () => void>()
+  const liveUplinks = new Map<string, LiveUplink>()
   /** The live dictation sockets' keepalive pings (liveKeepalive.ts). */
   const liveKeepalives = new Map<string, Keepalive>()
   // The ws library hands over a Buffer, an ArrayBuffer or a list of Buffers.
@@ -2361,6 +2362,7 @@ function registerIpc(): void {
   const forgetLive = (id: string) => {
     liveSockets.delete(id)
     liveStalls.delete(id)
+    liveUplinks.delete(id)
     liveKeepalives.get(id)?.stop()
     liveKeepalives.delete(id)
     liveOwners.remove(id)
@@ -2409,6 +2411,7 @@ function registerIpc(): void {
       report({ id, type: 'close', code: close.code, reason: close.reason })
     }
     // A socket that stopped taking frames: the call hears it closed now, not when a closing handshake gives up.
+    liveUplinks.set(id, new LiveUplink())
     liveStalls.set(id, () => {
       socket.onclose = null
       forgetLive(id)
@@ -2468,8 +2471,8 @@ function registerIpc(): void {
     const socket = typeof id === 'string' ? liveSockets.get(id) : undefined
     if (!socket || socket.readyState !== 1) return
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) return
-    // A socket that stopped taking frames: late audio is dropped, and anything else closes it (liveBacklog.ts).
-    const decision = liveSendDecision(socket.bufferedAmount, data)
+    // A socket that stopped taking frames: late audio is dropped, and anything else, or dropping for long, closes it (liveBacklog.ts).
+    const decision = liveUplinks.get(id as string)?.decide(socket.bufferedAmount, data, performance.now()) ?? 'send'
     if (decision === 'drop') return
     if (decision === 'stalled') return liveStalls.get(id as string)?.()
     if (typeof data === 'string') socket.send(data)
