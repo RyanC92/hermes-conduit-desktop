@@ -56,14 +56,21 @@ const electron = vi.hoisted(() => {
   }
   const windows: PetWin[] = []
   const loads: string[] = []
+  const menus: unknown[][] = []
   const area = { x: 0, y: 0, width: 1440, height: 900 }
   return {
     windows,
     loads,
+    menus,
     api: {
       app: { getPath: () => '/tmp/conduit-test' },
       BrowserWindow: PetWin,
-      Menu: { buildFromTemplate: () => ({ popup: () => {} }) },
+      Menu: {
+        buildFromTemplate: (template: unknown[]) => {
+          menus.push(template)
+          return { popup: () => {} }
+        }
+      },
       screen: {
         getDisplayMatching: () => ({ workArea: area }),
         getDisplayNearestPoint: () => ({ workArea: area })
@@ -136,7 +143,7 @@ describe('a popped-out pet’s main-process window', () => {
 
   it('reuses its page when the same bot is still out, re-titling only when the bot’s name changes', () => {
     const petWindows = make()
-    const first = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0 }
+    const first = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0, roams: true }
     petWindows.set([first])
     expect(electron.windows).toHaveLength(1)
     expect(electron.loads).toEqual(['#pet=default'])
@@ -149,7 +156,7 @@ describe('a popped-out pet’s main-process window', () => {
 
   it('tells the reused window which dashboard is shown now, and re-titles it for the new bot name', () => {
     const petWindows = make()
-    const first = { profile: 'default', botTitle: 'Hermes A', host: 'https://a.example', activity: {}, needs: 0 }
+    const first = { profile: 'default', botTitle: 'Hermes A', host: 'https://a.example', activity: {}, needs: 0, roams: true }
     petWindows.set([first])
     const second = { ...first, botTitle: 'Hermes B', host: 'https://b.example', activity: { running: true } }
     petWindows.set([second])
@@ -162,7 +169,7 @@ describe('a popped-out pet’s main-process window', () => {
 
   it('hides a petless window for a host switch and anchors the next pet where it stood, not at its saved place', () => {
     const petWindows = make()
-    const pet = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0 }
+    const pet = { profile: 'default', botTitle: 'Hermes A', host, activity: {}, needs: 0, roams: true }
     petWindows.set([pet])
     const window = electron.windows[0]!
     petWindows.size(window.webContents as never, { width: 80, height: 90 })
@@ -193,17 +200,18 @@ describe('what each popped-out pet hears', () => {
       answering: new Map([['nahida', 'Running a command']]),
       waiting: [{ profile: 'nahida' }, { profile: 'nahida' }],
       shown,
-      working: new Set(['nahida'])
+      working: new Set(['nahida']),
+      roams: false
     })
     expect(list).toEqual([
-      { profile: 'furina', botTitle: 'Furina', host, activity: { running: true, doing: 'Thinking…', needsYou: true, failed: false }, needs: 1 },
-      { profile: 'nahida', botTitle: 'Nahida', host, activity: { running: true, doing: 'Running a command', needsYou: true, failed: false }, needs: 2 }
+      { profile: 'furina', botTitle: 'Furina', host, activity: { running: true, doing: 'Thinking…', needsYou: true, failed: false }, needs: 1, roams: false },
+      { profile: 'nahida', botTitle: 'Nahida', host, activity: { running: true, doing: 'Running a command', needsYou: true, failed: false }, needs: 2, roams: false }
     ])
   })
 
   it('leaves out a bot no longer on the dashboard, and an idle bot is idle', () => {
-    const list = petsOutList({ out: ['zhongli', 'default'], host, bots, answering: new Map(), waiting: [{}], shown, working: new Set() })
-    expect(list).toEqual([{ profile: 'default', botTitle: 'Hermes', host, activity: { running: false, doing: null, needsYou: true, failed: false }, needs: 1 }])
+    const list = petsOutList({ out: ['zhongli', 'default'], host, bots, answering: new Map(), waiting: [{}], shown, working: new Set(), roams: true })
+    expect(list).toEqual([{ profile: 'default', botTitle: 'Hermes', host, activity: { running: false, doing: null, needsYou: true, failed: false }, needs: 1, roams: true }])
   })
 })
 
@@ -265,7 +273,8 @@ describe('what a bot says through its pet', () => {
       waiting: [],
       shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
       working: new Set(),
-      said
+      said,
+      roams: true
     })
     expect(pet!.said).toEqual({ id: 'a', text: 'On it', until: 10 })
   })
@@ -278,7 +287,8 @@ describe('what a bot says through its pet', () => {
       answering: new Map(),
       waiting: [],
       shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
-      working: new Set(['furina'])
+      working: new Set(['furina']),
+      roams: true
     })
     expect(pet!.activity).toMatchObject({ running: true, doing: null })
   })
@@ -291,7 +301,8 @@ describe('what a bot says through its pet', () => {
       answering: new Map([['Furina', 'Reading files']]),
       waiting: [],
       shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
-      working: new Set()
+      working: new Set(),
+      roams: true
     })
     expect(pet!.activity).toMatchObject({ running: false, doing: null })
   })
@@ -305,7 +316,8 @@ describe('what a bot says through its pet', () => {
         answering: new Map([['Furina', 'Reading files']]),
         waiting: [],
         shown: { profile: 'Furina', running: true, doing: 'Reading files', failed: false, requests: 0, workstream },
-        working: new Set()
+        working: new Set(),
+        roams: true
       })[0]!.activity
     expect(list(true)).toMatchObject({ running: false, doing: null })
     expect(list(false)).toMatchObject({ running: true, doing: 'Reading files' })
@@ -316,6 +328,7 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
   beforeEach(() => {
     electron.windows.length = 0
     electron.loads.length = 0
+    electron.menus.length = 0
   })
 
   /** Pet windows on a hand-turned clock: `run()` fires the next tick after `ms`. */
@@ -356,10 +369,10 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     return { petWindows, advance, tell, pending: () => queue.length }
   }
 
-  const pet = { profile: 'furina', botTitle: 'Furina', host, activity: {}, needs: 0, at: { x: 400, y: 300 } }
+  const pet = { profile: 'furina', botTitle: 'Furina', host, activity: {}, needs: 0, roams: true, at: { x: 400, y: 300 } }
 
-  function out(petWindows: PetWindows) {
-    petWindows.set([pet])
+  function out(petWindows: PetWindows, roams = true) {
+    petWindows.set([{ ...pet, roams }])
     const window = electron.windows[0]!
     window.setBounds.mockImplementation((bounds: { x: number; y: number; width: number; height: number }) => {
       window.bounds = bounds
@@ -379,6 +392,46 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     expect(window.bounds.x).not.toBe(360)
     const walks = window.webContents.sent.filter(sent => sent.channel === IPC.petWindowWalk).map(sent => sent.args[0])
     expect(walks).toContain(1)
+  })
+
+  it('stands where it was dropped while movement is off on this computer', () => {
+    const { petWindows, advance, pending } = strolling()
+    const window = out(petWindows, false)
+    advance(60_000)
+    expect(window.bounds).toEqual({ x: 360, y: 255, width: 80, height: 90 })
+    expect(pending()).toBe(0)
+  })
+
+  it('stops walking when movement is turned off, and sets off again once it is on', () => {
+    const { petWindows, advance } = strolling()
+    const window = out(petWindows)
+    const walks = () =>
+      window.webContents.sent.filter(sent => sent.channel === IPC.petWindowWalk).map(sent => sent.args[0])
+    advance(1_500)
+    expect(walks().at(-1)).not.toBe(0)
+    const walking = { ...window.bounds }
+    petWindows.set([{ ...pet, roams: false }])
+    expect(walks().at(-1)).toBe(0)
+    advance(60_000)
+    expect(window.bounds).toEqual(walking)
+    petWindows.set([{ ...pet, roams: true }])
+    advance(40_000)
+    expect(window.bounds.x).not.toBe(walking.x)
+  })
+
+  it('offers no Wander Along the Bottom while movement is off on this computer', () => {
+    const { petWindows } = strolling()
+    const window = out(petWindows, false)
+    // Dropped off the floor it stays still, and the menu cannot send it walking while movement is off.
+    petWindows.drag(window.webContents as never, 'start', { x: 400, y: 850 })
+    petWindows.drag(window.webContents as never, 'end', { x: 900, y: 450 })
+    expect(petWindows.wandering('furina')).toBe(false)
+    petWindows.act(window.webContents as never, 'menu')
+    type Item = { label?: string; enabled?: boolean; click?: () => void }
+    const item = (electron.menus.at(-1) as Item[]).find(entry => entry.label === 'Wander Along the Bottom')
+    expect(item?.enabled).toBe(false)
+    item?.click?.()
+    expect(petWindows.wandering('furina')).toBe(false)
   })
 
   it('stands still while its page asks, and strolls on after', () => {
@@ -464,7 +517,7 @@ describe('a popped-out pet strolling along the screen’s bottom', () => {
     const other = 'https://other.example'
     petWindows.showHost(other)
     petWindows.set([reply])
-    expect(petWindows.stateFor(contents)).toEqual({ profile: pet.profile, botTitle: pet.botTitle, host: other, activity: {}, needs: 0 })
+    expect(petWindows.stateFor(contents)).toEqual({ profile: pet.profile, botTitle: pet.botTitle, host: other, activity: {}, needs: 0, roams: true })
     petWindows.act(contents, 'open', host, 'r')
     expect(tell).not.toHaveBeenCalled()
     petWindows.set([{ ...reply, host: other }])

@@ -1232,7 +1232,7 @@ function createWindow(): void {
 function isPetOut(value: unknown): value is PetOut {
   const pet = value as Partial<PetOut> | null
   return !!pet && typeof pet === 'object' && typeof pet.profile === 'string' && !!pet.profile && typeof pet.botTitle === 'string' &&
-    typeof pet.host === 'string' && typeof pet.needs === 'number' && !!pet.activity && typeof pet.activity === 'object' && (pet.at === undefined || !!pointOf(pet.at))
+    typeof pet.host === 'string' && typeof pet.needs === 'number' && typeof pet.roams === 'boolean' && !!pet.activity && typeof pet.activity === 'object' && (pet.at === undefined || !!pointOf(pet.at))
 }
 
 function pointOf(value: unknown): { x: number; y: number } | null {

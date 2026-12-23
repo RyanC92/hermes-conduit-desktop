@@ -97,8 +97,8 @@ export class PetWindows {
     this.dashboard = host
     for (const shown of this.shown.values()) {
       if (shown.state.host === host || shown.window.isDestroyed()) continue
-      const { profile, botTitle } = shown.state
-      shown.state = { profile, botTitle, host: host ?? '', activity: {}, needs: 0 }
+      const { profile, botTitle, roams } = shown.state
+      shown.state = { profile, botTitle, host: host ?? '', activity: {}, needs: 0, roams }
       shown.window.webContents.send(IPC.petWindowState, shown.state)
     }
   }
@@ -127,7 +127,13 @@ export class PetWindows {
       if (shown && !shown.window.isDestroyed()) {
         // The window's page is reused, so its OS title (Exposé, Alt-Tab, VoiceOver) follows the bot shown now.
         if (shown.state.botTitle !== pet.botTitle) shown.window.setTitle(t('{bot}’s pet', { bot: pet.botTitle }))
+        const wasRoaming = shown.state.roams
         shown.state = pet
+        // Movement turned off on this computer: it stops where it stands; turned on: it sets off again.
+        if (wasRoaming !== pet.roams) {
+          this.rest(shown, pet.roams)
+          this.strollOn()
+        }
         shown.window.webContents.send(IPC.petWindowState, pet)
         continue
       }
@@ -253,6 +259,7 @@ export class PetWindows {
           label: t('Wander Along the Bottom'),
           type: 'checkbox',
           checked: shown.wanders,
+          enabled: shown.state.roams,
           click: () => this.wander(shown, !shown.wanders)
         },
         { label: t('Back in the Window'), click: () => this.deps.tell({ profile, what: 'dock' }) }
@@ -269,6 +276,7 @@ export class PetWindows {
 
   /** Sends it strolling, down to the floor first, or keeps it where it stands. */
   private wander(shown: Shown, on: boolean): void {
+    if (on && !shown.state.roams) return
     shown.wanders = on
     this.rest(shown, true)
     if (!shown.window.isDestroyed()) this.keep(petOutKey(shown.state.profile), shown.window.getBounds(), !on)
@@ -291,7 +299,7 @@ export class PetWindows {
   }
 
   private strolls(shown: Shown): boolean {
-    return shown.wanders && !shown.still && shown.visible && shown.sized && !shown.drag && !shown.window.isDestroyed()
+    return shown.state.roams && shown.wanders && !shown.still && shown.visible && shown.sized && !shown.drag && !shown.window.isDestroyed()
   }
 
   /** Starts the stroll's ticks, if any pet strolls and they aren't running. */
@@ -394,7 +402,7 @@ export class PetWindows {
       if (shown?.window !== window) return
       this.shown.delete(key)
     })
-    // Just popped out, it strolls; back from the last launch it does what it did then.
+    // Just popped out, it strolls (when this computer lets pets wander); back from the last launch it does what it did then.
     const wanders = pet.at !== undefined || !this.places[key]?.still
     this.shown.set(key, { window, state: pet, sized: false, visible: false, at: pet.at, wanders, still: false, stroll: { rest: this.deps.stroll?.now() ?? 0 }, dir: 0 })
     this.deps.load(window, petWindowHash(pet.profile))

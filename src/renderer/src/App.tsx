@@ -106,6 +106,7 @@ import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
+import { $petsRoam } from './state/petRoam'
 import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
@@ -3302,6 +3303,7 @@ function Shell({
   // Pets popped out on the desktop show their bots' work, lines and replies while the window is hidden too.
   const petsOut = usePetStore($petsOut)
   const petsShown = usePetStore($petsShown)
+  const petsRoam = usePetStore($petsRoam)
   const petsSayReplies = usePetStore($petReplies)
   const petsOutHere = petsShown && petsOut.length > 0
   // Their bots' work and replies, read from their own registries (only the bots on the dashboard on screen: the pets out are kept per computer).
@@ -3523,9 +3525,10 @@ function Shell({
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length, workstream: shownWorkstream },
         working: petsWorking,
-        said: petSaidOut
+        said: petSaidOut,
+        roams: petsRoam
       }),
-    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, shownWorkstream, petsWorking, petSaidOut, petsRoam]
   )
   const petsSent = useRef('')
   useEffect(() => { petsSent.current = '' }, [status.url])

@@ -35,6 +35,8 @@ export interface PetOut {
   activity: PetOutActivity
   /** How many things of this bot's wait on you. */
   needs: number
+  /** Whether this computer lets pets wander (Settings › Appearance › Pets): off, a pet out stays where it was dropped. */
+  roams: boolean
   /** What the bot is saying through its pet now. */
   said?: PetSaid
   /** Where it was dropped (screen px, the pointer), for one just popped out. */

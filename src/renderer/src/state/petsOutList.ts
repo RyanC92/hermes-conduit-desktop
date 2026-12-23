@@ -21,6 +21,8 @@ interface Inputs {
   working: ReadonlySet<string>
   /** What each bot is saying through its pet now, by petOutKey (usePetSaid). */
   said?: ReadonlyMap<string, PetSaid>
+  /** Whether this computer lets pets wander (state/petRoam.ts): off, a pet out stands where it was dropped. */
+  roams: boolean
 }
 
 /** The pets out whose bots are on the dashboard on screen (`bots`): $petsOut is kept per computer, not per dashboard. */
@@ -36,7 +38,7 @@ export function petsOutOn(out: readonly string[], bots: readonly { name?: string
  * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and
  * how much of its waits on you. A bot no longer on the dashboard has no pet out.
  */
-export function petsOutList({ out, host, bots, answering, waiting, shown, working, said }: Inputs): PetOut[] {
+export function petsOutList({ out, host, bots, answering, waiting, shown, working, said, roams }: Inputs): PetOut[] {
   const same = (a: string | undefined, b: string) => petOutKey(a || 'default') === petOutKey(b)
   return out.flatMap(profile => {
     const bot = bots.find(b => same(b.name, profile))
@@ -54,6 +56,7 @@ export function petsOutList({ out, host, bots, answering, waiting, shown, workin
       host,
       activity: { running, doing, needsYou: needs > 0 || (onScreen && shown.requests > 0), failed: onScreen && shown.failed },
       needs: Math.max(needs, onScreen ? shown.requests : 0),
+      roams,
       ...(line ? { said: line } : {})
     }]
   })
