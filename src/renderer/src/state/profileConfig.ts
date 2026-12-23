@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, FOLD_NOTES_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, FOLD_NOTES_KEY, PROACTIVE_BOARDS_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -171,6 +171,14 @@ export function chatSections(config: Row): Section[] {
           label: t('Fold progress notes'),
           help: t(
             "Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens."
+          ),
+          control: { kind: 'toggle', defaultValue: false }
+        },
+        {
+          key: PROACTIVE_BOARDS_KEY,
+          label: t('Proactive boards'),
+          help: t(
+            'On, Hermes draws a board proactively when a visual materially improves understanding — weather, maps, plans, comparisons, architecture, workflows, UI states, checklists and diffs — even without an explicit request, and keeps the explanation in its reply. Off, boards appear only when the user asks or the answer would be hard to read without one.'
           ),
           control: { kind: 'toggle', defaultValue: false }
         },

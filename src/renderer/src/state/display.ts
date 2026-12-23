@@ -13,6 +13,11 @@
  * anything else reads as When I open them. Fold progress notes is Conduit's
  * own `display.conduit_fold_progress_notes`: on, a turn's notes, thinking and
  * tools fold into one "Worked for 1m 12s" row; unset or anything else is off.
+ * Proactive boards is Conduit's own `display.conduit_proactive_boards`:
+ * on, Hermes draws a board proactively when a visual materially improves
+ * understanding — weather, maps, plans, comparisons, architecture, workflows,
+ * UI states, checklists and diffs — even without an explicit request, keeping
+ * the explanation alongside; unset or anything else is off.
  */
 import { useEffect, useState } from 'react'
 import { gateway } from '../gateway'
@@ -32,6 +37,9 @@ export const THINKING_OPEN_KEY = 'display.conduit_open_thinking'
 
 /** The settings row's key, the config value itself. */
 export const FOLD_NOTES_KEY = 'display.conduit_fold_progress_notes'
+
+/** The settings row's key, the config value itself. */
+export const PROACTIVE_BOARDS_KEY = 'display.conduit_proactive_boards'
 
 export interface ChatDisplay {
   thinking: ThinkingMode
