@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, FOLD_NOTES_KEY, EXPLANATION_BOARDS_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, FOLD_NOTES_KEY, PROACTIVE_BOARDS_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -175,10 +175,10 @@ export function chatSections(config: Row): Section[] {
           control: { kind: 'toggle', defaultValue: false }
         },
         {
-          key: EXPLANATION_BOARDS_KEY,
-          label: t('Boards for explanations'),
+          key: PROACTIVE_BOARDS_KEY,
+          label: t('Proactive boards'),
           help: t(
-            'On, Hermes draws a board when a visual helps explain a system, a process or a set of states, keeping the explanation in its reply. Off, most explanations stay text.'
+            'On, Hermes draws a board proactively when a visual materially improves understanding — weather, maps, plans, comparisons, architecture, workflows, UI states, checklists and diffs — even without an explicit request, and keeps the explanation in its reply. Off, boards appear only when the user asks or the answer would be hard to read without one.'
           ),
           control: { kind: 'toggle', defaultValue: false }
         },
