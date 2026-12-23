@@ -178,7 +178,7 @@ export function chatSections(config: Row): Section[] {
           key: PROACTIVE_BOARDS_KEY,
           label: t('Proactive boards'),
           help: t(
-            'On, Hermes draws a board proactively when a visual materially improves understanding — weather, maps, plans, comparisons, architecture, workflows, UI states, checklists and diffs — even without an explicit request, and keeps the explanation in its reply. Off, boards appear only when the user asks or the answer would be hard to read without one.'
+            'Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update.'
           ),
           control: { kind: 'toggle', defaultValue: false }
         },
