@@ -224,4 +224,30 @@ describe('folding a turn behind its worked row', () => {
     const stopped = applyEvent(live, { type: 'message.complete', payload: { text: 'Interrupted.', status: 'interrupted' } })
     expect(stopped.items.filter(i => i.kind === 'assistant')).toHaveLength(1)
   })
+
+  it('keeps live words leading into a question out, as history does', () => {
+    let live = applyEvent(emptyTranscript, { type: 'message.start' })
+    live = applyEvent(live, { type: 'message.delta', payload: { text: 'One thing first.' } })
+    live = applyEvent(live, { type: 'message.interim', payload: { text: 'One thing first.', already_streamed: true } })
+    live = applyEvent(live, { type: 'tool.start', payload: { tool_id: 'c1', name: 'clarify' } })
+    expect(foldRuns(live.items, { foldNotes: true, running: true }).map(r => r.type)).toEqual(['item', 'item'])
+  })
+
+  it('draws a whole reply that comes after streamed commentary', () => {
+    let live = applyEvent(emptyTranscript, { type: 'message.start' })
+    live = applyEvent(live, { type: 'message.delta', payload: { text: 'Looking now.' } })
+    live = applyEvent(live, { type: 'message.interim', payload: { text: 'Looking now.', already_streamed: true } })
+    live = applyEvent(live, { type: 'tool.start', payload: { tool_id: 'c1', name: 'terminal' } })
+    const texts = (state: TranscriptState) => state.items.flatMap(i => (i.kind === 'assistant' ? [i.text] : []))
+    expect(texts(applyEvent(live, { type: 'message.complete', payload: { text: 'All clear.' } }))).toEqual(['Looking now.', 'All clear.'])
+    expect(texts(applyEvent(live, { type: 'message.complete', payload: { text: 'Looking now.' } }))).toEqual(['Looking now.'])
+  })
+
+  it('marks streamed commentary when a steer lands before Hermes says it was commentary', () => {
+    let live = applyEvent(emptyTranscript, { type: 'message.start' })
+    live = applyEvent(live, { type: 'message.delta', payload: { text: 'Looking now.' } })
+    live = { ...live, items: [...live.items, { kind: 'user', key: 's', text: 'Logs too', at: 1, steer: true }] }
+    live = applyEvent(live, { type: 'message.interim', payload: { text: 'Looking now.', already_streamed: true } })
+    expect(live.items[0]).toMatchObject({ kind: 'assistant', interim: 'streamed' })
+  })
 })

@@ -1827,11 +1827,13 @@ export function Transcript({
     [items, showsThinking, display.toolCards, display.showReviews, calls, heldFrom]
   )
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
+  // Only a worked section's fold reads whether the turn runs.
+  const foldRunning = display.foldNotes && state.running
   const rows = useMemo(() => {
-    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: state.running })
+    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: foldRunning })
     if (!placement.hidden.size) return folded
     return folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
-  }, [shown, placement, display.foldNotes, display.foldNotes && state.running])
+  }, [shown, placement, display.foldNotes, foldRunning])
   // A chat past a window's worth of rows draws a window of them — its newest, and the
   // rows above them as the reader scrolls up (rowWindow.ts) — so a streaming reply
   // draws into its own row each frame instead of laying the whole history out again

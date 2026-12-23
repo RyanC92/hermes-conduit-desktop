@@ -6,7 +6,7 @@
  * for 1m 12s · 4 tools"); consecutive self-improvement reviews read as one
  * line ("5 self-improvement reviews"), folded until opened (#1518).
  */
-import type { AssistantItem, ReviewItem, ThinkingItem, ToolItem, TranscriptItem } from './transcript'
+import { startsTurn, type AssistantItem, type ReviewItem, type ThinkingItem, type ToolItem, type TranscriptItem } from './transcript'
 
 export type StepItem = ThinkingItem | ToolItem
 export type WorkItem = StepItem | AssistantItem
@@ -52,12 +52,10 @@ export function isStep(item: TranscriptItem): item is StepItem {
   return item.kind === 'tool' && !item.board && item.name.toLowerCase() !== 'clarify'
 }
 
-/** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
-const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
-
 /**
  * Which rows a worked section folds: steps, saved notes (`display_commentary`), and words said on the way to more
- * work (`interim`) while the turn runs or once a reply follows them. Words nothing followed are the reply itself.
+ * work (`interim`) while the turn runs or once a reply follows them. Words nothing followed are the reply itself,
+ * and words leading straight into a question or a board are part of what it says: neither folds.
  */
 export function workFlags(items: readonly TranscriptItem[], running = false): boolean[] {
   const flags = new Array<boolean>(items.length)
@@ -70,7 +68,9 @@ export function workFlags(items: readonly TranscriptItem[], running = false): bo
       continue
     }
     const words = item.text.trim().length > 0
-    flags[i] = words && (!!item.commentaryOf || (!!item.interim && answered))
+    const next = items[i + 1]
+    const introduces = next?.kind === 'tool' && !isStep(next)
+    flags[i] = words && (!!item.commentaryOf || (!!item.interim && answered && !introduces))
     if (words && !flags[i]) answered = true
   }
   return flags

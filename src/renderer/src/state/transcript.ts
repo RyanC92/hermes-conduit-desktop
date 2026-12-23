@@ -878,7 +878,7 @@ function ranFor(item: ToolItem): number | undefined {
 /** Commentary already drawn as it streamed: its row, sealed here or by the step before it, is marked as said on the way. */
 function sealInterim(state: TranscriptState, text: string): TranscriptItem[] {
   const items = seal(state.items)
-  const from = Math.max(state.turnFrom ?? 0, items.findLastIndex(i => i.kind === 'user') + 1)
+  const from = Math.max(state.turnFrom ?? 0, items.findLastIndex(startsTurn) + 1)
   const at = items.findLastIndex(i => i.kind === 'assistant')
   const said = items[at]
   if (at < from || said?.kind !== 'assistant' || said.commentaryOf || said.interim) return items
@@ -958,6 +958,9 @@ function payloadOf(event: { payload?: unknown }): Record<string, unknown> {
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
+/** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
+export const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
+
 /**
  * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
  * turn with no message of the user's counts too. A turn already running when the chat opened has
@@ -966,7 +969,7 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
  */
 export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFrom' | 'turnAt'>): number {
   if (state.turnFrom !== undefined && state.turnAt !== undefined) return state.turnFrom
-  return state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) + 1
+  return state.items.findLastIndex(startsTurn) + 1
 }
 
 /**
@@ -1127,10 +1130,10 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const lastUser = items.map(i => i.kind).lastIndexOf('user')
       // A hidden turn has no row of the user's: its replies are the ones since its start, not since
       // the last message, or a reply sent whole (no deltas) after an earlier one is dropped (desktop#432).
-      // Commentary that came whole isn't the reply, unless the reply is those same words or the turn was stopped.
+      // Commentary isn't the reply, streamed or whole, unless the reply is those same words or the turn was stopped.
       const stopped = str(payload.status) === 'interrupted'
       const repliedThisTurn = drewSinceTurn(
-        items.filter((i, at) => at < (state.turnFrom ?? 0) || stopped || i.kind !== 'assistant' || i.interim !== 'whole' || i.text.trim() === finalText?.trim()),
+        items.filter((i, at) => at < (state.turnFrom ?? 0) || stopped || i.kind !== 'assistant' || !i.interim || i.text.trim() === finalText?.trim()),
         state.turnFrom
       )
       const drew = drewSinceTurn(items, state.turnFrom) || !!finalText?.trim()
