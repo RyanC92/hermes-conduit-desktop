@@ -52,20 +52,26 @@ function FileType({ path }: { path: string }) {
 
 /** Drops sentence punctuation and unbalanced closing parentheses a code span carries after its address. */
 function trimTrailingPunctuation(text: string): string {
-  let out = text.replace(/[.,;:!?]+$/, '')
-  while (out.endsWith(')')) {
-    const open = (out.match(/\(/g) ?? []).length
-    const close = (out.match(/\)/g) ?? []).length
-    if (close <= open) break
-    out = out.slice(0, -1).replace(/[.,;:!?]+$/, '')
+  // Parentheses closed beyond the ones opened, counted once.
+  let unopened = (text.match(/\)/g) ?? []).length - (text.match(/\(/g) ?? []).length
+  let end = text.length
+  while (end > 0) {
+    const last = text[end - 1]!
+    if (last === ')') {
+      if (unopened <= 0) break
+      unopened -= 1
+    } else if (!'.,;:!?。！？…，、；：'.includes(last)) break
+    end -= 1
   }
-  return out
+  return text.slice(0, end)
 }
 
 /** A web address in inline code (`http://…`, `https://…`): what a click opens like any other link. */
 export function codeWebAddress(code: string): string | null {
   const text = code.trim()
-  if (!/^https?:\/\/\S+$/i.test(text)) return null
+  // A blank to fill in (`/users/{id}`, `/<path>`, `/$RESOURCE`, `/:id`) makes it an example, not an address, as on the
+  // phone. A lowercase `$filter` is a real address's.
+  if (!/^https?:\/\/[^\s<>{}]+$/i.test(text) || /\$[A-Z_]|\/:[A-Za-z]/.test(text)) return null
   // A sentence's closing punctuation inside the code (`http://localhost:3000.`) is not the address.
   const address = trimTrailingPunctuation(text)
   if (!address) return null
