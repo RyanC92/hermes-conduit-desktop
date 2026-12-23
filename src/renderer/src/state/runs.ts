@@ -6,6 +6,7 @@
  * for 1m 12s · 4 tools"); consecutive self-improvement reviews read as one
  * line ("5 self-improvement reviews"), folded until opened (#1518).
  */
+import { SHOW_TOOL } from './boards'
 import { startsTurn, type AssistantItem, type ReviewItem, type ThinkingItem, type ToolItem, type TranscriptItem } from './transcript'
 
 export type StepItem = ThinkingItem | ToolItem
@@ -55,22 +56,23 @@ export function isStep(item: TranscriptItem): item is StepItem {
 /**
  * Which rows a worked section folds: steps, saved notes (`display_commentary`), and words said on the way to more
  * work (`interim`) while the turn runs or once a reply follows them. Words nothing followed are the reply itself,
- * and words leading straight into a question or a board are part of what it says: neither folds.
+ * and words leading into a question or a board, or drawing one, are part of what it says: neither folds.
  */
 export function workFlags(items: readonly TranscriptItem[], running = false): boolean[] {
   const flags = new Array<boolean>(items.length)
   let answered = running
+  // The next row that isn't words or thinking is a question or a board (or a show still running, about to be one).
+  let introduces = false
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (startsTurn(item)) answered = false
     if (item.kind !== 'assistant') {
       flags[i] = isStep(item)
+      if (item.kind !== 'thinking') introduces = item.kind === 'tool' && (!flags[i] || (item.name === SHOW_TOOL && item.status === 'running'))
       continue
     }
     const words = item.text.trim().length > 0
-    const next = items[i + 1]
-    const introduces = next?.kind === 'tool' && !isStep(next)
-    flags[i] = words && !introduces && (!!item.commentaryOf || (!!item.interim && answered))
+    flags[i] = words && !introduces && !item.text.includes('::conduit-board{') && (!!item.commentaryOf || (!!item.interim && answered))
     if (words && !flags[i]) answered = true
   }
   return flags

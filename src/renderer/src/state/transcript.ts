@@ -1143,8 +1143,10 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // The reply is words already said on the way: tools may have run since, so the turn is counted to now.
       const said = items.findLastIndex(i => i.kind === 'assistant')
       const settled = items[said]
-      if (state.turnAt !== undefined && said >= (state.turnFrom ?? 0) && settled?.kind === 'assistant' && settled.interim && settled.text.trim() === finalText?.trim())
-        items = items.map((item, i) => (i === said ? { ...settled, turnDuration: Math.max(0, Date.now() - state.turnAt!) / 1000 } : item))
+      // A turn already running when the chat opened has no turnAt: it's counted from its prompt.
+      const began = state.turnAt ?? items.findLast((i): i is Extract<TranscriptItem, { kind: 'user' }> => startsTurn(i))?.at
+      if (began != null && said >= (state.turnFrom ?? 0) && settled?.kind === 'assistant' && settled.interim && settled.text.trim() === finalText?.trim())
+        items = items.map((item, i) => (i === said ? { ...settled, turnDuration: Math.max(0, Date.now() - began) / 1000 } : item))
       // The reply's stored row, when the gateway names it: reply speeds and reactions find it by that.
       // Only a reply this turn drew: a hidden turn that drew none leaves an earlier turn's reply alone.
       const persisted = payload.persisted_turn as { final_assistant_row_id?: unknown } | null | undefined

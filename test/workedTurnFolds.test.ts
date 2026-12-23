@@ -271,4 +271,21 @@ describe('folding a turn behind its worked row', () => {
     live = applyEvent(live, { type: 'message.complete', payload: { text: 'All clear.' } })
     expect(live.items.find(i => i.kind === 'assistant')).toMatchObject({ text: 'All clear.', turnDuration: 72 })
   })
+
+  it('keeps words out past thinking on the way to a question, and words that draw a board', () => {
+    const clarify: TranscriptItem = { ...(tool('q', 3) as Extract<TranscriptItem, { kind: 'tool' }>), name: 'clarify' }
+    const thinking = { kind: 'thinking', key: 'th', text: 'Which day', at: 2, streaming: false } as unknown as TranscriptItem
+    const types = (items: TranscriptItem[]) => foldRuns(items, { foldNotes: true }).map(r => r.type)
+    expect(types([user('u', 0), note('n', 1), thinking, clarify])).toEqual(['item', 'item', 'steps', 'item'])
+    expect(types([user('u', 0), note('n', 1, '::conduit-board{id="cb-0123456789ab"}'), tool('t', 2), answer('a', 3)])).toEqual(['item', 'item', 'steps', 'item'])
+    const show: TranscriptItem = { ...(tool('s', 2) as Extract<TranscriptItem, { kind: 'tool' }>), name: 'conduit_show', status: 'running' }
+    expect(types([user('u', 0), note('n', 1), show])).toEqual(['item', 'item', 'steps'])
+  })
+
+  it('counts a turn joined while it ran from its prompt', () => {
+    vi.useFakeTimers({ now: 1_000_000 })
+    const joined: TranscriptState = { ...emptyTranscript, running: true, turnFrom: 1, items: [user('u', 1_000_000), { ...answer('a', 1_000_000, 'All clear.'), interim: 'whole' }] }
+    vi.advanceTimersByTime(72_000)
+    expect(applyEvent(joined, { type: 'message.complete', payload: { text: 'All clear.' } }).items[1]).toMatchObject({ turnDuration: 72 })
+  })
 })
