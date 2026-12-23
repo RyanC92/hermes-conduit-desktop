@@ -11672,6 +11672,83 @@ div.agent-tool {
   margin: 2px 6px 0;
   font-size: 13px;
 }
+/* Settings > Chat > While it works, One line (issue 1160): the running run as one row that changes in place. */
+.live-line-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--working) 18%, transparent);
+  color: var(--working);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 55%, transparent);
+}
+.live-line-icon .ico {
+  width: 14px;
+  height: 14px;
+}
+.live-line-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.live-line-detail {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.live-line-count {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+}
+/* Waiting on you: orange, as every card that needs you is (.ask). */
+.live-line.waiting {
+  border-color: color-mix(in srgb, var(--warning) 32%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+.live-line.waiting .live-line-icon,
+.live-line.waiting .live-line-label {
+  color: var(--warning);
+}
+.live-line.waiting .live-line-icon {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warning) 55%, transparent);
+}
+.live-line-failed {
+  font-weight: 400;
+  color: var(--danger);
+}
+[data-setting='chat.liveActivity'] .segmented button:disabled {
+  opacity: 0.5;
+}
+/* The row already says what the line below it would: one place for it. Hermes' own status still shows. */
+.status-line.echoes {
+  display: none;
+}
+/* The label swaps at once and the ring holds still unless motion is welcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .live-line-label {
+    animation: live-line-in 0.18s ease-out;
+  }
+  .live-line:not(.waiting) .live-line-icon {
+    animation: live-line-ring 1.6s ease-in-out infinite;
+  }
+  @keyframes live-line-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes live-line-ring {
+    50% {
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--working) 20%, transparent);
+    }
+  }
+}
 .lone-step {
   display: flex;
   flex-direction: column;

@@ -37,6 +37,8 @@ interface Props {
   bots: { name: string; title: string }[]
   profile: string
   onBack: () => void
+  /** A section kept on this computer, right under the profile's, read from the config as it stands. */
+  after?: (config: Record<string, unknown>) => React.ReactNode
   /** Sections kept on this computer, under the profile's. */
   children?: React.ReactNode
 }
@@ -46,7 +48,7 @@ interface Props {
  * (Approvals & safety, Advanced): each row saves as it changes, in turn with
  * every other config save, and a row Hermes' schema doesn't list isn't shown.
  */
-export function ConfigPage({ title, subtitle, sections, bots, profile: initialProfile, onBack, children }: Props) {
+export function ConfigPage({ title, subtitle, sections, after, bots, profile: initialProfile, onBack, children }: Props) {
   useMouseBack(onBack)
   const [profile, setProfile] = useState(initialProfile)
   const [config, setConfig] = useState<Record<string, unknown> | null>(null)
@@ -144,6 +146,7 @@ export function ConfigPage({ title, subtitle, sections, bots, profile: initialPr
           )
         })
       )}
+      {config ? after?.(config) : null}
       {children}
     </div>
   )

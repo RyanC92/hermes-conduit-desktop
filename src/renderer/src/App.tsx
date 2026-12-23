@@ -200,7 +200,7 @@ import { BotEditor } from './components/BotEditor'
 import { TakeoverSettings } from './components/TakeoverSettings'
 import { ConnectionActionsContext } from './components/ConnectionCardView'
 import { NewBot, type NewBotDashboard } from './components/NewBot'
-import { useChatDisplay } from './state/display'
+import { toolCardsOpen, useChatDisplay } from './state/display'
 import { useBusyMode } from './state/busyMode'
 import { ConfigPage } from './components/ConfigPage'
 import { ConduitPluginPage } from './components/ConduitPluginPage'
@@ -278,6 +278,7 @@ import { categoryFiler, categoryPatch, refilingRooms, useCategoryOrder, useRoomC
 import { chatCategoryNames, forgetChatCategory, useChatCategories, useListedChatCategories } from './state/chatCategories'
 import { ManageCategoriesSheet, promptDeleteChatCategory, promptRenameChatCategory } from './components/ManageCategoriesSheet'
 import { StepSummarySettings } from './components/StepSummarySettings'
+import { LiveActivitySetting } from './components/LiveActivitySetting'
 import { ReplySpeedSetting } from './components/ReplySpeedSetting'
 import { CronReportSetting } from './components/CronReportSetting'
 import { PromptCacheSetting } from './components/PromptCacheSetting'
@@ -6631,6 +6632,7 @@ function Settings({
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
+          after={config => <LiveActivitySetting cardsStayOpen={toolCardsOpen(config) === 'always'} />}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}

@@ -44,6 +44,8 @@ import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } fr
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
+import { liveLine, useLiveActivity } from '../state/liveLine'
+import { LiveLineRow, type Waiting } from './LiveLineRow'
 import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
@@ -1549,6 +1551,10 @@ export function StepRun({
   openThinking = 'never',
   thinkingLive = live,
   summaries,
+  oneLine = false,
+  waiting = null,
+  onAnswer,
+  onLine,
   children
 }: {
   row: StepsRow
@@ -1561,6 +1567,13 @@ export function StepRun({
   /** The run is in the turn Hermes is on, its reply streaming below included (While running's thoughts stay open). */
   thinkingLive?: boolean
   summaries: StepSummaries
+  /** Settings > Chat's While it works is One line: a running run is one row until opened. */
+  oneLine?: boolean
+  /** An approval or a question waits on the reader: the one-line row says so and goes to its card. */
+  waiting?: Waiting | null
+  onAnswer?: () => void
+  /** Told whether this run is drawn as the live line (the status line under it then repeats it). */
+  onLine?: (drawn: boolean) => void
   children: React.ReactNode
 }) {
   const steps = row.items.filter(isStep)
@@ -1587,9 +1600,52 @@ export function StepRun({
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
   const tools = steps.filter(i => i.kind === 'tool').length
+  // One line: the running run's row, until the reader opens its cards (a pick they made before holds too).
+  const [peeked, setPeeked] = useState(false)
+  const line = oneLine && live && !peeked && choice !== true ? liveLine(row.items) : null
+  const drawsLine = line !== null
+  // Opening the line swaps its button for the run's: keyboard focus that was on the one goes to the other.
+  const headRef = useRef<HTMLButtonElement>(null)
+  const loneRef = useRef<HTMLDivElement>(null)
+  const takeFocus = useRef(false)
+  useEffect(() => {
+    if (takeFocus.current) (headRef.current ?? loneRef.current)?.focus({ preventScroll: true })
+    takeFocus.current = false
+  }, [peeked])
+  useEffect(() => {
+    onLine?.(drawsLine)
+    return () => onLine?.(false)
+  }, [drawsLine, onLine])
+  if (line) {
+    return (
+      <LiveLineRow
+        line={line}
+        since={row.worked ? workedStart(row) : runStart(row.items)}
+        waiting={waiting}
+        onClick={event => {
+          // A jump into the run (revealMessage) opens its cards and leaves focus where it is.
+          if (waiting && !revealingRun) return onAnswer?.()
+          takeFocus.current = document.activeElement === event.currentTarget
+          if (!revealingRun) rememberFold(foldChat, foldKey, true)
+          setChoice(true)
+          setPeeked(true)
+        }}
+        data-key={row.id}
+        data-step-keys={row.items.map(item => item.key).join(' ')}
+      />
+    )
+  }
+  // One step is never folded: opened from the line, it is its own card, as with Cards.
+  if (row.items.length === 1 && !row.worked)
+    return (
+      <div ref={loneRef} tabIndex={-1} className="lone-step" data-key={row.id} data-step-keys={row.id}>
+        {children}
+      </div>
+    )
   return (
     <div className={open ? 'step-run open' : 'step-run'} data-key={row.id} data-step-keys={row.items.map(item => item.key).join(' ')}>
       <button
+        ref={headRef}
         className="step-run-head"
         aria-expanded={open}
         onClick={() => {
@@ -1875,11 +1931,17 @@ export function Transcript({
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
   // Only a worked section's fold reads whether the turn runs.
   const foldRunning = display.foldNotes && state.running
+  // Settings > Chat's While it works. Always keeps the cards open, so there the cards stay.
+  const oneLine = useLiveActivity() === 'line' && !display.expandTools
+  const loneLine = oneLine && state.running
   const rows = useMemo(() => {
-    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: foldRunning })
-    if (!placement.hidden.size) return folded
-    return folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
-  }, [shown, placement, display.foldNotes, foldRunning])
+    let folded = foldRuns(shown, { foldNotes: display.foldNotes, running: foldRunning })
+    if (placement.hidden.size) folded = folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
+    // One line: a running step on its own is a run too, or a turn's first step would draw as a card.
+    const last = folded[folded.length - 1]
+    if (!loneLine || last?.type !== 'item' || !isStep(last.item)) return folded
+    return [...folded.slice(0, -1), { type: 'steps' as const, id: last.item.key, items: [last.item], trailing: true }]
+  }, [shown, placement, display.foldNotes, foldRunning, loneLine])
   // A chat past a window's worth of rows draws a window of them — its newest, and the
   // rows above them as the reader scrolls up (rowWindow.ts) — so a streaming reply
   // draws into its own row each frame instead of laying the whole history out again
@@ -1898,6 +1960,16 @@ export function Transcript({
   const [windowed, setWindowed] = useState<{ chat?: string; start: number | null; anchor?: string }>({ start: null })
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  // Whether the last run is drawn as the live line, so the status line that repeats it is marked.
+  const [lineDrawn, setLineDrawn] = useState(false)
+  const waiting: Waiting | null = requests.length ? (requests.some(r => r.method === 'approval') ? 'approval' : 'question') : null
+  // The one-line row's click while a card waits on you: that card, in view and read out (a user's click may take the keyboard).
+  const revealRequest = useCallback(() => {
+    // The newest request card (connection cards are .ask too, settled ones among them).
+    const card = [...(scroller.current?.querySelectorAll<HTMLElement>('[data-request]:not(.expired)') ?? [])].pop()
+    card?.scrollIntoView({ block: 'center' })
+    card?.querySelector<HTMLElement>('.ask-title')?.focus({ preventScroll: true })
+  }, [])
   /** Until when a jump to a row the window left out is scrolling to it. */
   const jumpUntil = useRef(0)
   // What the scroll listener reads: the rows and the window as the last frame had them, until this one's are set below.
@@ -2278,6 +2350,9 @@ export function Transcript({
   // cron's, a hidden one) counts too. A turn already running when the chat opened follows your last
   // prompt instead, its stored thoughts included (runningTurnStart).
   const runningTurnKeys = new Set(state.running ? state.items.slice(runningTurnStart(state)).map(i => i.key) : [])
+  const runLive = (row: StepsRow) => state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)
+  // One line: only the newest running section is the live line; an earlier one (a question split the turn) reads as settled.
+  const lastLiveId = [...drawn].reverse().find((r): r is StepsRow => r.type === 'steps' && runLive(r))?.id
   const renderItem = (item: TranscriptItem) => (
     <Item
       key={drawKey(chatItemKey(item.key))}
@@ -2390,7 +2465,7 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={runLive(row) && (!oneLine || row.id === lastLiveId)} onLine={row.id === lastLiveId ? setLineDrawn : undefined} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries} oneLine={oneLine} waiting={waiting} onAnswer={revealRequest}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (
@@ -2418,7 +2493,7 @@ export function Transcript({
             // else the running step or thought, Thinking… before the first one and Working… between them, with
             // how long the turn has run, so a long step never reads as a hung chat (issue 1456). Its words
             // and orb are the Bots line's (liveDoing, orbForDoing), so the two never disagree.
-            <div className="status-line" role="status">
+            <div className={!state.status && lineDrawn ? 'status-line echoes' : 'status-line'} role="status">
               <Orb state={orbForDoing(liveDoing(state.items, state.status))} />
               {liveDoing(state.items, state.status) ?? t('Working…')}
               {turnStarted !== null ? <Elapsed since={turnStarted} face="clock" /> : null}

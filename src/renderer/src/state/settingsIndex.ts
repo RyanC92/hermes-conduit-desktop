@@ -337,6 +337,7 @@ function drawnSettings(): IndexedSetting[] {
     // Chat, below the profile's rows: this computer's.
     { id: 'chat.takeover', label: t('Take over automatically'), page: 'chat', section: t('Chats open on your computer') },
     { id: 'chat.stepSummaries', label: t('Describe finished steps'), page: 'chat', section: t('Step summaries') },
+    { id: 'chat.liveActivity', label: t('While it works'), page: 'chat', terms: [t('Cards'), t('One line')] },
     { id: 'chat.replySpeed', label: t('Show reply speed'), page: 'chat', section: t('Reply speed'), terms: [t('Show reply speed in the composer')] },
     { id: 'chat.replyProvider', label: t('Show provider'), page: 'chat', section: t('Reply speed'), terms: ['OpenRouter', t('When OpenRouter or another service that routes requests picks the provider, names the one that answered each reply, after its speed. Needs a Conduit plugin update; replies from before it show none.')] },
     { id: 'chat.cronReportsOpen', label: t('Open reports in full'), page: 'chat', section: t('Scheduled job reports') },
