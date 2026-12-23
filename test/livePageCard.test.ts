@@ -282,6 +282,43 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
     act(() => m.root.unmount())
   })
 
+  it('hands keys to the deck on Present and returns focus to its launcher after Escape', async () => {
+    const m = hostWith({ html: () => DECK })
+    pageUrlOf().pageUrl = async (_html, storage) => storage ? 'about:blank#card' : 'about:blank#present'
+    const Card = await livePageCard()
+    const button = (label: string) => [...document.querySelectorAll('button')].find(entry => entry.textContent === label)!
+    try {
+      await act(async () => m.root.render(renderer(Card, { id: 'deck', version: null })))
+      await settle()
+      const open = button('Open full screen')
+      open.focus()
+      act(() => open.click())
+      await settle()
+      expect(document.activeElement).toBe(open)
+      const present = button('Present slides')
+      present.focus()
+      act(() => present.click())
+      await settle()
+      const frame = document.querySelector('iframe')!
+      expect(document.activeElement).toBe(frame)
+      // Like frameCount above, stand in for the sandbox window happy-dom doesn't load.
+      const source = {}
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: source })
+      const escape = (from: object) => act(() => {
+        window.dispatchEvent(new MessageEvent('message', { source: from as never, data: { conduitPageEscape: true } }))
+      })
+      escape({})
+      await settle()
+      expect(document.activeElement).toBe(frame)
+      escape(source)
+      await settle()
+      expect(document.activeElement).toBe(button('Present slides'))
+      expect(document.querySelector('iframe')!.getAttribute('src')).toContain('#card')
+    } finally {
+      act(() => m.root.unmount())
+    }
+  })
+
   it('keeps the presented frame address stable when appearance changes and refreshes it on Done', async () => {
     const m = hostWith({ html: () => DECK })
     pageUrlOf().pageUrl = async (_html, storage) => storage ? 'about:blank#card' : 'about:blank#present'
@@ -300,6 +337,8 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
       const present = document.querySelector('iframe')!
       const address = present.getAttribute('src')
       expect(address).toContain('#present')
+      const done = [...document.querySelectorAll('button')].find(button => button.textContent === 'Done')!
+      done.focus()
       act(() => {
         html.style.setProperty('--accent', accent === '#aabbcc' ? '#ccbb22' : '#aabbcc')
         window.dispatchEvent(new Event('conduit:accent-changed'))
@@ -307,8 +346,10 @@ describe('a Live Page card in a reply (leftovers of #1489)', () => {
       await settle()
       expect(document.querySelector('iframe')).toBe(present)
       expect(present.getAttribute('src')).toBe(address)
+      expect(document.activeElement).toBe(done)
       click('Done')
       await settle()
+      expect(document.activeElement?.textContent).toBe('Present slides')
       const after = document.querySelector('iframe')!.getAttribute('src')!
       expect(after).toContain('#card')
       expect(after).not.toBe(before)

@@ -8,7 +8,7 @@
  * and keeps what the user enters on the host through `window.hermes.storage`.
  * A reply shows one where it writes `::page{id="…"}`.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { KeptHost } from '@shared/ipc'
 import { t } from '@shared/i18n'
 import { presentationPrelude, presentsAsSlides } from '@shared/livePresentation'
@@ -437,6 +437,13 @@ export function LivePageFull({
   // The read whose Present slides attempt failed, by identity: a re-read (version pick, Reload) drops the note.
   const [presentFailedOn, setPresentFailedOn] = useState<Loaded | null>(null)
   const presentRun = useRef(0)
+  const presentButton = useRef<HTMLButtonElement>(null)
+  const wasPresenting = useRef(false)
+  // Done and Escape return to a newly mounted reader. Leave its initial open alone.
+  useLayoutEffect(() => {
+    if (wasPresenting.current && !presenting) presentButton.current?.focus({ preventScroll: true })
+    wasPresenting.current = !!presenting
+  }, [presenting])
   const presentFailed = presentFailedOn !== null && presentFailedOn === loaded
   const present = useCallback(async (html: string, read: Loaded) => {
     // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
@@ -455,7 +462,7 @@ export function LivePageFull({
     }
   }, [])
   const shownCard = kept.read?.kept
-  if (presenting) return <PageFull key={presenting} freezeAppearance url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
+  if (presenting) return <PageFull key={presenting} presenting url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
       live
@@ -512,7 +519,7 @@ export function LivePageFull({
         </Select>
       ) : null}
       {deck && deckRead ? (
-        <button className="secondary" onClick={() => void present(deck, deckRead)}>
+        <button ref={presentButton} className="secondary" onClick={() => void present(deck, deckRead)}>
           {t('Present slides')}
         </button>
       ) : null}
