@@ -34,8 +34,9 @@ const NOTED_ELSEWHERE: PluginAsk = { off: () => undefined, on: () => undefined }
 
 export class PluginOff {
   private host = ''
-  /** What was heard since a read went out: its late answer says nothing about a bot turned on, or a dashboard left, meanwhile. */
-  private heardAt = 0
+  /** Dashboards left and bots turned on: an answer that was out meanwhile says nothing about this one, or that bot now. */
+  private hosts = 0
+  private turnedOn = new Map<string, number>()
   private known = new Map<string, { misses: number; dueAt: number }>()
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -47,8 +48,9 @@ export class PluginOff {
   ask(host: string, path: string, read: boolean): PluginAsk | null {
     if (host !== this.host) {
       this.host = host
-      this.heardAt++
+      this.hosts++
       this.known.clear()
+      this.turnedOn.clear()
     }
     const profile = this.profileOf(path)
     if (!profile) return NOTED_ELSEWHERE
@@ -60,9 +62,10 @@ export class PluginOff {
       entry.dueAt = this.now() + PROBE_MS
       probe = true
     }
-    const heardAt = this.heardAt
+    const { hosts } = this
+    const turnedOn = this.turnedOn.get(profile)
     const before = entry?.misses
-    const same = () => this.heardAt === heardAt
+    const same = () => this.hosts === hosts && this.turnedOn.get(profile) === turnedOn
     return {
       off: () => {
         if (!same()) return
@@ -84,7 +87,7 @@ export class PluginOff {
     if (!answer || typeof answer !== 'object' || (answer as { on?: unknown }).on !== true) return
     const named = (sent as { name?: unknown } | null | undefined)?.name ?? new URLSearchParams(path.split('?')[1] ?? '').get('name')
     if (typeof named !== 'string') return
-    this.heardAt++
+    this.turnedOn.set(named, (this.turnedOn.get(named) ?? 0) + 1)
     this.known.delete(named)
   }
 

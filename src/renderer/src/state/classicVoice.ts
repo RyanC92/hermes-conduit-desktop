@@ -8,13 +8,18 @@
  *   cancel; a press while Hermes speaks stops the reply.
  * - Continuous Conversation (on by default): Conduit listens again after
  *   each reply. Off, the call stays open and you start the next turn.
+ * - Pause before sending: how long a pause ends your turn hands-free, the
+ *   phone's Standard, Longer (3.5 s) and Longest (5 s).
  * - Read Aloud speed: how fast a reply is read, without changing the
  *   voice's pitch. Calls always play at normal speed.
  */
+import { PAUSE_MS } from './call'
+
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 
 const PUSH_KEY = 'conduit.voice.pushToTalk'
 const CONTINUOUS_KEY = 'conduit.voice.continuousConversation'
+const PAUSE_KEY = 'conduit.voice.turnPause'
 const SPEED_KEY = 'conduit.voice.readAloudSpeed'
 
 /** The phone's speeds, 1x to 2x. */
@@ -41,6 +46,17 @@ export const setPushToTalk = (on: boolean, storage: Storage = localStorage) => w
 
 export const continuousConversation = (storage: Storage = localStorage): boolean => read(CONTINUOUS_KEY, storage) !== 'off'
 export const setContinuousConversation = (on: boolean, storage: Storage = localStorage) => write(CONTINUOUS_KEY, on ? 'on' : 'off', storage)
+
+export type TurnPause = 'standard' | 'longer' | 'longest'
+const TURN_PAUSE_MS: Record<TurnPause, number> = { standard: PAUSE_MS, longer: 3500, longest: 5000 }
+
+export function turnPause(storage: Storage = localStorage): TurnPause {
+  const stored = read(PAUSE_KEY, storage)
+  return stored === 'longer' || stored === 'longest' ? stored : 'standard'
+}
+export const setTurnPause = (pause: TurnPause, storage: Storage = localStorage) => write(PAUSE_KEY, pause, storage)
+/** How long the chosen pause is, for `callStep`. */
+export const turnPauseMs = (storage: Storage = localStorage): number => TURN_PAUSE_MS[turnPause(storage)]
 
 /** The speed picked, the nearest of the phone's to one stored any other way; normal until one is. */
 export function readAloudSpeed(storage: Storage = localStorage): number {

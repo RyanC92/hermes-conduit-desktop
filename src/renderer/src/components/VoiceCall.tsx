@@ -8,7 +8,7 @@ import { MAX_TURN_S, callStep, type CallPhase } from '../state/call'
 import { CallLevelBars } from './CallLevelBars'
 import { speechOutput } from '../state/speechOutput'
 import { speakHere } from '../state/speechServerSpeech'
-import { afterReply, continuousConversation, isClassicEndCommand, pushToTalk } from '../state/classicVoice'
+import { afterReply, continuousConversation, isClassicEndCommand, pushToTalk, turnPauseMs } from '../state/classicVoice'
 import { spokenBrief, type CallBrief } from '../state/callBrief'
 import { SelfStartedTurns } from '../state/selfStartedTurns'
 import type { TranscriptItem, TurnEnd } from '../state/transcript'
@@ -119,6 +119,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, home,
   const voice = useRef({ heard: false, loudAt: 0, quietSince: 0 })
   // Read as the call starts: a change in Settings applies to the next call.
   const [holdToTalk] = useState(pushToTalk)
+  const [pauseMs] = useState(turnPauseMs)
   const [continuous] = useState(continuousConversation)
   /** The microphone button is held down (push to talk). */
   const holding = useRef(false)
@@ -201,7 +202,7 @@ export function VoiceCall({ profile, onSay, running, turnsDone, lastReply, home,
     const unsubscribe = recorder.onLevel(level => {
       if (capture.current !== turn || turn.claimed) return
       micLevel.current = level
-      const step = callStep(voice.current, level, performance.now(), elapsedNow.current)
+      const step = callStep(voice.current, level, performance.now(), elapsedNow.current, pauseMs)
       voice.current = step.state
       // Held down, a pause never ends the turn; letting go does (or the longest turn).
       if (step.done && (!holdToTalk || elapsedNow.current >= MAX_TURN_S)) {

@@ -81,7 +81,7 @@ import { ask } from '../state/dialogs'
 import { Select } from './Select'
 import { LiveCallStyleSettings } from './LiveCallStyleSettings'
 import { Icon } from './icons'
-import { continuousConversation, pushToTalk, setContinuousConversation, setPushToTalk } from '../state/classicVoice'
+import { continuousConversation, pushToTalk, setContinuousConversation, setPushToTalk, setTurnPause, turnPause, type TurnPause } from '../state/classicVoice'
 
 /** A row that opens a page under Voice (Listens with, Speaks with), naming what it's set to. */
 export function VoiceLink({ label, detail, setting, onOpen }: { label: string; detail: string; setting: string; onOpen: () => void }) {
@@ -132,6 +132,7 @@ export function VoiceModeSettings({
   const [persona, setPersona] = useState(sendsPersona)
   const [saveCalls, setSaveCalls] = useState(savesCalls)
   const [holdToTalk, setHoldToTalk] = useState(pushToTalk)
+  const [pause, setPause] = useState(turnPause)
   const [continuous, setContinuous] = useState(continuousConversation)
   const [geminiMemory, setGeminiMemory] = useState(geminiSendsMemory)
   const [geminiPersona, setGeminiPersona] = useState(geminiSendsPersona)
@@ -593,6 +594,27 @@ export function VoiceModeSettings({
           </label>
           <p className="meta settings-caption">
             {t('Hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide off before letting go to cancel. Pressing while Hermes speaks stops the reply. Applies to the next call, on this computer.')}
+          </p>
+          <div className="voice-mode-pick" data-setting="voice.turnPause">
+            <span className="meta">{t('Pause before sending')}</span>
+            <Select segments aria-label={t('Pause before sending')}
+              value={pause}
+              disabled={holdToTalk}
+              onChange={picked => {
+                const next = picked as TurnPause
+                setPause(next)
+                setTurnPause(next)
+              }}
+            >
+              <option value="standard">{t('Standard')}</option>
+              <option value="longer">{t('Longer')}</option>
+              <option value="longest">{t('Longest')}</option>
+            </Select>
+          </div>
+          <p className="meta settings-caption">
+            {holdToTalk
+              ? t('Not used while push to talk is on: letting go of the button sends.')
+              : t('How long you can pause to think before Conduit sends what you said: about 1 second, 3.5 or 5. Applies to the next call, on this computer.')}
           </p>
           <label className="toggle" data-setting="voice.continuous">
             <input

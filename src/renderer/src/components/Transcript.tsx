@@ -24,8 +24,9 @@ import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { FileLinks, Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
-import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources } from './Picture'
+import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources, usePicture, useSeen } from './Picture'
 import { chatPictures } from '../state/chatPictures'
+import { isWebPicture, lookFailed } from '../state/lookedAt'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
 import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
@@ -707,6 +708,30 @@ function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
         ) : (
           <FileChip key={i} attachment={a} />
         )
+      )}
+    </div>
+  )
+}
+
+/** The picture a step looked at (lookedAt.ts), read once its step is open and on screen; a web one is only linked to. */
+function LookedAtPicture({ picture }: { picture: string }) {
+  const [seenRef, seen] = useSeen<HTMLDivElement>()
+  const web = isWebPicture(picture)
+  const source = gatewaySource(picture, baseName(picture), useContext(PictureProfile))
+  const src = usePicture(source, seen && !web)
+  if (web)
+    return (
+      <a className="chip" href={picture} target="_blank" rel="noreferrer" title={picture}>
+        <Icon name="link" />
+        <span>{picture.replace(/^https?:\/\//i, '')}</span>
+      </a>
+    )
+  return (
+    <div ref={seenRef} className="looked-at">
+      {src ? (
+        <PictureImage src={src} name={source.name} title={picture} className="reply-picture" source={source} />
+      ) : (
+        <span className="meta">{src === null && seen ? t('Picture unavailable') : t('Loading…')}</span>
       )}
     </div>
   )
@@ -1427,6 +1452,11 @@ const Item = memo(function Item({
           onToggle={e => noteFoldToggle(foldChat, foldKeys(item.key, item.toolId), e.currentTarget.open, !!expandTools)}
         >
           <summary className="card">{head}</summary>
+          {item.picture && !lookFailed(item.result) ? (
+            <div className="card-section">
+              <LookedAtPicture picture={item.picture} />
+            </div>
+          ) : null}
           {item.args ? (
             <div className="card-section">
               <span className="meta">{t('Input')}</span>

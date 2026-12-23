@@ -16,6 +16,7 @@ import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown } from './silence'
 import { shownToolName } from './liveDoing'
+import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
@@ -167,6 +168,8 @@ export interface ToolItem {
   /** The call's arguments and result, cut to a readable length, for the card's details. */
   args?: string
   result?: string
+  /** The picture the call looked at: a path on the Hermes host or a web address (lookedAt.ts). */
+  picture?: string
   /** The call is known to have taken no arguments (an envelope that names its tool and gives none), unlike arguments not read yet. */
   noArgs?: true
 }
@@ -204,6 +207,8 @@ export function onUserComputer(args: unknown): boolean {
     return false
   }
 }
+
+const withPicture = (picture: string | undefined): { picture?: string } => (picture ? { picture } : {})
 
 export function toolDetail(value: unknown, limit = 4000): string | undefined {
   if (value == null) return undefined
@@ -861,6 +866,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           board,
           args,
           result: toolDetail(rowText(row)),
+          ...withPicture(lookedAt(shownName, given)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
         })
         break
@@ -1111,6 +1117,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               args: toolDetail(payload.args) ?? item.args,
               ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(refusedOnUser(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
+              ...withPicture(lookedAt(shownToolName(item), payload.args)),
               // No duration from Hermes: the time it ran here, so the card's count lands on a time instead of vanishing.
               durationS: typeof payload.duration_s === 'number' ? payload.duration_s : (item.durationS ?? ranFor(item))
             }
@@ -1477,13 +1484,16 @@ export function attachBoards(
     // that tool's arguments: the page's replace them, as they fill a row that had none.
     const renamed = !!named && named.toLowerCase() !== item.name.toLowerCase() && !isWrapperName(item.name) && rawArgs !== undefined
     const given = (renamed ? undefined : item.args) ?? (shownArgs !== undefined ? toolDetail(shownArgs) : undefined)
+    const picture = (renamed ? undefined : item.picture) ?? lookedAt(named ?? shownToolName(item), shownArgs)
     const noArgs = (renamed ? undefined : item.noArgs) ?? (verified && given === undefined ? (true as const) : undefined)
     // A resume that left the call's details out still marks where it ran, and that it was refused there.
     const onUser = item.onUser || onUserComputer(shownArgs)
     const notRun = item.notRun || (onUser && answer !== undefined && refusedOnUser(answer))
-    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs && onUser === !!item.onUser && notRun === !!item.notRun) return item
+    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs && onUser === !!item.onUser && notRun === !!item.notRun && picture === item.picture) return item
     changed = true
     const next: ToolItem = { ...item, ...(named && named !== item.name ? { name: named } : {}), ...(board ? { board } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args: given }
+    if (picture) next.picture = picture
+    else delete next.picture
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next
@@ -1524,12 +1534,15 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     // An envelope that named another tool gave that tool's arguments, not this one's.
     const args = diverged ? known.args : (item.args ?? known.args)
     const noArgs = diverged ? known.noArgs : (item.noArgs ?? known.noArgs)
+    const picture = diverged ? known.picture : (item.picture ?? known.picture)
     const onUser = !!(item.onUser || known.onUser)
     const notRun = !!(item.notRun || known.notRun)
-    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName && onUser === !!item.onUser && notRun === !!item.notRun)
+    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName && onUser === !!item.onUser && notRun === !!item.notRun && picture === item.picture)
       return item
     changed = true
     const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args }
+    if (picture) next.picture = picture
+    else delete next.picture
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next

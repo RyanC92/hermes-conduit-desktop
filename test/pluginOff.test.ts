@@ -112,6 +112,16 @@ describe('bots whose Conduit plugin is off (issue 2429)', () => {
     expect(known.ask(HOST, WAITING, true)).not.toBeNull()
   })
 
+  it('takes one bot’s answer though another was turned on while it was out', () => {
+    const { known, later } = setup()
+    known.ask(HOST, WAITING, true)!.off()
+    later(FIRST_WAIT_MS)
+    const out = known.ask(HOST, WAITING, true)!
+    known.heard(HOST, `${PLUGIN}/profiles/plugin`, { name: 'awake' }, { on: true })
+    out.on()
+    expect(known.ask(HOST, WAITING, true)).not.toBeNull()
+  })
+
   it('knows the bot by either name its reads go under', () => {
     const { known } = setup()
     known.ask(HOST, `${PLUGIN}/workstreams?conduit_profile=sleepy`, true)!.off()

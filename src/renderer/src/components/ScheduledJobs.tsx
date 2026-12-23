@@ -36,6 +36,8 @@ import {
 } from '../state/cron'
 import { useCron, type CronSource } from '../state/useCron'
 import { ProfileColumn } from './ProfileColumn'
+import { ProfileMenu } from './ProfileMenu'
+import { useProfileSwitch } from '../state/profileColumn'
 import type { MixedTile } from '../state/botOrder'
 import type { HostBadge } from '../state/keptHosts'
 import { Icon } from './icons'
@@ -153,7 +155,8 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
   }
   // The list names each job's bot while it holds more than one profile's.
   const namesBots = !profile && !shownFar && Math.max(tiles.length, bots?.length ?? 0) > 1
-  const showColumn = tiles.length > 1
+  const profileSwitch = useProfileSwitch()
+  const showColumn = tiles.length > 1 && profileSwitch === 'column'
 
   function togglePin(job: CronJob) {
     const key = pinKey(job)
@@ -285,6 +288,9 @@ export function ScheduledJobs({ bots, connected, profile, onProfile, tiles = [],
             <Icon name="plus" />
           </button>
         </div>
+        {tiles.length > 1 && !showColumn ? (
+          <ProfileMenu tiles={tiles} profile={shownFar ? null : profile} otherProfile={shownFar} onProfile={pickProfile} onOther={pickFar} badgeFor={badgeFor} />
+        ) : null}
         <div className="chatlist-scroll">
           {cron.jobs === null && !cron.error ? <PageLoading /> : null}
           {cron.error ? <div className="empty">{cron.error}</div> : null}

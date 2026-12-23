@@ -35,6 +35,8 @@ import { hiddenSourcesReader, offeredSources, writeHiddenSources } from '../stat
 import { inListScope, listHides, noteListHidingChanged } from '../state/listedChats'
 import type { Project } from '../state/projects'
 import { ProfileColumn } from './ProfileColumn'
+import { ProfileMenu } from './ProfileMenu'
+import { useProfileSwitch } from '../state/profileColumn'
 import type { MixedTile } from '../state/botOrder'
 import { Spinner } from './Spinner'
 import { useListMotion } from '../state/listMotion'
@@ -817,7 +819,10 @@ export function ChatList({
     [knownId, hiddenSearchIds, content.hits, listed, listedOthers, rows, otherRows, allowed, profile, otherProfile]
   )
   // The column: shown with two or more profiles, every combined dashboard's counted, as the phone's strip is.
-  const showColumn = !!onProfile && tiles.length > 1
+  // Settings › Appearance › Profiles in Chats can put them in a menu above the list instead (desktop#2341).
+  const profileSwitch = useProfileSwitch()
+  const showProfiles = !!onProfile && tiles.length > 1
+  const showColumn = showProfiles && profileSwitch === 'column'
   // Each of this dashboard's profiles: whether it has unread chats, and how many wait on the person.
   const profileMarks = useMemo(() => {
     const unread = new Set<string>()
@@ -1000,6 +1005,24 @@ export function ChatList({
     searchRef.current?.focus()
   }
 
+  const profileUnread = (tile: MixedTile) => tile.own && profileMarks.unread.has(tile.bot.name.toLowerCase())
+  const profileWaits = (tile: MixedTile) => (tile.own ? (profileMarks.waits.get(tile.bot.name.toLowerCase()) ?? 0) : (otherWaits?.(tile) ?? 0))
+  const openShowInAll = canGroup ? () => setShowInAll(true) : undefined
+  const showInAllPanel =
+    showInAll && bots ? (
+      <ShowInAll
+        bots={bots}
+        leftOut={leftOut}
+        onInclude={includeInAll}
+        groupByProfile={groupByProfile}
+        onGroupByProfile={on => {
+          setGroupByProfile(on)
+          writeGroupByProfile(on)
+        }}
+        onClose={() => setShowInAll(false)}
+      />
+    ) : null
+
   return (
     <section className={`chatlist${showColumn ? ' has-column' : ''}`} aria-label={t('Chats')}>
       {showColumn ? (
@@ -1011,27 +1034,16 @@ export function ChatList({
             onProfile={onProfile!}
             onOther={onOtherProfile}
             badgeFor={tileBadge}
-            unread={tile => tile.own && profileMarks.unread.has(tile.bot.name.toLowerCase())}
-            waits={tile => (tile.own ? (profileMarks.waits.get(tile.bot.name.toLowerCase()) ?? 0) : (otherWaits?.(tile) ?? 0))}
-            onShowInAll={canGroup ? () => setShowInAll(true) : undefined}
+            unread={profileUnread}
+            waits={profileWaits}
+            onShowInAll={openShowInAll}
             onEditProfile={onEditProfile}
             onMove={onMoveProfile}
           />
-          {showInAll && bots ? (
-            <ShowInAll
-              bots={bots}
-              leftOut={leftOut}
-              onInclude={includeInAll}
-              groupByProfile={groupByProfile}
-              onGroupByProfile={on => {
-                setGroupByProfile(on)
-                writeGroupByProfile(on)
-              }}
-              onClose={() => setShowInAll(false)}
-            />
-          ) : null}
+          {showInAllPanel}
         </div>
       ) : null}
+      {showProfiles && !showColumn && showInAllPanel ? <div className="show-in-all-over">{showInAllPanel}</div> : null}
       <div className="chatlist-main">
       <div className="chatlist-head">
         <h1>{t('Chats')}</h1>
@@ -1084,6 +1096,19 @@ export function ChatList({
         />
         {onHide ? <HideListButton onHide={onHide} /> : null}
       </div>
+      {showProfiles && !showColumn ? (
+        <ProfileMenu
+          tiles={tiles}
+          profile={profile}
+          otherProfile={otherProfile}
+          onProfile={onProfile!}
+          onOther={onOtherProfile}
+          badgeFor={tileBadge}
+          unread={profileUnread}
+          waits={profileWaits}
+          onShowInAll={openShowInAll}
+        />
+      ) : null}
       <div className="chatlist-searchrow">
         <div className="chatlist-search" onMouseDown={focusSearch}>
           <Icon name="search" />

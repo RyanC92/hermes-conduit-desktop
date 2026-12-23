@@ -305,6 +305,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'voice.gptBilling', label: t('Billing'), page: 'voice', section: t('GPT-Live'), terms: [t('ChatGPT plan')], fallback: 'voice.mode' },
     { id: 'voice.gptLimit', label: t('Time limit per call'), page: 'voice', section: t('GPT-Live'), fallback: 'voice.mode' },
     { id: 'voice.pushToTalk', label: t('Push to talk'), page: 'voice', section: t('Classic'), fallback: 'voice.mode' },
+    { id: 'voice.turnPause', label: t('Pause before sending'), page: 'voice', section: t('Classic'), fallback: 'voice.mode', terms: [t('Longer'), t('Longest')] },
     { id: 'voice.continuous', label: t('Continuous Conversation'), page: 'voice', section: t('Classic'), fallback: 'voice.mode' },
     { id: 'voice.listensWith', label: t('Listens with'), page: 'voice', section: t('Classic'), terms: [t('Speech to text')], fallback: 'voice.mode' },
     { id: 'voice.speaksWith', label: t('Speaks with'), page: 'voice', section: t('Classic'), terms: [t('OpenAI-compatible service'), 'fish.audio', t('Your speech server')], fallback: 'voice.readAloudVoice' },
@@ -436,6 +437,7 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Plain@@pet bubble'), t('Comic@@pet bubble'), t('Cloud@@pet bubble'), t('Pixel@@pet bubble'), t('Candy@@pet bubble')],
       fallback: 'appearance.showPets'
     },
+    { id: 'appearance.profileSwitch', label: t('Profiles in Chats'), page: 'appearance', terms: [t('Column'), t('Menu')] },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
   ]
 }
