@@ -116,6 +116,35 @@ function harness(opts: { reply?: (path: string, cookie: string) => Response | Pr
 /** The refresh handle a logout carried, as Hermes reads it: its session cookie. */
 const revokedHandle = (init?: RequestInit) => (new Headers(init?.headers).get('cookie') ?? '').replace(/^hermes_session_rt=/, '')
 
+describe('a bot whose Conduit plugin is off (issue 2429)', () => {
+  const login = { url: 'https://h', method: 'password', username: 'eric', password: 'pw' } as const
+
+  it('sends one of its polls’ reads to Hermes, answers the rest as Hermes did, and asks again after Turn On', async () => {
+    let on = false
+    const h = harness({ reply: path => {
+      if (path === '/api/plugins/conduit_push/profiles/plugin') return json({ on: (on = true) })
+      if (path.startsWith('/api/plugins/conduit_push/')) return on ? json({ waiting: [] }) : json({ detail: 'Plugin not found' }, 404)
+    } })
+    await h.connection.signIn(login)
+    const asked = () => h.log.filter(path => /conduit_push\/(waiting|feeds)$/.test(path)).length
+    const off = { message: 'Plugin not found', code: 404 }
+    await expect(h.connection.http('GET', '/api/plugins/conduit_push/waiting?profile=sleepy')).rejects.toMatchObject(off)
+    expect(asked()).toBe(1)
+    await expect(h.connection.http('GET', '/api/plugins/conduit_push/waiting?profile=sleepy')).rejects.toMatchObject(off)
+    await expect(h.connection.http('GET', '/api/plugins/conduit_push/feeds?profile=sleepy')).rejects.toMatchObject(off)
+    expect(asked()).toBe(1)
+    await h.connection.http('POST', '/api/plugins/conduit_push/profiles/plugin', { name: 'sleepy' })
+    await expect(h.connection.http('GET', '/api/plugins/conduit_push/waiting?profile=sleepy')).resolves.toEqual({ waiting: [] })
+  })
+
+  it('keeps asking for a route an older plugin doesn’t have', async () => {
+    const h = harness({ reply: path => (path === '/api/plugins/conduit_push/feeds' ? json({ detail: 'Not Found' }, 404) : undefined) })
+    await h.connection.signIn(login)
+    for (let i = 0; i < 2; i++) await expect(h.connection.http('GET', '/api/plugins/conduit_push/feeds?profile=older')).rejects.toMatchObject({ code: 404 })
+    expect(h.log.filter(path => path === '/api/plugins/conduit_push/feeds')).toHaveLength(2)
+  })
+})
+
 describe('dropped dashboard reads', () => {
   const history = '/api/sessions/chat/messages'
   const dropped = new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'UND_ERR_SOCKET' }) })

@@ -22,6 +22,7 @@ import { clarifyAnswer, promptRequest, promptsGone, type AuthorityPrompt, type P
 import { JsonRpcGatewayClient, type WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
 import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-shared/user-device'
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
+import { PLUGIN_OFF, PluginOff } from './pluginOff'
 import { ReplayCursors, REPLAY_TIMEOUT_MS } from './replayCursors'
 import {
   AuthError,
@@ -335,6 +336,8 @@ export class Connection {
   private locked = false
   /** Bumped on every sign-in and sign-out, so a late dial from an earlier one is dropped. */
   private generation = 0
+  /** The bots whose plugin Hermes said is off, so their polls stay here (issue 2429). */
+  private readonly pluginOff = new PluginOff()
   /** Approvals and questions waiting on an answer from this window, by request id. */
   private readonly pending = new Map<string, Waiting>()
   /** The profile each chat's calls name, for answering the authority's prompts in a chat on another profile. */
@@ -1029,9 +1032,12 @@ export class Connection {
    * password sign-in whose session ran out signs in again once.
    */
   async http<T>(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<T> {
-    const deadline = requestSignal(signal, timeoutMs)
     const saved = this.saved
     const generation = this.generation
+    const host = saved?.url ?? ''
+    const plugin = this.pluginOff.ask(host, path, method === 'GET' || method === 'HEAD' || dashboardRead(method, path, body))
+    if (!plugin) throw Object.assign(new Error(PLUGIN_OFF), { code: 404 })
+    const deadline = requestSignal(signal, timeoutMs)
     // Only the original API fetch and its successful body can earn a retry.
     // Never restart a 401 exchange, token probe, redirect hop or native renewal.
     const current = () => this.saved === saved && generation === this.generation
@@ -1071,8 +1077,12 @@ export class Connection {
       parsed = text
     }
     if (!response.ok) {
-      throw Object.assign(new Error(httpErrorText((parsed as { detail?: unknown } | null)?.detail, response.status)), { code: response.status })
+      const detail = (parsed as { detail?: unknown } | null)?.detail
+      if (response.status === 404 && detail === PLUGIN_OFF) plugin.off()
+      throw Object.assign(new Error(httpErrorText(detail, response.status)), { code: response.status })
     }
+    plugin.on()
+    this.pluginOff.heard(host, path, body, parsed)
     return parsed as T
   }
 
@@ -1523,6 +1533,7 @@ export class Connection {
       if (this.client !== client) return
       if (state === 'open') {
         this.openedAt = Date.now()
+        this.pluginOff.reconnected()
         this.setStatus({ ...this.identity(), phase: 'open', sessionAuthority: this.status.sessionAuthority })
         void this.readHermesName()
         // A reconnect is the other point where Hermes can be reached again.
