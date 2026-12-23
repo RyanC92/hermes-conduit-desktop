@@ -16,7 +16,11 @@ import { dashboardHttp, gateway } from '../gateway'
 import { ask, tell } from '../state/dialogs'
 import { hostName } from '../state/hostNames'
 import { KEPT_PROFILES_MAX_AGE_MS, profileNames } from '../state/keptHosts'
+import { CardChatContext, type CardChat } from '../state/cardActions'
+import { drawnCard } from '../state/boards'
 import {
+  CARD_FRESH_S,
+  CARD_STATE_KEY,
   PAGES_CAPABILITY,
   PageData,
   PageStorage,
@@ -24,11 +28,13 @@ import {
   pageRows,
   pagesPath,
   parseHtml,
+  parseKeptCard,
   parseMeta,
   parsePages,
   rowKey,
   storeKey,
   titledRows,
+  type KeptCard,
   type PageDirective,
   type PageHttp,
   type PageMeta,
@@ -38,7 +44,9 @@ import {
 } from '../state/livePages'
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { relativeTime } from '../state/pulseLook'
+import { CardView } from './BoardView'
 import { Icon } from './icons'
+import { Markdown } from './Markdown'
 import { PageCard, PageFull } from './PagePreview'
 import { PageLoading } from './PageLoading'
 import { PictureProfile } from './Picture'
@@ -193,13 +201,15 @@ type Loaded = PageFound & { page: string }
  * A version's HTML read from its store and handed to the page scheme with
  * its storage; `reads` counts Reload. Undefined while it's read.
  */
-function usePageAddress(store: PageStore, id: string, version: number | null, reads: number, viewerData?: PageData): Loaded | undefined {
+function usePageAddress(store: PageStore, id: string, version: number | null, reads: number, viewerData?: PageData, skip = false): Loaded | undefined {
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined)
   const page = `${storeKey(store)}\u0000${id}\u0000${version ?? ''}`
   const key = `${page}\u0000${reads}`
   useEffect(() => {
     let live = true
     setLoaded(undefined)
+    // A card is read as a card, not as the words it has for an older Conduit.
+    if (skip) return
     void (async () => {
       try {
         const html = parseHtml(await httpFor(store)('GET', pagesPath(store.profile, id, 'html', undefined, version)))
@@ -221,7 +231,7 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, viewerData])
+  }, [key, viewerData, skip])
   return loaded
 }
 
@@ -235,6 +245,120 @@ function usePageData(store: PageStore, id: string): PageData {
   const key = `${storeKey(store)}\u0000${id}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => new PageData(id, store.profile, httpFor(store)), [key])
+}
+
+// --- A page that is a card ------------------------------------------------------------
+
+type CardRead = { page: string; kept?: KeptCard; gone?: boolean; failed?: string }
+
+/**
+ * A card page's version, read as `active`. The current one's live values are asked again as it opens, when they're
+ * older than CARD_FRESH_S, and every CARD_FRESH_S while it's up; `refresh` asks at once. A read that fails keeps what
+ * shows.
+ */
+function useKeptCard(store: PageStore, id: string, version: number | null, reads: number, data: PageData, active: boolean) {
+  const page = `${storeKey(store)}\u0000${id}\u0000${version ?? ''}`
+  const [read, setRead] = useState<CardRead | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const ask = useRef<(maxAge: number) => void>(() => undefined)
+  useEffect(() => {
+    if (!active) return
+    let live = true
+    let asking = false
+    const http = httpFor(store)
+    // Opened or reloaded, what another device set in it shows.
+    data.invalidate()
+    const take = (response: unknown) => {
+      const kept = parseKeptCard(response)
+      if (!kept) throw new Error(t('Update the Conduit plugin'))
+      // The same card stays the same object, so its code isn't started again.
+      if (live) setRead(last => ({ page, kept: last?.page === page && last.kept && JSON.stringify(last.kept.card) === JSON.stringify(kept.card) ? { ...kept, card: last.kept.card } : kept }))
+      return kept
+    }
+    const failed = (error: unknown) => {
+      if (!live) return
+      const status = code(error)
+      setRead(last => ({
+        page,
+        ...(status === 404 || status === 410 ? { gone: true } : { kept: last?.page === page ? last.kept : undefined, failed: error instanceof Error ? error.message : String(error) })
+      }))
+    }
+    ask.current = maxAge => {
+      if (asking || version !== null) return
+      asking = true
+      setBusy(true)
+      void http('POST', pagesPath(store.profile, id, 'refresh'), { max_age: maxAge })
+        .then(take)
+        .catch(failed)
+        .finally(() => {
+          asking = false
+          if (live) setBusy(false)
+        })
+    }
+    void http('GET', pagesPath(store.profile, id, 'card', undefined, version))
+      .then(take)
+      .then(kept => live && kept.filled.length > 0 && ask.current(CARD_FRESH_S))
+      .catch(failed)
+    const timer = window.setInterval(() => !document.hidden && ask.current(CARD_FRESH_S), CARD_FRESH_S * 1000)
+    return () => {
+      live = false
+      ask.current = () => undefined
+      setBusy(false)
+      window.clearInterval(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, reads, active])
+  return { read: read?.page === page ? read : undefined, busy, refresh: () => ask.current(0) }
+}
+
+/** The kept card itself: what the user sets in it is its page's, and one shown `readOnly` keeps nothing. */
+function KeptCardView({ kept, store, data, readOnly }: { kept: KeptCard; store: PageStore; data: PageData; readOnly: boolean }) {
+  const place = useMemo<CardChat>(() => {
+    const chat = `page\u0000${storeKey(store)}\u0000${data.pageId}\u0000${readOnly ? kept.version : ''}`
+    return {
+      chat,
+      host: store.host ?? '',
+      profile: store.profile,
+      sessionIds: [],
+      canSend: false,
+      taps: false,
+      drops: false,
+      states: true,
+      written: null,
+      page: {
+        read: async () => (await data.read())[CARD_STATE_KEY],
+        save: async state => {
+          if (!readOnly) await data.change(CARD_STATE_KEY, { value: state })
+          return true
+        }
+      },
+      send: async () => false,
+      latest: () => null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeKey(store), data, readOnly, readOnly && kept.version])
+  return (
+    <PictureProfile.Provider value={store.profile}>
+      <CardChatContext.Provider value={place}>
+        {drawnCard(kept.card) ? <CardView card={kept.card} titled={false} growing filled={kept.filled} /> : <Markdown text={kept.markdown} />}
+      </CardChatContext.Provider>
+      {kept.problems.length ? <div className="meta">{t('Some values couldn’t be updated, so they show as they last were.')}</div> : null}
+    </PictureProfile.Provider>
+  )
+}
+
+/** What shows in place of a card page that has no card to draw. */
+function KeptCardMissing({ read, onRetry }: { read: CardRead | undefined; onRetry: () => void }) {
+  if (!read) return <div className="meta">{t('Loading…')}</div>
+  if (read.gone) return <div className="empty">{t('Page no longer on the host')}</div>
+  return (
+    <div className="empty">
+      <p>{read.failed}</p>
+      <button className="secondary" onClick={onRetry}>
+        {t('Try Again')}
+      </button>
+    </div>
+  )
 }
 
 // --- A page over the window ---------------------------------------------------------
@@ -256,6 +380,7 @@ export function LivePageFull({
   id,
   title,
   first = null,
+  card = false,
   data: given,
   onClose,
   onAll
@@ -264,6 +389,8 @@ export function LivePageFull({
   id: string
   title: string
   first?: number | null
+  /** Known to be a card already, from the list; otherwise the page's own read says. */
+  card?: boolean
   /** A reply's card's data, so the card shows what the page saves here. */
   data?: PageData
   onClose: () => void
@@ -278,7 +405,9 @@ export function LivePageFull({
   const [reads, setReads] = useState(0)
   const [meta, setMeta] = useState<PageMeta | null>(null)
   const [metaFailed, setMetaFailed] = useState(false)
-  const loaded = usePageAddress(store, id, version, reads, data)
+  const isCard = meta?.card ?? card
+  const kept = useKeptCard(store, id, version, reads, data, isCard)
+  const loaded = usePageAddress(store, id, version, reads, data, isCard)
   useEffect(() => {
     let live = true
     setMetaFailed(false)
@@ -325,16 +454,27 @@ export function LivePageFull({
       if (run === presentRun.current) setPresentFailedOn(read)
     }
   }, [])
+  const shownCard = kept.read?.kept
   if (presenting) return <PageFull key={presenting} freezeAppearance url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
       live
-      url={url}
+      url={isCard ? undefined : url}
       name={meta?.title ?? title}
       onClose={onClose}
       storage={storage}
       note={
-        presentFailed ? (
+        isCard ? (
+          <>
+            {older && shown !== null ? <div className="meta live-page-older">{t('Version {number}, read-only', { number: shown })}</div> : null}
+            <div className="live-card-page">
+              {shownCard ? <KeptCardView kept={shownCard} store={store} data={data} readOnly={older} /> : <KeptCardMissing read={kept.read} onRetry={() => setReads(count => count + 1)} />}
+              {shownCard && shownCard.filled.length > 0 && shownCard.refreshedAt ? (
+                <div className="meta">{t('Updated {time}', { time: relativeTime(new Date(shownCard.refreshedAt * 1000)) })}</div>
+              ) : null}
+            </div>
+          </>
+        ) : presentFailed ? (
           <div className="empty">{t('This page is too large to show here.')}</div>
         ) : loaded && 'gone' in loaded ? (
           <div className="empty">{t('Page no longer on the host')}</div>
@@ -376,9 +516,15 @@ export function LivePageFull({
           {t('Present slides')}
         </button>
       ) : null}
-      <button className="secondary" onClick={() => setReads(count => count + 1)}>
-        {t('Reload')}
-      </button>
+      {isCard && shownCard && shownCard.filled.length > 0 && version === null ? (
+        <button className="secondary" disabled={kept.busy} onClick={kept.refresh}>
+          {t('Refresh')}
+        </button>
+      ) : (
+        <button className="secondary" onClick={() => setReads(count => count + 1)}>
+          {t('Reload')}
+        </button>
+      )}
     </PageFull>
   )
 }
@@ -439,7 +585,10 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   // Its full screen view shares the data: back from there, the card's frame loads again and reads the host's data
   // again, as its own Reload does, so a value saved elsewhere meanwhile is shown.
   const data = usePageData(store, page.id)
-  const loaded = usePageAddress(store, page.id, page.version, reads, data)
+  // Whether the page is a card, once its read says; until then its frame waits, so a card's words for an older
+  // Conduit never show first.
+  const [isCard, setIsCard] = useState<boolean | null>(null)
+  const loaded = usePageAddress(store, page.id, page.version, reads, data, isCard === true)
   const pageKey = `${storeKey(store)}\u0000${page.id}\u0000${page.version ?? ''}`
   const mine = loaded && loaded.page === pageKey ? loaded : undefined
   // The frame the card drew last for this page, kept for a read again that failed (the host didn't answer for a
@@ -451,11 +600,19 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const kept = lastUrl.current?.page === pageKey && lastUrl.current.url !== unserved ? lastUrl.current.url : undefined
   const storage = usePageStorage(data, page.version !== null)
   const [title, setTitle] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const cardRead = useKeptCard(store, page.id, page.version, reads, data, isCard === true).read
   useEffect(() => {
     let live = true
+    setIsCard(null)
     void httpFor(store)('GET', pagesPath(store.profile, page.id))
-      .then(response => live && setTitle(parseMeta(response)?.title ?? null))
-      .catch(() => undefined)
+      .then(response => {
+        if (!live) return
+        const meta = parseMeta(response)
+        setTitle(meta?.title ?? null)
+        setIsCard(meta?.card ?? false)
+      })
+      .catch(() => live && setIsCard(false))
     return () => {
       live = false
     }
@@ -480,36 +637,57 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   if (here.served === false) return <LivePageUnavailable reason="unserved" />
   if (mine && 'gone' in mine) return <LivePageUnavailable reason="gone" />
   const name = title ?? t('Live Page')
+  const full = (close: () => void) => (
+    <LivePageFull
+      store={store}
+      id={page.id}
+      title={name}
+      first={page.version}
+      card={isCard === true}
+      data={data}
+      onClose={() => {
+        setReads(count => count + 1)
+        close()
+      }}
+      onAll={
+        here.onAll
+          ? () => {
+              close()
+              here.onAll!()
+            }
+          : undefined
+      }
+    />
+  )
+  if (isCard) {
+    return (
+      <div className="page-preview live-card">
+        <div className="page-preview-head">
+          <span className="page-preview-name">{name}</span>
+          <button className="link" onClick={() => setOpen(true)}>
+            {t('Open full screen')}
+          </button>
+        </div>
+        {/* Full screen has the card meanwhile, so its code doesn't run twice. */}
+        {open ? null : (
+          <div className="live-card-page">
+            {cardRead?.kept ? <KeptCardView kept={cardRead.kept} store={store} data={data} readOnly={page.version !== null} /> : <KeptCardMissing read={cardRead} onRetry={() => setReads(count => count + 1)} />}
+          </div>
+        )}
+        {open ? full(() => setOpen(false)) : null}
+      </div>
+    )
+  }
   const failed = mine && 'failed' in mine ? mine.failed : null
   if (failed && !kept) return <LivePageFailed name={name} message={failed} onRetry={() => setReads(count => count + 1)} />
-  const url = mine && 'url' in mine ? mine.url : failed ? kept : undefined
+  const url = isCard === null ? undefined : mine && 'url' in mine ? mine.url : failed ? kept : undefined
   return (
     <PageCard
       url={url}
       name={name}
       title={name}
       storage={storage}
-      full={close => (
-        <LivePageFull
-          store={store}
-          id={page.id}
-          title={name}
-          first={page.version}
-          data={data}
-          onClose={() => {
-            setReads(count => count + 1)
-            close()
-          }}
-          onAll={
-            here.onAll
-              ? () => {
-                  close()
-                  here.onAll!()
-                }
-              : undefined
-          }
-        />
-      )}
+      full={full}
     />
   )
 }
@@ -770,7 +948,7 @@ export function LivePages({
           </ul>
         )}
       </div>
-      {open ? <LivePageFull key={rowKey(open.store, open.page.id)} store={open.store} id={open.page.id} title={open.page.title} onClose={() => setOpen(null)} /> : null}
+      {open ? <LivePageFull key={rowKey(open.store, open.page.id)} store={open.store} id={open.page.id} title={open.page.title} card={open.page.card} onClose={() => setOpen(null)} /> : null}
     </main>
   )
 }

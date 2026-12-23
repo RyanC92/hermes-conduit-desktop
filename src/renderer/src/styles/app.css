@@ -12710,6 +12710,31 @@ div.agent-tool {
   border-bottom: 1px solid var(--line);
 }
 
+.live-card-page {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.page-full .live-card-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+.live-card .shown-card {
+  border: 0;
+  padding: 0;
+}
+.shown-card-keep {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 .live-page-unavailable {
   padding: 12px 14px;
 }

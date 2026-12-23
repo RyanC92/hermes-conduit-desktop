@@ -37,7 +37,7 @@ const type = (input: HTMLInputElement, text: string) => {
 }
 const settle = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 0))))
 
-const summary = (id: string, title: string, description = ''): PageSummary => ({ id, title, description, updatedAt: 1, current: 1, versionCount: 1 })
+const summary = (id: string, title: string, description = ''): PageSummary => ({ id, title, description, updatedAt: 1, current: 1, versionCount: 1, card: false })
 
 describe('Live Pages in the Chats search', () => {
   it('retries only a failed kept status read and refreshes an open search after reconnect', async () => {

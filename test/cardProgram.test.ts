@@ -251,6 +251,14 @@ describe("the runtime frame's start", () => {
     hook.rerender({ card: { ...mine, state: card(41).state } as Card })
     await settle()
     expect(shownText(hook.result().drawn)).toBe('41/9')
+    // What the user sets after the answer stays as the same one is drawn again, until a new one comes.
+    await act(async () => void (await hook.result().run('actions.0')))
+    hook.rerender({ card: { ...mine, state: card(41).state, title: 'Counter ' } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('42/9')
+    hook.rerender({ card: { ...mine, state: card(50).state } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('50/9')
     hook.unmount()
   })
 

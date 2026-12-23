@@ -984,6 +984,21 @@ export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFro
 }
 
 /**
+ * A reply's final text without the words these rows of its turn already show. Some gateways send the turn's words
+ * whole, others only what followed the last tool. A note Hermes added on the way isn't in either.
+ */
+function withoutSaid(finalText: string, rows: TranscriptItem[]): string {
+  let rest = finalText
+  for (const row of rows) {
+    if (row.kind !== 'assistant' || row.interim === 'whole' || row.commentaryOf) continue
+    rest = rest.trimStart()
+    if (!rest.startsWith(row.text.trim())) return finalText
+    rest = rest.slice(row.text.trim().length)
+  }
+  return rest
+}
+
+/**
  * Whether the turn beginning at `turnFrom` drew a reply of its own — any reply at or after the turn's start.
  * With no start, the turn after the user's last message. A steer or a send queued during the turn joins it as a
  * user row placed after replies already drawn, so it never moves this turn's start (desktop#1097 review).
@@ -1153,12 +1168,11 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         items = [...items, { kind: 'assistant', key: nextKey('a'), text: finalText.trim(), at: Date.now(), streaming: false }]
       } else if (payload.response_transformed === true && finalText?.trim()) {
         // The plugin changed the reply as it ended (what a card was filled with, a line it adds): Hermes keeps that text.
+        const from = runningTurnStart({ ...state, items })
         const at = items.findLastIndex(i => i.kind === 'assistant')
         const streamed = items[at]
-        if (at > lastUser && at >= (state.turnFrom ?? 0) && streamed?.kind === 'assistant' && !streamed.interim && !streamed.commentaryOf) {
-          // Some gateways send the turn's words whole: what it said before a tool has its own row already.
-          const before = items.slice(Math.max(lastUser + 1, state.turnFrom ?? 0), at).map(i => (i.kind === 'assistant' ? i.text : '')).join('')
-          const text = (before && finalText.startsWith(before) ? finalText.slice(before.length) : finalText).trim()
+        if (at >= from && streamed?.kind === 'assistant' && !streamed.interim && !streamed.commentaryOf) {
+          const text = withoutSaid(finalText, items.slice(from, at)).trim()
           if (text) items = items.map((item, i) => (i === at ? { ...streamed, text } : item))
         }
       }

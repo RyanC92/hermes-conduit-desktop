@@ -23,7 +23,7 @@ vi.mock('electron', () => ({ protocol: { handle: (_scheme: string, handler: type
 const { pageUrl, servePages } = await import('../src/main/pages')
 const { keptWritable } = await import('../src/main/keptHosts')
 
-const page = (id: string, updatedAt: number, more: Partial<PageSummary> = {}): PageSummary => ({ id, title: id, description: '', updatedAt, current: 1, versionCount: 1, ...more })
+const page = (id: string, updatedAt: number, more: Partial<PageSummary> = {}): PageSummary => ({ id, title: id, description: '', updatedAt, current: 1, versionCount: 1, card: false, ...more })
 
 describe('Live Pages as the plugin lists them', () => {
   it('reads the list newest first and passes over rows without a well-formed id', () => {
@@ -36,8 +36,8 @@ describe('Live Pages as the plugin lists them', () => {
       ]
     })
     expect(pages).toEqual([
-      { id: 'budget', title: 'budget', description: 'Monthly', updatedAt: 30, current: 1, versionCount: 1 },
-      { id: 'habits', title: 'Habits', description: '', updatedAt: 10, current: 2, versionCount: 2 }
+      { id: 'budget', title: 'budget', description: 'Monthly', updatedAt: 30, current: 1, versionCount: 1, card: false },
+      { id: 'habits', title: 'Habits', description: '', updatedAt: 10, current: 2, versionCount: 2, card: false }
     ])
     expect(parsePages({ ok: false, error: 'x' })).toBeNull()
     expect(parsePages('<html>')).toBeNull()

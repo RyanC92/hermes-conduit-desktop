@@ -44,6 +44,8 @@ export const PRESENT_FEATURES = [
   'card-pictures',
   // A value a tool's answer gives a card (`<Data tool>`) is never set back to one saved before (state/cardRuntime.ts).
   'card-data',
+  // A Live Page of kind card is drawn as the card it is, its live values asked again (components/LivePages.tsx).
+  'card-pages',
   'placed-boards',
   // The plugin's `::conduit-pulse{…}` line is drawn as "Added to Pulse" (pulseAdded.ts, plugin 0.245.0).
   'pulse-added',

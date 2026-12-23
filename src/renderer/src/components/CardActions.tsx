@@ -39,7 +39,9 @@ export function CardButtons({
   /** A run button tapped (its place in `buttons`): the card's code runs it. Without it, run buttons are off. */
   onRun?: (index: number) => void
 }) {
-  const context = useContext(CardChatContext)
+  const place = useContext(CardChatContext)
+  // A kept card is on a page, not in a chat: open, copy and run only.
+  const context = place?.page ? null : place
   const dialogs = usePageDialogs()
   const [copied, setCopied] = useState<number | null>(null)
   const [failed, setFailed] = useState<'unreached' | 'unsent' | null>(null)

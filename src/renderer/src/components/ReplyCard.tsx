@@ -1,10 +1,13 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
 import { drawnCard } from '../state/boards'
-import { CardChatContext } from '../state/cardActions'
+import { CardChatContext, type CardChat } from '../state/cardActions'
+import { shownHostHttp } from '../gateway'
+import { pagesPath, parseMeta, type PageStore } from '../state/livePages'
 import { fencedCard } from '../state/replyCardBlocks'
 import { CODE_AFTER_MS, keptReplyCard, useReplyCard } from '../state/replyCards'
 import { CardView } from './BoardView'
+import { LivePageFull } from './LivePages'
 import { Markdown } from './Markdown'
 
 /**
@@ -36,9 +39,46 @@ export function ReplyCardView({ markup, complete }: { markup: string; complete: 
             <Markdown text={shown.markdown} />
           </div>
         )}
+        {chat?.keeps && complete ? <KeepCard chat={chat} markup={markup} title={typeof shown.card.title === 'string' ? shown.card.title : t('Live Page')} /> : null}
       </div>
     )
   }
   if (waiting && !late) return <div className="meta">{t('Loading…')}</div>
   return <Markdown text={fencedCard(markup)} />
+}
+
+/**
+ * Keeps the card as a Live Page, then opens it. The same card kept again is the same page, with a new version when
+ * Hermes changed it since, so the button needn't know whether it was kept before.
+ */
+function KeepCard({ chat, markup, title }: { chat: CardChat; markup: string; title: string }) {
+  const [page, setPage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const store = useMemo<PageStore>(() => ({ host: null, profile: chat.profile }), [chat.profile])
+  const keep = () => {
+    if (page) return setOpen(true)
+    setBusy(true)
+    setFailed(false)
+    void shownHostHttp(chat.host)('POST', pagesPath(chat.profile), { markup, sessions: chat.sessionIds.slice(0, 4) })
+      .then(response => {
+        const kept = parseMeta(response)
+        if (!kept) throw new Error('no page')
+        setPage(kept.id)
+      })
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false))
+  }
+  // Written again (a settled reply's filled values), it may be a newer version.
+  useEffect(() => setPage(null), [markup])
+  return (
+    <div className="meta shown-card-keep">
+      <button className="link" disabled={busy} onClick={keep}>
+        {page ? t('Open Live Page') : t('Keep as Live Page')}
+      </button>
+      {failed ? <span className="bad">{t('Couldn’t keep the card. Try again.')}</span> : null}
+      {open && page ? <LivePageFull store={store} id={page} title={title} card onClose={() => setOpen(false)} /> : null}
+    </div>
+  )
 }

@@ -327,6 +327,24 @@ describe('a live turn', () => {
     }
   })
 
+  it('keeps words already shown out of a changed reply, past a note, a steer or a queued message', () => {
+    const user = (more: object) => ({ kind: 'user' as const, key: 'u9', text: 'And tomorrow?', at: 1, ...more })
+    const before = play([
+      { type: 'message.start' },
+      { type: 'message.delta', payload: { text: 'Checking.' } },
+      { type: 'message.interim', payload: { text: 'Looking…' } }
+    ])
+    const last = { type: 'message.delta', payload: { text: 'It is 72.' } }
+    const end = { type: 'message.complete', payload: { text: 'Checking.\n\nIt is 41.', response_transformed: true } }
+    const said = (state: TranscriptState) => state.items.flatMap(i => (i.kind === 'assistant' ? [i.text] : []))
+    expect(said(play([last, end], before))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
+    const steered = { ...before, items: [...before.items, user({ steer: true })] }
+    expect(said(play([last, end], steered))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
+    const streamed = play([last], before)
+    const queued = { ...streamed, items: [...streamed.items, user({ pending: true })] }
+    expect(said(play([end], queued))).toEqual(['Checking.', 'Looking…', 'It is 41.'])
+  })
+
   it('uses the final text when nothing streamed', () => {
     const state = play([{ type: 'message.start' }, { type: 'message.complete', payload: { text: 'Done.' } }])
     expect(state.items).toMatchObject([{ kind: 'assistant', text: 'Done.' }])
