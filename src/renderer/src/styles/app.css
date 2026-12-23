@@ -21135,9 +21135,110 @@ button.rail-brand-button:hover {
   height: auto;
   display: block;
 }
+.shown-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --chart-rest: #8a8a8a;
+}
+@media (prefers-color-scheme: light) {
+  .shown-chart {
+    --chart-1: #257de0;
+    --chart-2: #f47230;
+    --chart-3: #00b894;
+    --chart-4: #f2a600;
+    --chart-5: #ee7fac;
+    --chart-6: #008a17;
+    --chart-7: #6a4ce2;
+    --chart-8: #ec4647;
+  }
+}
+.shown-chart-plot {
+  position: relative;
+}
 .shown-chart-axis {
   stroke: currentColor;
-  opacity: 0.2;
+  opacity: 0.1;
+}
+.shown-chart-axis.zero {
+  opacity: 0.3;
+}
+.shown-chart-at {
+  stroke: currentColor;
+  opacity: 0.35;
+}
+.shown-chart-point,
+.shown-chart-slice {
+  stroke: var(--menu);
+  stroke-width: 1.5;
+}
+.shown-chart-readout {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 60%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--menu);
+  font-size: 12px;
+  pointer-events: none;
+}
+.shown-chart-readout > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shown-chart-across {
+  justify-content: center;
+}
+.shown-chart svg.shown-chart-scale {
+  width: 60px;
+  height: 8px;
+}
+.shown-chart-pie {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.shown-chart-pie > svg {
+  width: 132px;
+  flex: none;
+}
+.shown-chart-slices {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+  font-size: 13px;
+}
+.shown-chart-slices > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shown-chart-slices .meta {
+  margin-inline-start: auto;
+}
+.shown-composed-data {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
 }
 .shown-chart-label {
   fill: currentColor;
@@ -21160,11 +21261,6 @@ button.rail-brand-button:hover {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
-}
-.shown-pie {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .shown-weather {
   display: flex;

@@ -311,8 +311,8 @@ function useKeptCard(store: PageStore, id: string, version: number | null, reads
   return { read: read?.page === page ? read : undefined, busy, refresh: () => ask.current(0) }
 }
 
-/** The kept card itself: what the user sets in it is its page's, and one shown `readOnly` keeps nothing. */
-function KeptCardView({ kept, store, data, readOnly }: { kept: KeptCard; store: PageStore; data: PageData; readOnly: boolean }) {
+/** The kept card itself: what the user sets in it is its page's, and one shown `readOnly` keeps nothing. `failed`: its values couldn't be asked again. */
+function KeptCardView({ kept, failed, store, data, readOnly }: { kept: KeptCard; failed: boolean; store: PageStore; data: PageData; readOnly: boolean }) {
   const place = useMemo<CardChat>(() => {
     const chat = `page\u0000${storeKey(store)}\u0000${data.pageId}\u0000${readOnly ? kept.version : ''}`
     return {
@@ -342,7 +342,7 @@ function KeptCardView({ kept, store, data, readOnly }: { kept: KeptCard; store: 
       <CardChatContext.Provider value={place}>
         {drawnCard(kept.card) ? <CardView card={kept.card} titled={false} growing filled={kept.filled} /> : <Markdown text={kept.markdown} />}
       </CardChatContext.Provider>
-      {kept.problems.length ? <div className="meta">{t('Some values couldn’t be updated, so they show as they last were.')}</div> : null}
+      {kept.problems.length || (failed && kept.filled.length) ? <div className="meta">{t('Some values couldn’t be updated, so they show as they last were.')}</div> : null}
     </PictureProfile.Provider>
   )
 }
@@ -468,7 +468,7 @@ export function LivePageFull({
           <>
             {older && shown !== null ? <div className="meta live-page-older">{t('Version {number}, read-only', { number: shown })}</div> : null}
             <div className="live-card-page">
-              {shownCard ? <KeptCardView kept={shownCard} store={store} data={data} readOnly={older} /> : <KeptCardMissing read={kept.read} onRetry={() => setReads(count => count + 1)} />}
+              {shownCard ? <KeptCardView kept={shownCard} failed={kept.read?.failed !== undefined} store={store} data={data} readOnly={older} /> : <KeptCardMissing read={kept.read} onRetry={() => setReads(count => count + 1)} />}
               {shownCard && shownCard.filled.length > 0 && shownCard.refreshedAt ? (
                 <div className="meta">{t('Updated {time}', { time: relativeTime(new Date(shownCard.refreshedAt * 1000)) })}</div>
               ) : null}
@@ -601,7 +601,8 @@ export function LivePageCard({ page }: { page: PageDirective }) {
   const storage = usePageStorage(data, page.version !== null)
   const [title, setTitle] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
-  const cardRead = useKeptCard(store, page.id, page.version, reads, data, isCard === true).read
+  // Full screen asks for the values meanwhile, so they aren't asked for twice.
+  const cardRead = useKeptCard(store, page.id, page.version, reads, data, isCard === true && !open).read
   useEffect(() => {
     let live = true
     setIsCard(null)
@@ -671,7 +672,7 @@ export function LivePageCard({ page }: { page: PageDirective }) {
         {/* Full screen has the card meanwhile, so its code doesn't run twice. */}
         {open ? null : (
           <div className="live-card-page">
-            {cardRead?.kept ? <KeptCardView kept={cardRead.kept} store={store} data={data} readOnly={page.version !== null} /> : <KeptCardMissing read={cardRead} onRetry={() => setReads(count => count + 1)} />}
+            {cardRead?.kept ? <KeptCardView kept={cardRead.kept} failed={cardRead.failed !== undefined} store={store} data={data} readOnly={page.version !== null} /> : <KeptCardMissing read={cardRead} onRetry={() => setReads(count => count + 1)} />}
           </div>
         )}
         {open ? full(() => setOpen(false)) : null}

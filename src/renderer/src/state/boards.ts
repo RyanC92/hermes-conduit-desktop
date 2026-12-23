@@ -110,7 +110,7 @@ const DRAWN = new Set([
 ])
 
 /** A composed card's elements drawn here; an icon names an SF Symbol, so it draws nothing. */
-const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'field', 'button'])
+const DRAWN_ELEMENTS = new Set(['text', 'metric', 'badge', 'image', 'progress', 'divider', 'icon', 'field', 'button', 'chart', 'table'])
 
 /** The field inputs drawn here (components/CardActions.tsx CardField). */
 const DRAWN_INPUTS = new Set(['text', 'choice', 'toggle', 'date', 'number', 'slider', 'stepper', 'segmented'])
@@ -214,6 +214,10 @@ function shows(item: Record<string, unknown>): boolean {
     case 'progress':
     case 'field':
       return true
+    case 'chart':
+      return strings((item.chart as Record<string, unknown> | undefined)?.labels).length > 0
+    case 'table':
+      return strings((item.table as Record<string, unknown> | undefined)?.columns).length > 0
     default:
       return false
   }

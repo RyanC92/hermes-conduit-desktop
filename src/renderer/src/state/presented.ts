@@ -46,6 +46,8 @@ export const PRESENT_FEATURES = [
   'card-data',
   // A Live Page of kind card is drawn as the card it is, its live values asked again (components/LivePages.tsx).
   'card-pages',
+  // Charts and tables inside a composed card, and every chart kind (components/CardChart.tsx).
+  'card-charts',
   'placed-boards',
   // The plugin's `::conduit-pulse{…}` line is drawn as "Added to Pulse" (pulseAdded.ts, plugin 0.245.0).
   'pulse-added',

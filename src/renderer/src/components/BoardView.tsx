@@ -7,7 +7,8 @@ import { GatewayPicture } from './Picture'
 import { CardButtons, CardField } from './CardActions'
 import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
 import { runsCode, useCardProgram } from '../state/cardRuntime'
-import { CardSource, ChartCard, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
+import { CardChart } from './CardChart'
+import { CardSource, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
 
 /**
  * The cards a conduit_show call showed: drawn here for the plainer kinds,
@@ -302,6 +303,20 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
           </div>
         </div>
       )
+    case 'chart':
+      return (
+        <div className="shown-composed-data">
+          {element.label ? <span className="meta">{text(element.label)}</span> : null}
+          <CardChart value={element.chart} label={text(element.label)} />
+        </div>
+      )
+    case 'table':
+      return (
+        <div className="shown-composed-data">
+          {element.label ? <span className="meta">{text(element.label)}</span> : null}
+          <CardTable value={element.table} />
+        </div>
+      )
     case 'divider':
       return <hr className="shown-composed-divider" />
     default:
@@ -313,7 +328,7 @@ function ComposedElement({ element }: { element: Record<string, unknown> }) {
 function CardBody({ card }: { card: Card }) {
   switch (card.type) {
     case 'chart':
-      return <ChartCard card={card} />
+      return <CardChart value={card.chart} label={text(card.title)} />
     case 'weather':
       return <WeatherCard card={card} />
     case 'comparison':
@@ -352,12 +367,8 @@ function CardBody({ card }: { card: Card }) {
           ))}
         </div>
       )
-    case 'table': {
-      const table = (card.table ?? {}) as { columns?: unknown; rows?: unknown }
-      const columns = strings(table.columns)
-      const rows = Array.isArray(table.rows) ? table.rows.map(strings) : []
-      return <SortableTable columns={columns} rows={rows} />
-    }
+    case 'table':
+      return <CardTable value={card.table} />
     case 'checklist':
       return <Checklist items={list(card.checklist)} />
     case 'steps':
@@ -486,6 +497,11 @@ function timerText(seconds: number): string {
 }
 
 /** A table to sort: a column's header sorts by it, numbers as numbers. */
+function CardTable({ value }: { value: unknown }) {
+  const table = (value ?? {}) as { columns?: unknown; rows?: unknown }
+  return <SortableTable columns={strings(table.columns)} rows={Array.isArray(table.rows) ? table.rows.map(strings) : []} />
+}
+
 function SortableTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
   const [sort, setSort] = useState<{ column: number; up: boolean } | null>(null)
   const sorted = sort

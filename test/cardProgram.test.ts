@@ -102,6 +102,21 @@ describe("an interactive card's program", () => {
     hook.unmount()
   })
 
+  it("keeps a kept card's state on its page, never in a chat", async () => {
+    const saved: unknown[] = []
+    const page = { read: async () => [{ name: 'count', number: 7 }], save: async (state: unknown) => (saved.push(state), true) }
+    const kept: CardChat = { ...chat, sessionIds: [], canSend: false, page }
+    const hook = renderHook(() => useCardProgram(counter, kept), undefined)
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('7')
+    vi.useFakeTimers()
+    await act(async () => void (await hook.result().run('actions.0')))
+    await act(async () => void vi.advanceTimersByTime(SAVE_AFTER_MS))
+    expect(saved).toEqual([[{ name: 'count', number: 8 }]])
+    expect(http).not.toHaveBeenCalled()
+    hook.unmount()
+  })
+
   it('saves only state of the types the card declares, whatever its worker answers', async () => {
     const hook = renderHook(() => useCardProgram(counter, chat), undefined)
     await settle()
@@ -259,7 +274,10 @@ describe("the runtime frame's start", () => {
     hook.rerender({ card: { ...mine, state: card(50).state } as Card })
     await settle()
     expect(shownText(hook.result().drawn)).toBe('50/9')
+    // What was still to be saved takes the answer's value.
     hook.unmount()
+    const posts = http.mock.calls.filter(call => call[1] === 'POST')
+    expect((posts.at(-1)![3] as { state: unknown }).state).toEqual([{ name: 'count', number: 50 }, { name: 'mine', number: 9 }])
   })
 
   it('hears again what it had not answered as the card grows, and saves it once', async () => {

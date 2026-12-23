@@ -132,6 +132,34 @@ export const cleanText = (words: string): string => words.replace(/[\u0000-\u001
 // eslint-disable-next-line no-control-regex
 const typedText = (words: string): string => words.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, ' ').replace(HIDDEN, '')
 
+/** The sizes card-schema.json gives a chart and a table. */
+const DATA_LIMITS = { points: 60, label: 24, value: 1e12, rows: 50, cell: 80 }
+
+const words = (value: unknown, most: number): string | null => (typeof value === 'string' ? cleanText(value).slice(0, most).trim() : null)
+
+/** A bound chart's labels and values as the runtime worked them out: one value for each label, or the chart as it came. */
+function checkedChart(original: unknown, drawn: unknown): unknown {
+  const chart = (original ?? {}) as Record<string, unknown>
+  const answer = (drawn && typeof drawn === 'object' ? drawn : {}) as Record<string, unknown>
+  const series = list(chart.series)
+  const lines = list(answer.series)
+  const labels = Array.isArray(answer.labels) ? answer.labels.map(label => words(label, DATA_LIMITS.label)) : []
+  if (!labels.length || labels.length > DATA_LIMITS.points || labels.includes(null) || lines.length !== series.length) return original
+  const values = lines.map(line => (Array.isArray(line.values) ? (line.values as unknown[]) : []))
+  if (!values.every(line => line.length === labels.length && line.every(value => finite(value) && Math.abs(value) <= DATA_LIMITS.value))) return original
+  return { ...chart, labels, series: series.map((line, at) => ({ ...line, values: values[at] })) }
+}
+
+/** A bound table's rows as the runtime worked them out, each as wide as the table, or the table as it came. */
+function checkedTable(original: unknown, drawn: unknown): unknown {
+  const table = (original ?? {}) as Record<string, unknown>
+  const rows = (drawn && typeof drawn === 'object' ? (drawn as Record<string, unknown>) : {}).rows
+  const width = Array.isArray(table.columns) ? table.columns.length : 0
+  if (!Array.isArray(rows) || rows.length > DATA_LIMITS.rows) return original
+  const kept = rows.map(row => (Array.isArray(row) ? row.map(cell => words(cell, DATA_LIMITS.cell)) : []))
+  return kept.every(row => row.length === width && !row.includes(null)) ? { ...table, rows: kept } : original
+}
+
 /** An element as the runtime drew it, keeping only what the card's binds (and a field's value) may change, checked. */
 function checkedElement(original: Record<string, unknown>, drawn: unknown): Record<string, unknown> {
   if (!drawn || typeof drawn !== 'object') return original
@@ -141,7 +169,11 @@ function checkedElement(original: Record<string, unknown>, drawn: unknown): Reco
   if (original.kind === 'field') bound.add('value')
   for (const key of bound) {
     const value = answer[key]
-    if (key === 'progress') {
+    if (key === 'labels' || key === 'values') {
+      out.chart = checkedChart(original.chart, answer.chart)
+    } else if (key === 'rows') {
+      out.table = checkedTable(original.table, answer.table)
+    } else if (key === 'progress') {
       if (typeof value === 'number' && Number.isFinite(value)) out.progress = Math.min(1, Math.max(0, value))
     } else if (key === 'tone') {
       if (typeof value === 'string' && TONES.has(value)) out.tone = value

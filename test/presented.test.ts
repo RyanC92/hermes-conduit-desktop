@@ -91,7 +91,7 @@ describe('what Hermes waits on', () => {
             'diff-cards',
             'composed-cards',
             'card-code',
-            'ui-cards', 'card-pictures', 'card-data', 'card-pages',
+            'ui-cards', 'card-pictures', 'card-data', 'card-pages', 'card-charts',
             'placed-boards',
             'pulse-added',
             'pulse-looks',

@@ -70,6 +70,22 @@ describe('a kept card', () => {
     await view.unmount()
   })
 
+  it('says when a Refresh fails, and keeps the card', async () => {
+    const view = await show('LivePages', 'LivePageFull', { store: { host: null, profile: 'default' }, id: 'queue', title: 'Queue', card: true, onClose: () => undefined })
+    const rest = answer
+    answer = (method, path) => {
+      if (path.includes('/refresh')) throw new Error('No answer from the host')
+      return rest(method, path)
+    }
+    await view.press('Refresh')
+    expect(document.body.textContent).toContain('9 minutes')
+    expect(document.body.textContent).toContain('couldn’t be updated')
+    answer = rest
+    await view.press('Refresh')
+    expect(document.body.textContent).not.toContain('couldn’t be updated')
+    await view.unmount()
+  })
+
   it('without live values asks nothing more', async () => {
     answer = (_method, path) => (path.includes('/card') ? kept('Boil first', { filled: [] }) : path.includes('/data') ? { ok: true, data: {}, rev: 0 } : META)
     const view = await show('LivePages', 'LivePageFull', { store: { host: null, profile: 'default' }, id: 'queue', title: 'Queue', card: true, onClose: () => undefined })
