@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
-import { compare } from '../scripts/check-card-runtime.mjs'
+import { check, COMMITS, rawAt } from '../scripts/check-card-runtime.mjs'
 import { FRAME_HTML, FRAME_POLICY, FRAME_SCRIPT, MAX_ANSWER } from '../src/main/cardRuntime'
 import { CardStateSaver, cardStateKey, checkedCard, savedState, stateEntries } from '../src/renderer/src/state/cardRuntime'
 import { drawnCard, type Card } from '../src/renderer/src/state/boards'
@@ -155,9 +155,27 @@ describe("an interactive card's code on desktop", () => {
     expect(worker.ended).toBe(true)
   })
 
-  it('checks the runtime copy against the plugin’s byte for byte', () => {
-    expect(compare(Buffer.from('a'), Buffer.from('a'))).toBeNull()
-    expect(compare(Buffer.from('a'), Buffer.from('a '))).toContain('src/shared/cards/runtime.js differs')
+  it('checks the runtime copy against the plugin’s: behind only warns, never the plugin’s fails', async () => {
+    /** GitHub with this runtime on main, and these versions of it, newest first (null: a commit that took it away). */
+    const github = (main: string | null, history: (string | null)[] = []) => async (url: string) => {
+      if (url === COMMITS) return Buffer.from(JSON.stringify(history.map((_, index) => ({ sha: `c${index}` }))))
+      const body = url === rawAt('main') ? main : history[history.findIndex((_, index) => url === rawAt(`c${index}`))]
+      return body == null ? null : Buffer.from(body)
+    }
+    const copy = Buffer.from('ours')
+    expect((await check(copy, github('ours'))).level).toBe('ok')
+    const behind = await check(copy, github('new', ['new', null, 'ours']))
+    expect(behind.level).toBe('warning')
+    expect(behind.text).toContain('changes to copy: 2')
+    expect((await check(copy, github('new', ['new', 'ours ']))).level).toBe('error')
+    expect((await check(copy, github(null))).level).toBe('error')
+    // Main's raw file is served up to five minutes old: a copy of its newest version isn't behind.
+    expect((await check(copy, github('old', ['ours', 'old']))).level).toBe('ok')
+    const down = async (url: string) => {
+      if (url === COMMITS) throw new Error('HTTP 403')
+      return Buffer.from('new')
+    }
+    expect((await check(copy, down)).level).toBe('warning')
   })
 })
 

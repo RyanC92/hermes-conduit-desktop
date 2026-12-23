@@ -33,8 +33,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      # An interactive card's code runs in the plugin's cards/runtime.js; src/shared/cards/runtime.js is its copy.
+      # An interactive card's code runs in the plugin's cards/runtime.js; src/shared/cards/runtime.js is its copy. A copy
+      # that is only behind warns; one the plugin never had fails. The token reads the plugin's history.
       - name: Card runtime matches the plugin's
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/check-card-runtime.mjs
       - run: pnpm test
       - run: pnpm build
