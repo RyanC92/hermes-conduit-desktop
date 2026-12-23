@@ -13,6 +13,7 @@
 import { t } from '../../../shared/i18n'
 import { gateway } from '../gateway'
 import { turnControl } from './turnControl'
+import { reasoningWord } from './models'
 import type { ClarifyQuestion } from './needsYou'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/local-live/status'
@@ -446,8 +447,12 @@ export async function correctTurn(sessionId: string, text: string, profile?: str
 export const FRONT_MODEL_KEYS = {
   baseUrl: 'voice.local_live.front_model.base_url',
   model: 'voice.local_live.front_model.model',
-  apiKey: 'voice.local_live.front_model.api_key'
+  apiKey: 'voice.local_live.front_model.api_key',
+  reasoningEffort: 'voice.local_live.front_model.reasoning_effort'
 } as const
+
+/** What Thinking offers besides Model default; a level set by hand shows too (shownLevels). */
+export const FRONT_MODEL_THINKING = ['none', 'low', 'medium', 'high'] as const
 
 export interface FrontModel {
   configured: boolean
@@ -455,6 +460,8 @@ export interface FrontModel {
   baseUrl: string | null
   model: string | null
   hasKey: boolean
+  /** How much it thinks before it answers: '' leaves it to the model, null is a plugin without the setting. */
+  reasoningEffort: string | null
   reason: string | null
 }
 
@@ -469,8 +476,23 @@ export function frontModel(response: unknown): FrontModel | null {
     baseUrl: str(r.base_url),
     model: str(r.model),
     hasKey: r.has_key === true,
+    reasoningEffort: 'reasoning_effort' in r ? reasoningWord(str(r.reasoning_effort) ?? '') : null,
     reason: str(r.reason)
   }
+}
+
+/** The config values Save writes for the fields as they are: only what differs from the host's. */
+export function frontModelChanges(
+  front: FrontModel | null,
+  fields: { url: string; model: string; key: string; reasoningEffort: string }
+): Record<string, string> {
+  const values: Record<string, string> = {}
+  if (fields.url.trim() !== (front?.baseUrl ?? '')) values[FRONT_MODEL_KEYS.baseUrl] = fields.url.trim()
+  if (fields.model.trim() !== (front?.model ?? '')) values[FRONT_MODEL_KEYS.model] = fields.model.trim()
+  if (fields.key.trim()) values[FRONT_MODEL_KEYS.apiKey] = fields.key.trim()
+  const effort = front?.reasoningEffort ?? null
+  if (effort !== null && fields.reasoningEffort !== effort) values[FRONT_MODEL_KEYS.reasoningEffort] = fields.reasoningEffort
+  return values
 }
 
 /** Sent before the session.update, so the plugin answers every utterance after the readiness check with the fast model. */

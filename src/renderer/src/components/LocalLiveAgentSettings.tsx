@@ -3,7 +3,18 @@ import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { updateConfig, withValue, type Http } from '../state/profileConfig'
 import { withSpeechServer } from '../state/speechServer'
-import { FRONT_MODEL_KEYS, localLiveAgent, localLivePersona, setLocalLiveAgent, setLocalLivePersona, type FrontModel } from '../state/localLive'
+import { reasoningTitle, shownLevels } from '../state/models'
+import {
+  FRONT_MODEL_KEYS,
+  FRONT_MODEL_THINKING,
+  frontModelChanges,
+  localLiveAgent,
+  localLivePersona,
+  setLocalLiveAgent,
+  setLocalLivePersona,
+  type FrontModel
+} from '../state/localLive'
+import { Select } from './Select'
 
 const http: Http = (method, path, body) => gateway.http(method, path, body)
 
@@ -30,6 +41,7 @@ export function LocalLiveAgentSettings({
   const [url, setUrl] = useState(front?.baseUrl ?? '')
   const [model, setModel] = useState(front?.model ?? '')
   const [key, setKey] = useState('')
+  const [thinking, setThinking] = useState(front?.reasoningEffort ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** The own model switch as clicked, while its save is on the way. */
@@ -39,7 +51,8 @@ export function LocalLiveAgentSettings({
   useEffect(() => {
     setUrl(front?.baseUrl ?? '')
     setModel(front?.model ?? '')
-  }, [front?.baseUrl, front?.model])
+    setThinking(front?.reasoningEffort ?? '')
+  }, [front?.baseUrl, front?.model, front?.reasoningEffort])
 
   const write = async (values: Record<string, string>) => {
     setSaving(true)
@@ -78,10 +91,7 @@ export function LocalLiveAgentSettings({
   }
 
   const save = () => {
-    const values: Record<string, string> = {}
-    if (url.trim() !== (front?.baseUrl ?? '')) values[FRONT_MODEL_KEYS.baseUrl] = url.trim()
-    if (model.trim() !== (front?.model ?? '')) values[FRONT_MODEL_KEYS.model] = model.trim()
-    if (key.trim()) values[FRONT_MODEL_KEYS.apiKey] = key.trim()
+    const values = frontModelChanges(front, { url, model, key, reasoningEffort: thinking })
     if (Object.keys(values).length) void write(values)
   }
 
@@ -139,6 +149,26 @@ export function LocalLiveAgentSettings({
                 </span>
                 <input type="password" value={key} placeholder={t('Optional, for a hosted model')} onChange={e => setKey(e.target.value)} />
               </label>
+              {front.reasoningEffort !== null ? (
+                <>
+                  <label className="voice-mode-pick">
+                    <span className="meta">{t('Thinking')}</span>
+                    <Select value={thinking} onChange={setThinking}>
+                      <option value="">{t('Model default')}</option>
+                      {shownLevels(FRONT_MODEL_THINKING, front.reasoningEffort).map(level => (
+                        <option key={level} value={level}>
+                          {reasoningTitle(level)}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <p className="meta settings-caption">
+                    {t(
+                      "For a model that thinks before it answers. Off starts talking soonest, and higher levels think longer. If your model's server refuses the setting, keep Model default."
+                    )}
+                  </p>
+                </>
+              ) : null}
               <div className="local-live-buttons">
                 <button className="primary" disabled={saving} onClick={save}>
                   {t('Save')}
