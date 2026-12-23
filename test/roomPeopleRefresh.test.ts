@@ -6,6 +6,7 @@ import { useRoom, ROOM_PEOPLE_RETRY_LIMIT } from '../src/renderer/src/state/useG
 import { ROOM_POLL_MS, type Room } from '../src/renderer/src/state/groups'
 import { refreshOpenRoomPeople } from '../src/renderer/src/state/roomPeopleRefresh'
 import { setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
+import { forgetRoomLogHosts } from '../src/renderer/src/state/keptRoomLogs'
 
 /** The dashboard this window shows, as App's useDashboardProfiles sets it. */
 const HOST = 'https://host-a'
@@ -94,6 +95,8 @@ const poll = async () => {
 }
 
 beforeEach(() => {
+  // The rooms kept in memory are the last test's.
+  forgetRoomLogHosts([])
   setDashboardProfilesHost(HOST)
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   fake.log = []

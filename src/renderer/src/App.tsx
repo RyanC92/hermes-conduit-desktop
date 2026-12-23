@@ -2515,7 +2515,7 @@ function Shell({
       setProjectsChanged(n => n + 1)
       return true
     },
-    [list, selected.id, selected.profile, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
+    [list, selected.id, selected.profile, selectedProfile, chat.storedId, newChat, updatePins, dropRenamedChatTabs, withoutChatPins, status.url, categoriesHttp]
   )
   /** Pin or unpin another combined dashboard's chat on its owning host (issue 1427). */
   const pinOtherChat = useCallback(async (row: OtherChatRow): Promise<boolean> => {

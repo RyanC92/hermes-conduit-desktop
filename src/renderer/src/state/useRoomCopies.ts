@@ -178,13 +178,15 @@ export interface CopyOutgoing {
 /** One open copy: its log, read in pages and then every few seconds, its status from the copies list, and your posts in it. */
 export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCopies: () => Promise<void>) {
   const roomId = copy?.roomId ?? null
-  const [events, setEvents] = useState<RoomEvent[]>([])
+  // What it had read shows from the first frame.
+  const [events, setEvents] = useState<RoomEvent[]>(() => (roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : []))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [you, setYou] = useState<string | undefined>(undefined)
   const cursor = useRef(0)
   /** The room `events` is drawn for, by its dashboard. */
-  const drawn = useRef<string | null>(null)
+  const drawn = useRef<{ host: string; roomId: string | null } | null>(null)
+  drawn.current ??= { host: dashboardHost(), roomId }
   const ticket = useRef(0)
   const [outbox, setOutbox] = useState<CopyOutgoing[]>([])
   const [posts, setPosts] = useState<Record<string, RoomPost>>({})
@@ -217,19 +219,28 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
     if (fresh.length && mine === ticket.current) setEvents(current => mergeEvents(current, fresh))
   }, [])
 
+  // Kept under the room they were read for, before the open below, as a hosted room's (useRoom).
+  useEffect(() => {
+    if (drawn.current?.roomId) keepRoomLog(drawn.current.host, 'copy', drawn.current.roomId, events)
+  }, [events])
+
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
     // As a hosted room's (useRoom): what it had shows at once, and the one already drawn keeps all of it through a drop.
-    const key = `${dashboardHost()}\n${roomId ?? ''}`
-    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'copy', roomId) : [])
-    drawn.current = key
+    const host = dashboardHost()
+    if (drawn.current?.host !== host || drawn.current.roomId !== roomId) setEvents(roomId ? keptRoomLog(host, 'copy', roomId) : [])
+    drawn.current = { host, roomId }
     setError(null)
     setYou(undefined)
     setOutbox([])
     setPosts({})
     setInFlight(new Set())
-    if (!roomId || !connected) return
+    if (!roomId || !connected) {
+      // A read the drop cut off is no longer loading.
+      setLoading(false)
+      return
+    }
     setLoading(true)
     void readLog(roomId, mine)
       .catch(e => {
@@ -251,10 +262,6 @@ export function useRoomCopy(copy: RoomCopy | null, connected: boolean, refreshCo
       void readPosts(roomId, mine).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, refreshCopies, readPosts])
-
-  useEffect(() => {
-    if (roomId) keepRoomLog(dashboardHost(), 'copy', roomId, events)
-  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A post the log now holds, at the seq the host gave it, is no longer waiting.
   useEffect(() => {

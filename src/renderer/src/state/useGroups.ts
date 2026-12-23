@@ -209,7 +209,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   const roomId = room?.roomId ?? null
   const linked = room?.linked === true
   const viaPlugin = pluginFiles && linked
-  const [events, setEvents] = useState<RoomEvent[]>([])
+  // What it had read shows from the first frame.
+  const [events, setEvents] = useState<RoomEvent[]>(() => (roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : []))
   const [status, setStatus] = useState<DriverStatus>({ working: false, busy: [], disbanded: false, approvals: [] })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -217,7 +218,8 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
   const [whosWho, setWhosWho] = useState<{ roomId: string; people: Map<string, RoomPerson> } | null>(null)
   const cursor = useRef(0)
   /** The room `events` is drawn for, by its dashboard. */
-  const drawn = useRef<string | null>(null)
+  const drawn = useRef<{ host: string; roomId: string | null } | null>(null)
+  drawn.current ??= { host: dashboardHost(), roomId }
   const ticket = useRef(0)
   /** Each approval's answer: on its way, sent, or failed with why; kept by the approval's id. */
   const [answers, setAnswers] = useState<Record<string, RoomApprovalAnswer>>({})
@@ -367,21 +369,31 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
     })
   }, [])
 
+  // Kept as they come, under the room they were read for. Before the open below: events that land in the same
+  // render as another room are still the last one's.
+  useEffect(() => {
+    if (drawn.current?.roomId) keepRoomLog(drawn.current.host, 'room', drawn.current.roomId, events)
+  }, [events])
+
   useEffect(() => {
     const mine = ++ticket.current
     cursor.current = 0
     // What the room had read shows at once and the log is read over it. The room already drawn keeps all
     // it has through a drop, which can be more than what's kept of a room that was left.
-    const key = `${dashboardHost()}\n${roomId ?? ''}`
-    if (drawn.current !== key) setEvents(roomId ? keptRoomLog(dashboardHost(), 'room', roomId) : [])
-    drawn.current = key
+    const host = dashboardHost()
+    if (drawn.current?.host !== host || drawn.current.roomId !== roomId) setEvents(roomId ? keptRoomLog(host, 'room', roomId) : [])
+    drawn.current = { host, roomId }
     setPending([])
     setError(null)
     setAnswers({})
     setStatus({ working: false, busy: [], disbanded: false, approvals: [] })
     setWhosWho(null)
     people.current = peopleControl(roomId)
-    if (!roomId || !connected) return
+    if (!roomId || !connected) {
+      // A read the drop cut off is no longer loading.
+      setLoading(false)
+      return
+    }
     setLoading(true)
     void Promise.all([readLog(roomId, mine, true), readState(roomId, mine)])
       .catch(e => {
@@ -397,11 +409,6 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
       void Promise.all([readLog(roomId, mine), readState(roomId, mine)]).catch(() => undefined)
     }, ROOM_POLL_MS)
   }, [roomId, connected, readLog, readState, retryPeopleOnPoll])
-
-  // Kept as they come, under the room they were read for: `events` never holds another room's past the open above.
-  useEffect(() => {
-    if (roomId) keepRoomLog(dashboardHost(), 'room', roomId, events)
-  }, [events]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reading an already-linked room on open, or a room that becomes linked on a poll, reads who's who.
   // Events already on hand are covered by that first read, so a roster trigger at the same time coalesces with it.

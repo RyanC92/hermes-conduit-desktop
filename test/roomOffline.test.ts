@@ -10,7 +10,7 @@ import type { Room, RoomEvent } from '../src/renderer/src/state/groups'
 import type { RoomCopy } from '../src/renderer/src/state/roomCopies'
 
 const HOST = 'https://host-a'
-const fake = vi.hoisted(() => ({ logs: {} as Record<string, number[]> }))
+const fake = vi.hoisted(() => ({ logs: {} as Record<string, number[]>, hang: false }))
 const wire = (room: string, seq: number) => ({
   room_id: room, seq, event_id: `${room}-${seq}`, kind: 'message.user', actor: { kind: 'user', id: 'me' }, payload: { text: `${room} ${seq}` }, created_at: 1
 })
@@ -24,8 +24,9 @@ vi.mock('../src/renderer/src/gateway', () => ({
   keptGateway: () => ({ rpc: async () => ({}), http: async () => ({}) }),
   gateway: {
     rpc: async (method: string, params: Record<string, unknown>) =>
-      method === 'groups.log' ? page(String(params.room_id), Number(params.since_seq ?? 0)) : { room: {}, driver_status: { working: false } },
+      fake.hang ? new Promise(() => undefined) : method === 'groups.log' ? page(String(params.room_id), Number(params.since_seq ?? 0)) : { room: {}, driver_status: { working: false } },
     http: async (_method: string, path: string) => {
+      if (fake.hang) return new Promise(() => undefined)
       const url = new URL(path, HOST)
       if (url.pathname.endsWith('/log')) return { ok: true, ...page('c1', Number(url.searchParams.get('since_seq') ?? 0)) }
       return { ok: true }
@@ -41,6 +42,7 @@ beforeEach(() => {
   forgetRoomLogHosts([])
   setDashboardProfilesHost(HOST)
   fake.logs = { r1: [1, 2], r2: [5], c1: [3] }
+  fake.hang = false
 })
 
 describe('group chats while Hermes can’t be reached', () => {
@@ -104,6 +106,34 @@ describe('group chats while Hermes can’t be reached', () => {
     theirs.rerender({ connected: false })
     expect(seqs(theirs.result().events)).toEqual(long)
     theirs.unmount()
+  })
+
+  it('show what they had from the first frame, and stop loading when the connection goes', async () => {
+    const copy = { id: 'c1', roomId: 'c1', name: 'Theirs', members: [], activity: [], approvals: [] } as unknown as RoomCopy
+    const none = async () => undefined
+    for (const [kind, id, use] of [
+      ['room', 'r1', (connected: boolean) => useRoom(room('r1'), connected)],
+      ['copy', 'c1', (connected: boolean) => useRoomCopy(copy, connected, none)]
+    ] as const) {
+      keepRoomLog(HOST, kind, id, [event(1)])
+      fake.hang = true
+      const frames: number[][] = []
+      const hook = renderHook(
+        ({ connected }: { connected: boolean }) => {
+          const drawn = use(connected)
+          frames.push(seqs(drawn.events))
+          return drawn
+        },
+        { connected: true }
+      )
+      await act(async () => settle())
+      expect(frames[0]).toEqual([1])
+      expect(hook.result().loading).toBe(true)
+      hook.rerender({ connected: false })
+      expect(hook.result().loading).toBe(false)
+      expect(seqs(hook.result().events)).toEqual([1])
+      hook.unmount()
+    }
   })
 
   it('keep the newest events of the last rooms, per dashboard', () => {
