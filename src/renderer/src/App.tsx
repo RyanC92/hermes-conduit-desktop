@@ -381,6 +381,7 @@ import { readLinkName } from './state/roomLinks'
 import { isNewChatUrl, newChatLink, NEW_CHAT_PREVIEW_MAX, type NewChatLink } from '@shared/linkUrls'
 import { Select } from './components/Select'
 import { ChatWidthSetting } from './components/ChatWidthSetting'
+import { ChatRowsSetting } from './components/ChatRowsSetting'
 import { EnterSendsSetting } from './components/EnterSendsSetting'
 import { KeptPane } from './components/KeptPane'
 import { PanelPresence } from './components/PanelMotion'
@@ -6577,6 +6578,7 @@ function Settings({
               <span className="meta">{Math.round(chatScale * 100)}%</span>
             </dd>
             <ChatWidthSetting />
+            <ChatRowsSetting />
             <AttachmentLimitSetting />
           </dl>
           <TakeoverSettings />

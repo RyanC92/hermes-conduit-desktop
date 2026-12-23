@@ -17,6 +17,7 @@ import { HeaderMenu, useHeaderMenu } from './HeaderMenu'
 import { Icon } from './icons'
 import { PluginRowSlot } from './PluginSlots'
 import { UpdatingCapsule } from './UpdatingCapsule'
+import { useChatRowLook, usageLine, usageTip, type SecondLine } from '../state/chatRows'
 import { facetOf, isHostKey, isSourceKey, isStarred, isUnread, parseSelection, selectRows, settingFilter, showsUnread, type ChatFilterKey, type ChatMarks } from '../state/chatMarks'
 import { sourceName, sourcesIn, type ChatSource } from '../state/chatSources'
 import { contentRows, isSessionId, matchesSessionId, useContentSearch, type SearchTarget } from '../state/contentSearch'
@@ -1969,6 +1970,28 @@ interface RowHandlers {
   finishRename: (save: boolean) => void
 }
 
+/** The row's right end: the time, or in a compact row the Running / Needs approval that would be its second line. */
+function RowEnd({ compact, waits, running, time }: { compact: boolean; waits: boolean; running: boolean; time: string }) {
+  if (compact && (waits || running)) return <span className={`running row-state${waits ? ' waiting' : ''}`}>{waits ? t('Needs approval') : t('Running')}</span>
+  return <span className="meta row-time">{time}</span>
+}
+
+/** What a comfortable row says under its title; the usage choices keep the bot and category before them. */
+function usageText(row: ChatRow, choice: SecondLine, lead: (string | null | undefined)[]): { text: string; tip?: string } | null {
+  if (choice === 'nothing') return null
+  if (choice === 'message') return row.preview || lead.some(Boolean) ? { text: [...lead, row.preview].filter(Boolean).join(' · ') } : null
+  return { text: [...lead, usageLine(row, choice)].filter(Boolean).join(' · '), tip: choice === 'model' ? undefined : usageTip() }
+}
+
+/**
+ * What a screen reader gets for a row beyond its title: the state and the lead Compact leaves off the row, and the
+ * usage note a hover title would carry (a title on a non-focusable span is not reachable).
+ */
+function rowDescription(parts: (string | null | undefined | false)[]): string | undefined {
+  const text = parts.filter(Boolean).join(' · ')
+  return text || undefined
+}
+
 /**
  * One chat's row. Memoized on plain values and the row itself, which keeps
  * its object while a refresh brings nothing new for it (keepSameRows), so a
@@ -2021,12 +2044,20 @@ const ChatRowItem = memo(function ChatRowItem({
   hasActions: boolean
   on: RowHandlers
 }) {
+  const { compact, secondLine } = useChatRowLook()
+  const second = usageText(row, secondLine, [botName, category])
+  const description = rowDescription([
+    compact && (waits ? t('Needs approval') : running ? `${t('Running')}${status ? ` · ${status}` : ''}` : null),
+    compact && botName,
+    compact && category,
+    !compact && !waits && !running && second?.tip
+  ])
   return (
     <div
       ref={drag?.ref}
       data-motion-key={row.id}
       style={depth || drag ? { ...drag?.style, ...(depth ? { marginInlineStart: `${14 + (depth - 1) * 16}px` } : null) } : undefined}
-      className={`row-wrap${depth ? ' nested' : ''}${drag?.isDragging ? ' dragging' : ''}`}
+      className={`row-wrap${depth ? ' nested' : ''}${drag?.isDragging ? ' dragging' : ''}${compact ? ' compact' : ''}`}
       {...drag?.listeners}
       onContextMenu={
         hasActions
@@ -2054,6 +2085,7 @@ const ChatRowItem = memo(function ChatRowItem({
         <button
           className={`${done ? 'row done' : 'row'}${bot ? ' has-face' : ''}`}
           aria-current={selected ? 'true' : undefined}
+          aria-description={description}
           onClick={e => on.select(row, e)}
           onAuxClick={e => (e.button === 1 ? on.select(row, e) : undefined)}
           onMouseDown={e => (e.button === 1 ? e.preventDefault() : undefined)}
@@ -2085,18 +2117,18 @@ const ChatRowItem = memo(function ChatRowItem({
             </span>
             {row.sourceKind && row.sourceKind !== 'chat' ? <span className="row-source">{sourceName(row.sourceKind)}</span> : null}
             <PluginRowSlot slot="trailing" sessionId={row.lineageRoot ?? row.id} />
-            <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
+            <RowEnd compact={compact} waits={waits} running={running} time={timeLabel(row.activeAt, today)} />
           </span>
-          {waits ? (
+          {compact ? null : waits ? (
             <span className="running waiting">{t('Needs approval')}</span>
           ) : running ? (
             <span className="running">
               {t('Running')}
               {status ? ` · ${status}` : ''}
             </span>
-          ) : row.preview || botName || category ? (
-            <span className="meta">
-              {[botName, category, row.preview].filter(Boolean).join(' · ')}
+          ) : second ? (
+            <span className="meta" title={second.tip}>
+              {second.text}
             </span>
           ) : null}
         </button>
@@ -2159,12 +2191,21 @@ function OtherChatRowItem({
   onMenu: (x: number, y: number) => void
   onToggleMenu: (x: number, y: number) => void
 }) {
+  const { compact, secondLine } = useChatRowLook()
+  const lead = !face && row.profile && row.profile !== 'default' ? row.profile : null
+  // Today's line keeps its trailing separator on a row with a bot name and no preview.
+  const second = secondLine === 'message' ? (row.preview || lead ? { text: `${lead ? `${lead} · ` : ''}${row.preview ?? ''}` } : null) : usageText(row, secondLine, [lead])
+  const description = rowDescription([
+    compact && (waits ? t('Needs approval') : running ? t('Running') : null),
+    compact && lead,
+    !compact && !waits && !running && second?.tip
+  ])
   return (
     <div
       ref={drag?.ref}
       data-motion-key={rowKey(row)}
       style={drag?.style}
-      className={`row-wrap${drag?.isDragging ? ' dragging' : ''}`}
+      className={`row-wrap${drag?.isDragging ? ' dragging' : ''}${compact ? ' compact' : ''}`}
       {...drag?.listeners}
       onContextMenu={
         hasMenu
@@ -2176,7 +2217,7 @@ function OtherChatRowItem({
       }
     >
       {/* Open in place (docked in the chat pane), it's marked as this dashboard's open chat is. */}
-      <button className={face ? 'row has-face' : 'row'} aria-current={selected ? 'true' : undefined} onClick={onOpen}>
+      <button className={face ? 'row has-face' : 'row'} aria-current={selected ? 'true' : undefined} aria-description={description} onClick={onOpen}>
         {face ? (
           <span className="row-face" role="img" aria-label={face.title}>
             <BotAvatar bot={face} size={30} host={row.host} />
@@ -2193,16 +2234,15 @@ function OtherChatRowItem({
             ) : null}
             {row.title}
           </span>
-          <span className="meta row-time">{timeLabel(row.activeAt, today)}</span>
+          <RowEnd compact={compact} waits={waits} running={running} time={timeLabel(row.activeAt, today)} />
         </span>
-        {waits ? (
+        {compact ? null : waits ? (
           <span className="running waiting">{t('Needs approval')}</span>
         ) : running ? (
           <span className="running">{t('Running')}</span>
-        ) : row.preview || (!face && row.profile && row.profile !== 'default') ? (
-          <span className="meta">
-            {!face && row.profile && row.profile !== 'default' ? `${row.profile} · ` : ''}
-            {row.preview ?? ''}
+        ) : second ? (
+          <span className="meta" title={second.tip}>
+            {second.text}
           </span>
         ) : null}
       </button>

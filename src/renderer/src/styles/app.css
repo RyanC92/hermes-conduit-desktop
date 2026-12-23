@@ -5640,8 +5640,30 @@ html[data-window='quick'] body {
   opacity: 1;
 }
 
-.row-wrap:hover .row-time {
+.row-wrap:hover .row-time,
+/* Only where the more-actions button is drawn over it. */
+.row-wrap:hover:has(.row-more) .row-state {
   visibility: hidden;
+}
+
+/* Chat list rows: Compact (state/chatRows.ts): the title and the time on one line. */
+.row-wrap.compact .row {
+  gap: 0;
+  padding-block: 6px;
+}
+
+.row-wrap.compact .row.has-face {
+  min-height: 44px;
+  justify-content: center;
+}
+
+.row-wrap.compact .row-more {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.row-state {
+  flex: none;
 }
 
 .row-more svg {
