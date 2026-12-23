@@ -428,6 +428,66 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
   })
 
+  it.each(['draft', 'sent', 'pending', 'failed', 'success', 'removed', 'returned'])('keeps a late Shelf reply with its own send (%s)', async next => {
+    const hero = item({ id: 'hero', slot: 'Hero', version: 1, created: 2 })
+    const sky = item({ id: 'sky', slot: 'Sky', version: 1, created: 1 })
+    const v = view([hero, sky])
+    const pick = (slot: string) => act(() => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!.click())
+    const editor = () => element.querySelector<HTMLTextAreaElement>('.review .ask textarea')
+    const write = (text: string) => {
+      act(() => button('Ask for changes').click())
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), text)
+        editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    const send = () => {
+      let reply!: (r: Record<string, unknown>) => void
+      act$.mockImplementationOnce(() => new Promise(r => (reply = r)))
+      act(() => button('Send to').click())
+      return async (result: Record<string, unknown>) => act(async () => reply(result))
+    }
+    draw(v)
+    pick('Hero')
+    write('original')
+    const first = send()
+    pick('Sky')
+    if (next === 'removed') {
+      draw(view([sky]))
+      await first({ error: 'old failure' })
+      expect(drafts.current.has(hero.id)).toBe(false)
+      return
+    }
+    pick('Hero')
+    expect(editor()).toBeNull()
+    if (next === 'returned') {
+      await first({ error: 'old failure' })
+      expect(editor()?.value).toBe('original')
+      expect(element.querySelector('.review .ask .stale')?.textContent).toBe('old failure')
+      return
+    }
+    write('newer')
+    const second = next === 'draft' || next === 'success' ? null : send()
+    if (next === 'sent') await second!({ ok: {} })
+    if (next === 'failed') await second!({ error: 'new failure' })
+    await first(next === 'success' ? { ok: {} } : { error: 'old failure' })
+    pick('Sky')
+    pick('Hero')
+    if (next === 'pending') {
+      expect(editor()).toBeNull()
+      await second!({ error: 'new failure' })
+    }
+    if (next === 'pending' || next === 'failed') {
+      expect(element.querySelector('.review .ask .stale')?.textContent).toBe('new failure')
+    } else {
+      expect(element.querySelector('.review .ask .stale')).toBeNull()
+    }
+    expect(editor()?.value).toBe(next === 'sent' ? undefined : 'newer')
+    expect(act$.mock.calls.map(([film, a]) => [film, a.asset, a.text])).toEqual(
+      (second ? ['original', 'newer'] : ['original']).map(text => ['p1', hero.id, text])
+    )
+  })
+
   it('never brings back a note already sent when another version was picked while it went', async () => {
     const files = [item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]
     draw(view(files))

@@ -30,7 +30,9 @@ export function shelfJump(ch: Anchor & { id?: string }): Omit<ShelfFocus, 'seq'>
 
 /** What the person was writing on a version and hadn't sent, kept while they look at other versions and places. */
 export type ShelfDraft = Draft
-type Draft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number; error?: string }
+type Pending = { pending: true; restore?: (note: NoteDraft) => void }
+type Draft = NoteDraft | Pending
+type NoteDraft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number; error?: string }
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
 const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
 
@@ -164,7 +166,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
             e={current}
             all={slots.find(s => s[0].slot === current.slot) ?? [current]}
             start={look?.id === current.id ? look : null}
-            draft={drafts.current.get(current.id)}
+            getDraft={() => drafts.current.get(current.id)}
             onDraft={d => void (d ? drafts.current.set(current.id, d) : drafts.current.delete(current.id))}
             onPick={setPick}
             onLook={f => (setPick(f.id), setLook(f))}
@@ -284,7 +286,7 @@ function Review({
   e,
   all,
   start,
-  draft,
+  getDraft,
   onDraft,
   onPick,
   onLook,
@@ -294,7 +296,7 @@ function Review({
   e: ShelfItem
   all: ShelfItem[]
   start: ShelfFocus | null
-  draft: Draft | undefined
+  getDraft: () => Draft | undefined
   onDraft: (d: Draft | null) => void
   onPick: (id: string) => void
   onLook: (f: ShelfFocus) => void
@@ -302,6 +304,8 @@ function Review({
 }) {
   const [compare, setCompare] = useState<string | null>(null)
   // a note not sent yet comes back as it was left when the person looks at another version and returns
+  const entry = getDraft()
+  const draft = entry && !('pending' in entry) ? entry : undefined
   const [asking, setAsking] = useState<'changes' | 'decline' | null>(draft?.asking ?? null)
   const [text, setText] = useState(draft?.text ?? '')
   // a note takes several marks, each on the moment of the clip it was drawn at, numbered in the order drawn
@@ -309,7 +313,24 @@ function Review({
   const markSeq = useRef(draft?.seq ?? 0)
   const [error, setError] = useState(draft?.error ?? '')
   useEffect(() => {
-    onDraft(asking || text || marks.length ? { asking, text, marks, seq: markSeq.current, ...(error ? { error } : {}) } : null)
+    if (asking || text || marks.length) {
+      onDraft({ asking, text, marks, seq: markSeq.current, ...(error ? { error } : {}) })
+      return
+    }
+    // Back on this version before the reply. Leave the editor empty unless the
+    // send fails. Starting a new draft replaces the pending entry immediately.
+    const saved = getDraft()
+    if (saved && 'pending' in saved) {
+      saved.restore = note => {
+        markSeq.current = note.seq
+        setAsking(note.asking)
+        setText(note.text)
+        setMarks(note.marks)
+        setError(note.error ?? '')
+      }
+      return () => { delete saved.restore }
+    }
+    onDraft(null)
   }, [asking, text, marks, error])
   // a sent note's marks, drawn where they were made while the person looks back at them
   const [sent, setSent] = useState<Drawn[]>([])
@@ -391,9 +412,10 @@ function Review({
     if (busy) return
     if (asking === 'changes' && !text.trim()) return setError(t('Write what should change'))
     setBusy(true)
-    // the draft goes as it is sent: a version picked meanwhile (this one closes) never brings back a note already sent
+    // Only this send can settle its entry, even across a switch away and back.
     const kept = { asking, text, marks, seq: markSeq.current }
-    onDraft(null)
+    const pending: Pending = { pending: true }
+    onDraft(pending)
     const r =
       asking === 'decline'
         ? await host().act(v.id, { op: 'decline-asset', id: e.id, why: text })
@@ -423,8 +445,15 @@ function Review({
                   : {})
           })
     setBusy(false)
-    // not sent: it stays a draft (whether or not this version is still open)
-    if (r.error) return (onDraft({ ...kept, error: r.error }), setError(r.error))
+    if (getDraft() !== pending) return
+    if (r.error) {
+      const failed = { ...kept, error: r.error }
+      onDraft(failed)
+      pending.restore?.(failed)
+      setError(r.error)
+      return
+    }
+    onDraft(null)
     setAsking(null)
     setText('')
     clearMarks()
