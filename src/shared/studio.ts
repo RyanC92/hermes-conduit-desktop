@@ -551,6 +551,7 @@ export const EDITORIAL_ROLES: readonly EditorialRole[] = ['reference', 'source',
 export const MATERIAL_ROLES: readonly EditorialRole[] = ['source', 'overlay', 'audio']
 /** Roles that are technical dependencies of the assembly, not requests for the person's review. */
 export const isTechnicalRole = (role?: string | null): boolean => role === 'source' || role === 'overlay' || role === 'audio'
+export type ShelfApproval = Pick<ShelfItem, 'id' | 'slot' | 'version'>
 export interface ShelfItem {
   id: string
   sha: string

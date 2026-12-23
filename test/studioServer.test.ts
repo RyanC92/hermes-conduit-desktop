@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DATA_DIR, POSTER, Production, STATUS_STALE_MS, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, argsFromText, didOf, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { ChatTurns, HermesRelay, TURN_MAX_MS, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
+import { actOn } from '../src/main/studio/acts'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
@@ -1808,6 +1809,58 @@ describe('the shelf', () => {
     expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
   })
 
+  it('Shelf confirmation refuses a stale batch before approving any slot', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'sample.png')
+    const publish = (slot: string, data: string) => {
+      writeFileSync(file, data)
+      const { id, version } = p.publish('Artist', file, { title: slot, slot, saidApproved: true })
+      return { id, slot, version }
+    }
+    const first = publish('Sky', 'one')
+    const next = publish('Sea', 'two')
+    const request = { op: 'confirm-said' as const, targets: [first, next] }
+    const newer = publish('Sea', 'three')
+    await actOn(p, request)
+    expect(p.shelfItems().filter(e => e.approved)).toEqual([])
+    expect(await actOn(p, { ...request, targets: [newer, first] })).toBe(2)
+    expect(p.shelfItems().filter(e => e.approved).map(e => e.id)).toEqual([newer.id, first.id])
+  })
+
+  it('Shelf confirmation requires distinct visible targets and distinguishes slots sharing a file', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'shared.png')
+    writeFileSync(file, PNG)
+    const sky = p.publish('Artist', file, { title: 'Sky', saidApproved: true })
+    const sea = p.publish('Artist', file, { title: 'Sea', saidApproved: true })
+    expect(sea.id).toBe(sky.id)
+    const confirm = (targets: typeof sky[]) => actOn(p, { op: 'confirm-said', targets })
+    for (const targets of [[], [sky, sky], [{ ...sky, slot: 'Absent' }], [{ ...sky, version: 3 }], [{ ...sky, id: 'missing' }]]) {
+      expect(await confirm(targets)).toBe(0)
+    }
+    expect(p.shelfItems().some(e => e.approved)).toBe(false)
+    expect(await confirm([sky])).toBe(1)
+    expect(sky.approved).toBe(true)
+    expect(sea.approved).toBe(false)
+    expect(await confirm([sky])).toBe(0)
+  })
+
+  it('Shelf confirmation never substitutes another slot for a single reviewed version', async () => {
+    const { p } = production()
+    const file = join(tmp(), 'shared.png')
+    writeFileSync(file, PNG)
+    const sky = p.publish('Artist', file, { title: 'Sky' })
+    const sea = p.publish('Artist', file, { title: 'Sea' })
+    const request = { op: 'approve-asset' as const, id: sky.id, slot: sky.slot, version: sky.version }
+    await actOn(p, { ...request, version: 2 })
+    expect(p.shelfItems().some(e => e.approved)).toBe(false)
+    await actOn(p, request)
+    expect(sky.approved).toBe(true)
+    expect(sea.approved).toBe(false)
+    await actOn(p, { op: 'approve-asset', id: sea.id })
+    expect(sea.approved).toBe(true)
+  })
+
   it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
     const { p } = production()
     const src = tmp()
@@ -1819,9 +1872,9 @@ describe('the shelf', () => {
     // the same file again, now said approved: marked, not a new version
     expect(p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea', saidApproved: true }).unchanged).toBe(true)
     expect(p.shelfItems().find(e => e.id === b.id)?.saidApproved).toBe(true)
-    expect(p.confirmSaid()).toBe(2)
+    expect(p.confirmSaid([a, b])).toBe(2)
     expect(p.shelfItems().every(e => e.approved && !e.saidApproved)).toBe(true)
-    expect(p.confirmSaid()).toBe(0)
+    expect(p.confirmSaid([a, b])).toBe(0)
   })
 
   it('confirms the newest version said approved in a slot, and an approval clears what was said of the others', () => {
@@ -1830,13 +1883,13 @@ describe('the shelf', () => {
     for (const f of ['a', 'b', 'c']) writeFileSync(join(src, f + '.png'), f)
     const v1 = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
     const v2 = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
-    expect(p.confirmSaid()).toBe(1)
+    expect(p.confirmSaid([v2])).toBe(1)
     expect(p.pickAsset('Sky')?.id).toBe(v2.id)
     expect(p.shelfItems().find(e => e.id === v1.id)).toMatchObject({ approved: false, saidApproved: false })
     const v3 = p.publish('Nahida', join(src, 'c.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
     p.approveAsset(v1.id)
     expect(p.shelfItems().find(e => e.id === v3.id)?.saidApproved).toBe(false)
-    expect(p.confirmSaid()).toBe(0)
+    expect(p.confirmSaid([v3])).toBe(0)
     expect(p.pickAsset('Sky')?.id).toBe(v1.id)
   })
 
