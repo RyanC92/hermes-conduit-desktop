@@ -14,6 +14,8 @@ export const VOICE_MESSAGES_CAPABILITY = 'voice-messages'
 export const VOICE_MESSAGES_PATH = '/api/plugins/conduit_push/voice-messages'
 /** How long Hermes may go without an answer before the message is given up on here. */
 export const SILENT_MS = 3 * 60_000
+/** How long one that is still being written is waited for in all. */
+export const WRITING_MS = 30 * 60_000
 /** How many times a hand-over nothing answered is made again: the id keeps it one message. */
 export const HAND_OVER_TRIES = 4
 
@@ -83,7 +85,8 @@ export async function sendOnArrival(message: VoiceArrival, ports: ArrivalPorts):
       taken = await http('POST', dashboardProfilePath(VOICE_MESSAGES_PATH, profile), body)
       break
     } catch (e) {
-      if (!unanswered(e)) return null
+      // A refusal after a try nothing answered says nothing about that try, which may have been taken.
+      if (attempt === 1 && !unanswered(e)) return null
       if (!reachable() || attempt >= HAND_OVER_TRIES) throw mayHaveGone()
       await wait(attempt * 1000)
     }
@@ -95,6 +98,7 @@ export async function sendOnArrival(message: VoiceArrival, ports: ArrivalPorts):
     if (outcome === 'failed') return null
     if (outcome === 'unsure') throw mayHaveGone()
     if (outcome !== 'writing') return outcome
+    if (now() - started > WRITING_MS) throw mayHaveGone()
     await wait(now() - started < 60_000 ? 700 : 3000)
     if (!reachable()) return 'left'
     try {

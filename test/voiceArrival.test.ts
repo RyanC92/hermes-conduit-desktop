@@ -8,7 +8,7 @@ import { forgetTranscripts } from '../src/renderer/src/state/transcriptCache'
 import { forgetChatLengths } from '../src/renderer/src/state/chatLength'
 import { useTranscript } from '../src/renderer/src/state/transcriptStore'
 import { voicePromptText } from '../src/renderer/src/state/voice'
-import { SILENT_MS, sendOnArrival, wordsOf, type VoiceArrival } from '../src/renderer/src/state/voiceArrival'
+import { SILENT_MS, WRITING_MS, sendOnArrival, wordsOf, type VoiceArrival } from '../src/renderer/src/state/voiceArrival'
 import type { StagedAttachment } from '../src/renderer/src/state/attachments'
 import { setTurnSurfaceHost } from '../src/renderer/src/state/turnSurface'
 
@@ -50,6 +50,8 @@ describe('sendOnArrival', () => {
     expect(asked).toEqual(['POST /voice-messages', 'POST /voice-messages'])
     expect(wordsOf(arrived as never)).toBe('make it nine')
     await expect(sendOnArrival(message, dashboard(new Error('timed out')).ports)).rejects.toThrow('Check the chat')
+    // A refusal of the second try says nothing about the first.
+    await expect(sendOnArrival(message, dashboard(new Error('timed out'), new GatewayError('busy', 503)).ports)).rejects.toThrow('Check the chat')
   })
 
   it('says so when nobody can tell whether it went', async () => {
@@ -59,6 +61,9 @@ describe('sendOnArrival', () => {
     const silent = dashboard({ state: 'writing' }, new Error('offline'))
     await expect(sendOnArrival(message, silent.ports)).rejects.toThrow('Check the chat')
     expect(silent.ports.now()).toBeGreaterThan(SILENT_MS)
+    const endless = dashboard({ state: 'writing' })
+    await expect(sendOnArrival(message, endless.ports)).rejects.toThrow('Check the chat')
+    expect(endless.ports.now()).toBeGreaterThan(WRITING_MS)
   })
 
   it('is Hermes’ once taken, when another dashboard is shown', async () => {
