@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_WINDOW_LIMIT, ChatWindowSet } from '../src/main/chatWindowSet'
-import { KEPT_ON_TOP_LIMIT, LIVE_CALL_WINDOW_ID, onTopKey, withKeptOnTop, chatWindowRequest, chatWindowTitle, dockedChatRequest, dockedChatUrl, dockedFrameHost, dockedPulseUrl, dockedRoomUrl, pulseFrameRequest, roomFrameRequest } from '../src/shared/chatWindows'
+import { KEPT_ON_TOP_LIMIT, LIVE_CALL_WINDOW_ID, onTopKey, withKeptOnTop, chatWindowRequest, chatWindowTitle, dockedChatRequest, dockedChatUrl, dockedFrameHost, dockedPulseUrl, dockedRoomUrl, openedChatWindow, pulseFrameRequest, roomFrameRequest } from '../src/shared/chatWindows'
 
 function harness() {
   const made: { id: string; focused: number; closed: boolean; onClosed: () => void }[] = []
@@ -140,6 +140,12 @@ describe('chat windows of their own', () => {
     const film = dockedChatUrl(main, { ...chat, studio: true })
     expect(chatWindowRequest(film.slice(main.length))).toEqual({ ...chat, docked: true, studio: true })
     expect(chatWindowRequest(`#chat=${encodeURIComponent(JSON.stringify({ ...chat, studio: true }))}`)).toEqual(chat)
+    // Its bot's Work list opens with it, asked for again by a new address; a window opened for it (during a call) has it too.
+    const work = { ...chat, work: 1_800_000_000_000 }
+    expect(chatWindowRequest(dockedChatUrl(main, work).slice(main.length))).toEqual({ ...work, docked: true })
+    expect(dockedChatUrl(main, work)).not.toBe(dockedChatUrl(main, { ...work, work: work.work + 1 }))
+    expect(chatWindowRequest(`#chat=${encodeURIComponent(JSON.stringify(openedChatWindow(work, chat.host, false)))}`)).toEqual(work)
+    expect(chatWindowRequest(`#chat=${encodeURIComponent(JSON.stringify({ ...chat, work: true }))}`)).toEqual(chat)
   })
 
   it('docks another dashboard’s Pulse feed the same way, and reads a docked chat’s words and new chat', () => {

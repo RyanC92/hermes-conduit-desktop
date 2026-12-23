@@ -911,6 +911,8 @@ export interface ChatWindowRequest {
   ask?: string
   /** A new chat in its profile (a Pulse card from no chat): `id` only names the pane. */
   fresh?: boolean
+  /** Its bot's Work list opens with it, asked for at this time, so asking again is a new address: the Bots list's last row under another combined dashboard's bot. */
+  work?: number
   /** A small window that starts a Live call as it opens: the Live call shortcut's (Eric, 2026-11-27). */
   call?: boolean
   /** Opened again at launch because it was open at the last quit (issue 931): it closes if its chat doesn't open. */

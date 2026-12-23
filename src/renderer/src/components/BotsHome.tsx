@@ -38,7 +38,9 @@ import { botSideScroll } from "../state/keptScroll";
 import { useListMotion } from "../state/listMotion";
 import { MeasuringStrategy, closestCenter, pointerWithin, useDroppable, type CollisionDetection, type DragEndEvent, type DragOverEvent, type Modifier, type UniqueIdentifier } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { DragArea, SortableButton, onlyVertical } from "./Sortable";
+import { DragArea, SortableBlock, SortableButton, nearestPlace, onlyVertical } from "./Sortable";
+import { BotSideWork } from "./BotSideWork";
+import { SIDE_MOST, isItsWork, namedWork, sideWork, type SideWork, type WorkChat } from "../state/workSide";
 import { AvatarShapeTip, BotsGesturesTip } from "./Tips";
 import { retireTip } from "../state/tips";
 import { categoryNamesOf, categorySections, movingCategory, renamingCategory, refileTiles, sameCategory, cleanName, useFoldedCategories, type CategorySection } from "../state/botCategories";
@@ -278,8 +280,16 @@ interface Props {
    * page (Eric, 2026-11-20): the bots as rows, Group chats under them, and
    * New Bot and New Group Chat on their headings. Names what's open.
    */
-  /** `openHost`: the open Bot Chat is another combined dashboard's, docked in place, so its bot is the one marked open. */
-  side: { openProfile?: string; openRoomId?: string; openHost?: string };
+  /**
+   * `openHost`: the open Bot Chat is another combined dashboard's, docked in place, so its bot is the one marked open.
+   * `openIds`: the open chat, by every id it goes by, for the workstream row that is it; `openWork`: the open
+   * workstream, listed even once it's resolved or old.
+   */
+  side: { openProfile?: string; openRoomId?: string; openHost?: string; openIds?: readonly (string | null | undefined)[]; openWork?: WorkChat | null };
+  /** A bot's workstream, picked from the rows under it; without it, none are listed. */
+  onOpenWork?: (tile: MixedTile, chat: WorkChat) => void;
+  /** A bot's Work list, from the last of those rows. */
+  onAllWork?: (tile: MixedTile) => void;
   /** Hides the list beside the chat: the « at its top. */
   onHide?: () => void;
   /**
@@ -386,6 +396,8 @@ export function BotsHome({
   onOpenOtherRoom,
   badgeFor,
   onOpenOther,
+  onOpenWork,
+  onAllWork,
   hostUrl,
   savedHosts = [],
   keptHostUrls = [],
@@ -459,7 +471,12 @@ export function BotsHome({
     : (bots ?? []).map((bot) => ({ key: bot.name, host: hostUrl ?? "", bot, own: true }));
   const [botQuery, setBotQuery] = useState("");
   const searching = !!botQuery.trim();
-  const foundTiles = tiles.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery));
+  const workOf = (tile: MixedTile) => (tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)));
+  /** A search finds a bot by its name, or by one of its workstreams': each bot's found ones. */
+  const found = new Map(searching && onOpenWork ? tiles.map((tile) => [tile.key, namedWork(workOf(tile)?.chats ?? [], botQuery)] as const) : []);
+  const foundWork = (tile: MixedTile) => found.get(tile.key) ?? [];
+  const foundTile = (tile: MixedTile) => matchesBot(tile.bot.name, tile.bot.title, botQuery) || foundWork(tile).length > 0;
+  const foundTiles = tiles.filter(foundTile);
   const foundHidden = (hidden ?? []).filter((bot) => matchesBot(bot.name, bot.title, botQuery));
   // Pinned bots as a band of larger tiles over the rest, as the phone's Bots Home draws them (hermes-conduit#3728,
   // desktop#1088); none while searching, as the phone's search shows one grid. The rest keep their rows and headings.
@@ -645,7 +662,9 @@ export function BotsHome({
         (c.data.current as { kind?: string } | undefined)?.kind === kind &&
         (kind === "bot" ? canMove && pinnedKeys.has(String(c.id)) === pinnedKeys.has(String(args.active.id)) : canMoveRooms),
     );
-    return closestCenter({ ...args, droppableContainers: sortable });
+    // The pinned tiles are a grid of one size; below them a bot is as tall as its workstreams make it.
+    const inBand = !!source && pinnedKeys.has(source.key);
+    return (kind === "bot" && !inBand ? nearestPlace : closestCenter)({ ...args, droppableContainers: sortable });
   };
   const dragOver = ({ over }: DragOverEvent) => {
     const z = over?.data.current as { zone?: string; key?: string; sectionKey?: string } | undefined;
@@ -950,7 +969,7 @@ export function BotsHome({
   const heading = (section: CategorySection<MixedTile>) => {
     const isFolded = !sectionOpen(folded, section.key, searching ? botQuery : "");
     const waiting = isFolded
-      ? section.items.reduce((sum, tile) => sum + ((tile.own ? work?.get(tile.bot.name) : otherWork?.get(keptWorkKey(tile.host, tile.bot.name)))?.needsYou ?? 0), 0)
+      ? section.items.reduce((sum, tile) => sum + (workOf(tile)?.needsYou ?? 0), 0)
       : 0;
     // Folded, a heading wears the dot for what it hides (GLM, desktop#2005), as the chat list's do.
     const unreadInside = isFolded
@@ -1261,17 +1280,46 @@ export function BotsHome({
       },
     );
   };
+  /** The rows under a bot: its workstreams, or the ones a search found. None while a group chat is being started, when the list picks its bots. */
+  const sideOf = (tile: MixedTile): SideWork | null => {
+    if (!onOpenWork || draft) return null;
+    const chats = workOf(tile)?.chats ?? [];
+    const named = foundWork(tile);
+    if (named.length) return { rows: named.slice(0, SIDE_MOST), finished: 0, more: Math.max(0, named.length - SIDE_MOST) };
+    const open = tileOpen(tile);
+    return sideWork(chats, { open, onScreen: open ? side.openWork : null });
+  };
+  const sideRows = (tile: MixedTile, kids = sideOf(tile), withFace = false) => {
+    return kids ? (
+      <BotSideWork
+        key={`work:${tile.key}`}
+        side={kids}
+        chats={workOf(tile)?.chats ?? []}
+        botName={tile.bot.title}
+        face={withFace ? <BotAvatar bot={tile.bot} size={18} host={tile.own ? undefined : tile.host} /> : undefined}
+        openIds={tileOpen(tile) ? (side.openIds ?? []) : []}
+        onOpen={(chat) => onOpenWork?.(tile, chat)}
+        onAll={() => onAllWork?.(tile)}
+      />
+    ) : null;
+  };
   /** A bot's row; `pinned`: its larger tile in the Pinned band, its face, name and state under it. */
   const botRow = (tile: MixedTile, pinned = false) => {
     const { bot } = tile;
 
-    const open = tileOpen(tile);
+    const kids = sideOf(tile);
+    // On one of its workstreams, that one's row is marked, not the bot's, whose row is its Bot Chat; neither while a search leaves it out.
+    const onWork = tileOpen(tile) && !!onOpenWork && (!!side.openWork || isItsWork(workOf(tile), side.openIds ?? []));
+    const open = tileOpen(tile) && !onWork;
     const picked = tile.own ? (draft?.members.includes(bot.name) ?? false) : draftFar.some((m) => m.key === tile.key);
-    const pill = workPill(tile.own ? work?.get(bot.name) : otherWork?.get(keptWorkKey(tile.host, bot.name)));
+    const pill = workPill(workOf(tile));
     const badge = tile.own ? ownBadge : (badgeFor?.(tile.host) ?? null);
     // At work: a ring on the face, and its last line shimmering under the name (Eric, 2026-11-26). Needs you keeps its words.
-    const botWork = tile.own ? work?.get(bot.name) : otherWork?.get(keptWorkKey(tile.host, bot.name));
+    const botWork = workOf(tile);
     const needs = pill?.needs ? botWork!.needsYou : 0;
+    // What waits on you is named right under its row, so the row has its last message, as drawn, and not the same words again
+    // (Eric's locked drawing, 2026-12-23). A question asked in the Bot Chat has no row of its own, and keeps them.
+    const needsBelow = !pinned && needs > 0 && (kids?.rows.filter((chat) => chat.tone === "needs").length ?? 0) >= needs;
     const busy = !needs && (!!pill || (tile.own && runningProfiles.has(bot.name)));
     const status = pill?.text ?? (busy ? t("Working") : null);
     // A reply not seen yet (hermes-conduit issue 4349): a gold dot where nothing needs you.
@@ -1279,26 +1327,22 @@ export function BotsHome({
     // The step it's on: the open chat's live step, else another chat's (the plugin's live steps), else its workstream's; never the chat's last message (Eric, 2026-11-26).
     const doingNow =
       (tile.own && liveDoing?.bot.toLowerCase() === bot.name.toLowerCase() ? liveDoing.text : null) || (tile.own ? otherChatsDoing?.get(bot.name) : null) || botWork?.doing || null;
-    return (
-      <SortableButton
-        key={tile.key}
-        id={tile.key}
-        data={{ kind: "bot" }}
-        disabled={!liftable(tile)}
-        data-motion-key={tile.key}
-        className={`row bot-side-bot${pinned ? " bot-side-pin" : ""}${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`}
-        aria-current={open ? "true" : undefined}
-        aria-pressed={picked || undefined}
-        title={status ? `${bot.title} · ${status}` : undefined}
-        onClick={() => {
-          if (tile.own) return openOrPick(bot);
-          const far = draft ? farOf(tile) : null;
-          if (!far) return onOpenOther?.({ host: tile.host, bot });
-          if (draftFar.some((m) => m.key === tile.key)) leaveFar(tile.key);
-          else joinMixed([], [far]);
-        }}
-        onContextMenu={openMenu?.(bot, tile)}
-      >
+    const row = {
+      className: `row bot-side-bot${pinned ? " bot-side-pin" : ""}${open ? " open" : ""}${picked ? " picked" : ""}${dropTarget === tile.key ? " drop-target" : ""}`,
+      "aria-current": open ? ("true" as const) : undefined,
+      "aria-pressed": picked || undefined,
+      title: status ? `${bot.title} · ${status}` : undefined,
+      onClick: () => {
+        if (tile.own) return openOrPick(bot);
+        const far = draft ? farOf(tile) : null;
+        if (!far) return onOpenOther?.({ host: tile.host, bot });
+        if (draftFar.some((m) => m.key === tile.key)) leaveFar(tile.key);
+        else joinMixed([], [far]);
+      },
+      onContextMenu: openMenu?.(bot, tile),
+    };
+    const inside = (
+      <>
         <FaceDrop tileKey={tile.key} center={pinned}>
           <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />
           {needs || busy ? <WorkRing needs={needs} bot={bot.name} /> : null}
@@ -1328,7 +1372,7 @@ export function BotsHome({
             ) : null}
             {bot.title}
           </span>
-          {needs ? (
+          {needs && !needsBelow ? (
             <span className="meta bot-side-pill needs">{pill!.text}</span>
           ) : busy ? (
             <>
@@ -1355,7 +1399,26 @@ export function BotsHome({
             ) : null}
           </span>
         ) : null}
-      </SortableButton>
+      </>
+    );
+    // A pinned tile has no room under it: its workstreams follow the band.
+    if (pinned)
+      return (
+        <SortableButton key={tile.key} id={tile.key} data={{ kind: "bot" }} disabled={!liftable(tile)} data-motion-key={tile.key} {...row}>
+          {inside}
+        </SortableButton>
+      );
+    return (
+      <SortableBlock key={tile.key} id={tile.key} data={{ kind: "bot" }} disabled={!liftable(tile)} data-motion-key={tile.key} className="bot-side-block">
+        {({ listeners, dragging }) => (
+          <>
+            <button {...row} className={dragging ? `${row.className} dragging` : row.className} {...listeners}>
+              {inside}
+            </button>
+            {sideRows(tile, kids)}
+          </>
+        )}
+      </SortableBlock>
     );
   };
 
@@ -1443,6 +1506,7 @@ export function BotsHome({
             <SortableContext items={band.pinned.map((tile) => tile.key)} strategy={rectSortingStrategy}>
               <div className="bot-side-pin-grid">{band.pinned.map((tile) => botRow(tile, true))}</div>
             </SortableContext>
+            {band.pinned.map((tile) => sideRows(tile, undefined, true))}
           </div>
         ) : null}
         {band && !sections ? (
@@ -1452,7 +1516,7 @@ export function BotsHome({
         ) : null}
         {sections
           ? sections
-              .map((section) => ({ ...section, items: section.items.filter((tile) => matchesBot(tile.bot.name, tile.bot.title, botQuery)) }))
+              .map((section) => ({ ...section, items: section.items.filter(foundTile) }))
               .filter((section) => !searching || section.items.length || roomsIn(section.name).length)
               .map((section) => (
               <Fragment key={section.key}>

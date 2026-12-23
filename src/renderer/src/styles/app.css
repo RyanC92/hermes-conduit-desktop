@@ -3032,7 +3032,6 @@ html[data-window='quick'] body {
 .bot-tile-face {
   position: relative;
   display: inline-flex;
-  margin-bottom: 14px;
   transition: transform 0.15s ease;
 }
 
@@ -14253,6 +14252,12 @@ button.secondary.danger {
   white-space: normal;
 }
 
+/* Whose workstream a search found, where a chat's row has its time; it has no menu to make way for. */
+.work-place {
+  flex: none;
+  font-size: 11px;
+}
+
 .content-snippet mark {
   background: none;
   color: var(--accent);
@@ -20002,6 +20007,99 @@ button.rail-brand-button:hover {
 }
 .voice-choice-title {
   font-weight: 500;
+}
+
+/*
+ * A bot's workstreams under its row (Eric, 2026-12-23): a thin line down from the bot, a dot in each
+ * one's status color, its name, and where it stands at the end. A finished one is quieter, with a check.
+ */
+.bot-side-kids {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 1px 0 6px 26px;
+  padding-inline-start: 11px;
+}
+.bot-side-kids::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 3px;
+  bottom: 12px;
+  width: 1.5px;
+  border-radius: 1px;
+  background: var(--line);
+}
+/* Under the pinned tiles each row has its bot's face, so no line ties it to one. */
+.bot-side-kids.with-face {
+  margin-inline-start: 0;
+  padding-inline: 4px;
+}
+.bot-side-kids.with-face::before {
+  content: none;
+}
+.bot-side-kid {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  color: var(--text);
+}
+.bot-side-kid-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+.bot-side-kid-mark .ico {
+  width: 12px;
+  height: 12px;
+}
+.bot-side-kid:not(.tone-done, .bot-side-kid-all) .bot-side-kid-mark::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kid-tone);
+}
+.bot-side-kid.tone-needs {
+  --kid-tone: var(--warning);
+}
+.bot-side-kid.tone-working {
+  --kid-tone: var(--working);
+}
+.bot-side-kid.tone-ready {
+  --kid-tone: var(--success);
+}
+.bot-side-kid.tone-failed {
+  --kid-tone: var(--danger);
+}
+.bot-side-kid-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.bot-side-kid-note {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--kid-tone, var(--text-3));
+}
+.bot-side-kid.tone-done:not([aria-current='true']) .bot-side-kid-name,
+.bot-side-kid-all .bot-side-kid-name {
+  color: var(--text-2);
 }
 
 /*

@@ -5,7 +5,7 @@
  * (the first letter of its name on its color), and Needs you's waits read
  * through its connection, which open by switching to it.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HostSummary, KeptHost, KeptHostState, RpcOutcome } from '../../../shared/ipc'
 import { isMissingMethod } from './missingMethod'
 import { t } from '../../../shared/i18n'
@@ -22,7 +22,8 @@ import { PREFS_PATH } from './pinnedOrder'
 import { COPIES_PATH, parseCopies, type RoomCopy } from './roomCopies'
 import { keptCopies } from './useRoomCopies'
 import { keptOwnRooms } from './useGroups'
-import { WORK, botDoing, parseWork, readWork } from './work'
+import { WORK, botDoing, parseWork, readWork, sameBotWork } from './work'
+import { isItsWork, workChats } from './workSide'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { DASHBOARD_PROFILES_CAPABILITY } from './dashboardProfile'
 import type { BotWork } from './useWork'
@@ -904,7 +905,7 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
                 }).catch(() => undefined)
                 if (stopped || result === undefined) return
                 const answer = parseWork(result)
-                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
+                byBot.current.set(b.key, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
               })
           )
         })
@@ -928,15 +929,24 @@ export function useKeptWork(others: readonly OtherBot[], on: boolean): ReadonlyM
   return work
 }
 
-/** Whether two maps of bots' work say the same. */
-export function sameBotWork(a: ReadonlyMap<string, BotWork>, b: ReadonlyMap<string, BotWork>): boolean {
-  if (a.size !== b.size) return false
-  for (const [key, work] of a) {
-    const other = b.get(key)
-    // The step under its name too, or a far bot's line keeps its first step for the whole run.
-    if (!other || other.working !== work.working || other.needsYou !== work.needsYou || (other.doing ?? null) !== (work.doing ?? null)) return false
-  }
-  return true
+/** The other hosts' chats that aren't one of their bots' workstreams, by each bot's work (`work`, by keptWorkKey). */
+export const withoutTheirWork = (rows: readonly OtherChatRow[], work: ReadonlyMap<string, BotWork>): OtherChatRow[] =>
+  rows.filter(row => !isItsWork(work.get(keptWorkKey(row.host, row.profile ?? 'default')), [row.id, row.lineageRoot]))
+
+/**
+ * The other hosts' chats as the list shows them: without their bots' workstreams, which the Bots list and the search have,
+ * as this host's list leaves out its own. A workstream stays one, so what was read is kept while Chats is away and their
+ * work is read again. The same rows are the same array, however often a bot at work moves on.
+ */
+export function useListedOthers(rows: readonly OtherChatRow[], work: ReadonlyMap<string, BotWork>): OtherChatRow[] {
+  const known = useRef(new Map<string, BotWork>())
+  const last = useRef<OtherChatRow[]>([])
+  return useMemo(() => {
+    for (const [bot, its] of work) known.current.set(bot, its)
+    const next = withoutTheirWork(rows, known.current)
+    if (next.length !== last.current.length || next.some((row, i) => row !== last.current[i])) last.current = next
+    return last.current
+  }, [rows, work])
 }
 
 /** A bot opened on another host: the new host's window opens it once its bots are read. */

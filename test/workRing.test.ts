@@ -48,7 +48,8 @@ describe('a bot at work, on its face', () => {
     expect(app).toMatch(/useTranscriptValue\(transcriptStore, state => \(state\.running \? liveDoing\(state\.items, state\.status\) : null\)\)/)
     expect(app).toMatch(/liveDoing: liveDoingNow \? \{ bot: selected\.profile \?\? 'default', text: liveDoingNow \} : null,/)
     expect(app).toMatch(/otherChatsDoing: answering,/)
-    expect(src).toMatch(/\{needs \? \(\s*<span className="meta bot-side-pill needs">/)
+    // The words, unless the workstream that needs you says them right under it (Eric's sidebar, 2026-12-23).
+    expect(src).toMatch(/\{needs && !needsBelow \? \(\s*<span className="meta bot-side-pill needs">/)
     expect(src).toMatch(/\{needs \|\| busy \? <WorkRing needs=\{needs\} bot=\{bot\.name\} \/> : null\}/)
   })
 

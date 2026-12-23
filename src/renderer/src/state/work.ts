@@ -7,6 +7,8 @@
 import { t } from '../../../shared/i18n'
 import { dashboardProfilePath } from './dashboardProfile'
 import { reasoningLabel, reasoningWord } from './models'
+import type { BotWork } from './useWork'
+import type { WorkChat } from './workSide'
 
 export const WORK = '/api/plugins/conduit_push/workstreams'
 
@@ -66,6 +68,8 @@ export interface WorkItem {
   actions: WorkAction[]
   manage: WorkManage[]
   updatedAt: number
+  /** Started from a call, whose own chat has it; left out while it wasn't. */
+  fromCall?: boolean
 }
 
 export interface WorkSnapshot {
@@ -172,7 +176,8 @@ export function parseItem(row: Row): WorkItem | null {
         : null,
     actions: (Array.isArray(row.actions) ? row.actions : []).filter((a): a is WorkAction => ACTIONS.includes(a as WorkAction)),
     manage: (Array.isArray(row.manage) ? row.manage : []).filter((m): m is WorkManage => MANAGE.includes(m as WorkManage)),
-    updatedAt: num(row.updated_at) * 1000
+    updatedAt: num(row.updated_at) * 1000,
+    ...(['phone', 'watch'].includes(str(row.from_call)) ? { fromCall: true } : {})
   }
 }
 
@@ -505,27 +510,32 @@ export function workRefusal(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** At most this many finished workstreams under the open bot, newest first; its Work column has the rest. */
-const RECENT_SHOWN = 5
+/** Whether two reads would draw the same workstream rows. */
+export function sameWorkChats(a: readonly WorkChat[] = [], b: readonly WorkChat[] = []): boolean {
+  if (a === b) return true
+  return a.length === b.length && a.every((one, i) => (Object.keys(one) as (keyof WorkChat)[]).every(key => one[key] === b[i]![key]))
+}
 
-/** The open bot's workstreams for the sidebar: pinned and active first (what needs you on top), then a few recent ones. */
-export function sideWorkstreams(snapshot: WorkSnapshot | null | undefined): WorkItem[] {
-  const items = (snapshot?.items ?? []).filter(item => item.kind === 'workstream' && !!item.sessionId)
-  const { pinned, active, recent } = sections(items)
-  return [...pinned, ...active, ...recent.slice(0, RECENT_SHOWN)]
+/** Whether two maps of bots' work say the same. The step under a name counts too, or a bot's line keeps its first step for the whole run. */
+export function sameBotWork(a: ReadonlyMap<string, BotWork>, b: ReadonlyMap<string, BotWork>): boolean {
+  if (a.size !== b.size) return false
+  for (const [bot, work] of a) {
+    const other = b.get(bot)
+    if (!other || other.working !== work.working || other.needsYou !== work.needsYou || (other.doing ?? null) !== (work.doing ?? null)) return false
+    if (!sameWorkChats(work.chats, other.chats)) return false
+    const [ids, otherIds] = [work.sessions ?? [], other.sessions ?? []]
+    if (ids.length !== otherIds.length || ids.some((id, i) => id !== otherIds[i])) return false
+  }
+  return true
 }
 
 /** Whether a read says what the state already does. */
 export function sameWork(
-  current: { sessions: ReadonlySet<string>; byBot: ReadonlyMap<string, { working: number; needsYou: number; doing?: string | null }> },
+  current: { sessions: ReadonlySet<string>; byBot: ReadonlyMap<string, BotWork> },
   sessions: ReadonlySet<string>,
-  byBot: ReadonlyMap<string, { working: number; needsYou: number; doing?: string | null }>
+  byBot: ReadonlyMap<string, BotWork>
 ): boolean {
-  if (current.sessions.size !== sessions.size || current.byBot.size !== byBot.size) return false
+  if (current.sessions.size !== sessions.size) return false
   for (const id of sessions) if (!current.sessions.has(id)) return false
-  for (const [bot, work] of byBot) {
-    const was = current.byBot.get(bot)
-    if (!was || was.working !== work.working || was.needsYou !== work.needsYou || (was.doing ?? null) !== (work.doing ?? null)) return false
-  }
-  return true
+  return sameBotWork(current.byBot, byBot)
 }

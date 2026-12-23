@@ -31,6 +31,7 @@ export function openedChatWindow(request: ChatWindowRequest, host: string, call:
     author: typeof request.author === 'string' ? request.author : undefined,
     ...(request.botChat === true ? { botChat: true } : {}),
     ...(typeof request.lineageRoot === 'string' && request.lineageRoot ? { lineageRoot: request.lineageRoot } : {}),
+    ...(typeof request.work === 'number' ? { work: request.work } : {}),
     ...(call ? { call: true, fresh: true } : {})
   }
 }
@@ -54,6 +55,7 @@ export function chatWindowRequest(hash: string): ChatWindowRequest | null {
       ...(raw.docked === true && raw.studio === true ? { studio: true } : {}),
       ...(typeof raw.draft === 'string' && raw.draft ? { draft: raw.draft } : {}),
       ...(raw.fresh === true ? { fresh: true } : {}),
+      ...(typeof raw.work === 'number' ? { work: raw.work } : {}),
       // Sent by itself only in a Bot Chat, the one New Bot opens for a bot it made on another dashboard.
       ...(raw.botChat === true && typeof raw.ask === 'string' && raw.ask ? { ask: raw.ask } : {}),
       ...(raw.call === true ? { call: true } : {}),

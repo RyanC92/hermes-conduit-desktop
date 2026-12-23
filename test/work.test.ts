@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
-import { doing, parseItem, parseWork, sections, sideWorkstreams, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
+import { doing, parseItem, parseWork, sections, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
 
 const answer = {
   policy: 'on',
@@ -103,11 +103,6 @@ describe('a workstream on a model the bot named (app issue 2788)', () => {
     expect(levels).toEqual(['claude-x · Off', 'claude-x · minimal', 'claude-x · low', 'claude-x · medium', 'claude-x · high', 'claude-x · max'])
     expect(parseItem({ ref: 'W3', kind: 'workstream', model: null })?.model).toBe('')
     expect(parseItem({ ref: 'W4', kind: 'workstream' })?.model).toBe('')
-  })
-
-  it("lists the bots sidebar's workstreams: those with a chat, what needs you first", () => {
-    expect(sideWorkstreams(parseWork(answer)).map(i => i.ref)).toEqual(['W2', 'W1'])
-    expect(sideWorkstreams(null)).toEqual([])
   })
 })
 

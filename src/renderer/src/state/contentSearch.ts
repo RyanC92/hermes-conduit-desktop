@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react'
 import { searchQuery } from './chatFinder'
 import { isGuestPrivate, privateChatIds } from './guests'
 import { isLegacyKanbanWorker, type ChatRow } from './chats'
+import type { WorkMatch } from './workSide'
 
 export const MIN_QUERY = 2
 /** Matches shown; Hermes is asked for three times as many, since old Kanban workers pass its source filter and are dropped after. */
@@ -55,6 +56,8 @@ export interface ContentRow {
   /** The list holds this chat (shown or filtered out), so its row's right-click menu applies; the phone's row.session. */
   known: boolean
   snippet: SnippetRun[]
+  /** The bot's workstream it was found in: it shows and opens as one. */
+  work?: WorkMatch
 }
 
 /** Hermes session_rules/session_ids.py. Only complete IDs bypass the word tokenizer off-page. */
@@ -203,9 +206,10 @@ const rowScoped = (row: ChatRow) => {
  * the row it opens; `allowed`, while a filter is on, keeps only its chats.
  * Another dashboard's hit is matched against its own host's rows only, and
  * one the list doesn't hold opens as that host's row; `allowed` (this
- * dashboard's filters) leaves it alone.
+ * dashboard's filters) leaves it alone. `workOf` says which hits are a bot's
+ * workstreams: they come as those, and a filter, which is about chats, drops them.
  */
-export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRow[], allowed?: ChatRow[]): ContentRow[] {
+export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRow[], allowed?: ChatRow[], workOf?: (hit: ContentHit) => WorkMatch | null): ContentRow[] {
   const listedIds = new Set(listed.map(rowScoped))
   const knownById = new Map(known.map(r => [rowScoped(r), r]))
   const allowedIds = allowed ? new Set(allowed.map(rowScoped)) : null
@@ -225,7 +229,8 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
     const ids = [hit.sessionId, ...(hit.lineageRoot ? [hit.lineageRoot] : [])].map(id => scoped(hit.profile, id, hit.host))
     if (ids.some(id => listedIds.has(id)) || hit.archived) return []
     if (!firstAnswers.has(hit)) return []
-    if (allowedIds && !hit.host && !ids.some(id => allowedIds.has(id))) return []
+    const work = workOf?.(hit)
+    if (allowedIds && (work || (!hit.host && !ids.some(id => allowedIds.has(id))))) return []
     const knownRow = ids.map(id => knownById.get(id)).find(Boolean)
     const row: ChatRow = knownRow ?? {
       id: hit.sessionId,
@@ -235,10 +240,10 @@ export function contentRows(hits: ContentHit[], listed: ChatRow[], known: ChatRo
       activeAt: hit.lastActive ? hit.lastActive * 1000 : undefined,
       ...(hit.host ? { host: hit.host } : {})
     }
-    const key = rowScoped(row)
+    const key = work?.key ?? rowScoped(row)
     if (shown.has(key)) return []
     shown.add(key)
-    return [{ key, row, known: !!knownRow, snippet: hit.snippet }]
+    return [{ key, row, known: !!knownRow, snippet: hit.snippet, ...(work ? { work } : {}) }]
   })
 }
 

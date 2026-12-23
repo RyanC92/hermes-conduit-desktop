@@ -24,7 +24,6 @@ import {
   keptRoomsByHost,
   openRoomAfterSwitch,
   takeRoomAfterSwitch,
-  sameBotWork,
   AFTER_SWITCH_MS,
   KEPT_CHATS_PER_PROFILE,
   otherHostsWaiting,
@@ -33,10 +32,12 @@ import {
   takeBotAfterSwitch,
   keptWorkKey,
   keptWorkPath,
+  withoutTheirWork,
   type KeptWaitingRow,
   type OtherChatRow,
   type OtherRoom
 } from '../src/renderer/src/state/keptHosts'
+import { sameBotWork } from '../src/renderer/src/state/work'
 import type { WaitingRow } from '../src/renderer/src/state/needsYou'
 import type { Room } from '../src/renderer/src/state/groups'
 import type { RoomCopy } from '../src/renderer/src/state/roomCopies'
@@ -540,6 +541,25 @@ describe('combined dashboards in the window', () => {
     const other = [chat('c1', 'https://studio.example'), chat('c2', 'https://studio.example'), chat('c2', 'https://third.example')] as OtherChatRow[]
     expect(otherHostsChats(other, [chat('c1')]).map(r => `${r.id}@${r.host}`)).toEqual(['c2@https://studio.example'])
     expect(otherHostsChats(other, null)).toHaveLength(2)
+  })
+
+  it('leaves out another host’s workstreams, by their own bot’s work there, one continued under a new id too', () => {
+    const row = (id: string, more: Partial<OtherChatRow> = {}): OtherChatRow => ({ id, title: id, pinned: false, host: 'https://studio.example', profile: 'herta', ...more })
+    const work = new Map([
+      [keptWorkKey('https://studio.example', 'herta'), { working: 0, needsYou: 0, chats: [], sessions: ['s-W1', 's-W2'] }],
+      [keptWorkKey('https://studio.example', 'default'), { working: 0, needsYou: 0, chats: [], sessions: ['s-W3'] }]
+    ])
+    const rows = [
+      row('plain'),
+      row('s-W1', { profile: 'Herta' }),
+      row('s-W2b', { lineageRoot: 's-W2' }),
+      row('s-W3', { profile: undefined }),
+      // The same id with another bot, or on another host, is a chat of its own.
+      row('s-W3'),
+      row('s-W1', { host: 'https://third.example' })
+    ]
+    expect(withoutTheirWork(rows, work).map(r => `${r.id}@${r.host}`)).toEqual(['plain@https://studio.example', 's-W3@https://studio.example', 's-W1@https://third.example'])
+    expect(withoutTheirWork(rows, new Map())).toHaveLength(6)
   })
 
   it('reads 50 of each of another host’s profiles, newest first, each chat once', () => {

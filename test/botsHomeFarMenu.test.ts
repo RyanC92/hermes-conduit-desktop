@@ -99,7 +99,8 @@ async function draw(over: Props = {}): Promise<Calls> {
   return calls
 }
 
-const rowOf = (key: string) => host.querySelector<HTMLElement>(`[data-motion-key="${key}"]`)!
+/** A bot's own row: the block that moves with it holds its workstreams too. */
+const rowOf = (key: string) => host.querySelector<HTMLElement>(`[data-motion-key="${key}"] .bot-side-bot, .bot-side-bot[data-motion-key="${key}"]`)!
 const items = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')]
 const labels = () => items().map(el => el.textContent!.replace(/[›⌄]/g, '').trim())
 const item = (key: string) => host.querySelector<HTMLButtonElement>(`[data-bot-menu="${key}"]`)

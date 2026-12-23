@@ -3,6 +3,7 @@ import { gateway } from '../gateway'
 import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
 import { everyWhileVisible, readOnChanges } from './visibility'
 import { dashboardHost } from './dashboardProfile'
+import { workChats, type WorkChat } from './workSide'
 
 /** This host's bot's work list, its workstream chats asked for only when they changed (readWork). */
 const readGatewayWork = (path: string): Promise<unknown> =>
@@ -122,6 +123,10 @@ export interface BotWork {
   needsYou: number
   /** What it's doing now (botDoing), shown under its name while it works. */
   doing?: string | null
+  /** Its workstreams, for their rows under it in the Bots list and the searches (workSide.ts). */
+  chats?: readonly WorkChat[]
+  /** The chats of every workstream it ever had, resolved ones too. */
+  sessions?: readonly string[]
 }
 
 /** How often the Bots list reads work again while a bot works, for the step it's on. */
@@ -181,7 +186,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         for (const profile of profiles) {
           const answer = last.get(profile)
           if (!answer) continue
-          byBot.set(profile, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer) })
+          byBot.set(profile, { working: answer.working, needsYou: answer.needsYou, doing: botDoing(answer), chats: workChats(answer.items), sessions: answer.sessionIds })
           for (const id of answer.sessionIds) sessions.add(id)
         }
         // The same answer keeps the same state, so the Chats list and Bots home don't redraw for nothing (desktop#199).
