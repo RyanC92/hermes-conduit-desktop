@@ -484,7 +484,11 @@ export function TerminalView({
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.open(host.current)
+    // FitAddon measures the full parent box. Give it just the space inside the pane's padding.
+    const surface = document.createElement('div')
+    surface.style.height = '100%'
+    host.current.append(surface)
+    term.open(surface)
     clients.set(row.id, term)
     const drawn = new Drawn()
     let socket: string | null = null
@@ -633,6 +637,7 @@ export function TerminalView({
       callbacks.current.onLive(false)
       clients.delete(row.id)
       term.dispose()
+      surface.remove()
       view.current = null
     }
   }, [row.id, profile, dashboard, clients])

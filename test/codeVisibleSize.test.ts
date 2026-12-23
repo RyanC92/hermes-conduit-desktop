@@ -155,3 +155,19 @@ it('waits for real dimensions even when the first measurable grid is the xterm d
     ])
   } finally { d.dispose() }
 })
+
+it('measures the content area inside the padded terminal pane', async () => {
+  const d = await mount()
+  try {
+    const term = layout.terms[1]!
+    const pane = term.element!.closest('.bench-terminal')!
+    const measured = term.element!.parentElement!
+    // FitAddon reads the whole computed size of the immediate parent, including its padding.
+    expect(measured).not.toBe(pane)
+    expect(measured.parentElement).toBe(pane)
+    expect(measured.style.height).toBe('100%')
+    d.open('second2')
+    await d.frame()
+    expect(d.sent).toEqual([['second2', 'resize', 108, 32]])
+  } finally { d.dispose() }
+})
