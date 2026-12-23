@@ -61,7 +61,10 @@ pushing. The opencode reviews run on a trusted contributor's PR (the list in
 `.github/workflows/opencode-review.yml`) once it's ready and on every push
 after that, never while it's a draft. Anyone else's fork PR is reviewed after
 a maintainer adds the `run-review` label. CI builds every push, once GitHub
-no longer asks a maintainer to approve a first-time contributor's runs.
+no longer asks a maintainer to approve a first-time contributor's runs. The
+Mac package waits for that same label, unless you're on the trusted list,
+since all the repos share five Mac runners (Eric, 2026-12-23). Adding the
+label starts it.
 
 ## Review labels
 

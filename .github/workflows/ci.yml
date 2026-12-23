@@ -76,8 +76,11 @@ jobs:
   # Which systems a PR packages on. A PR that only touches the website demo
   # or the tests can't change what the installers hold, so it packages on
   # Linux alone and doesn't wait in the account's queue of five Mac runners
-  # (shared with the phone's Smoke builds). Every other PR, and every push to
-  # main, packages on all three.
+  # (shared with the phone's Smoke builds). A fork's PR leaves out the Mac
+  # unless its author is a trusted contributor or it has the run-review label:
+  # one contributor's 20 PRs held that queue for hours (Eric, 2026-12-23).
+  # Adding the label runs CI again (opencode-review.yml's mac-build). Every
+  # other PR, and every push to main, packages on all three.
   package-targets:
     name: Package targets
     runs-on: ubuntu-latest
@@ -93,6 +96,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
+          # This repository's own branch, or a trusted contributor's fork: the
+          # list is opencode-review.yml's, and the two must match.
+          TRUSTED: ${{ github.event.pull_request.head.repo.full_name == github.repository || contains(fromJSON('["malaiwah", "Slaymish", "mkslzk", "XRGC-Digital"]'), github.event.pull_request.user.login) }}
         run: |
           all='["windows-latest","macos-latest","ubuntu-latest"]'
           if [ "$EVENT" != pull_request ]; then echo "os=$all" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -104,9 +110,17 @@ jobs:
           if [ -n "$files" ] && [ -z "$other" ]; then
             echo "Only the demo or tests changed: packaging on Linux alone."
             echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
-          else
-            echo "os=$all" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if [ "$TRUSTED" != true ]; then
+            # Read now, not from the event: a rerun keeps the event it began with.
+            labels=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.labels[].name')
+            if ! grep -qx run-review <<<"$labels"; then
+              echo "::notice::Not packaged on a Mac: a maintainer adds the run-review label to start that."
+              all='["windows-latest","ubuntu-latest"]'
+            fi
+          fi
+          echo "os=$all" >> "$GITHUB_OUTPUT"
 
   package:
     name: Package (${{ matrix.os }})
