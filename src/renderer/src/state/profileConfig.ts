@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, FOLD_NOTES_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, FOLD_NOTES_KEY, PROACTIVE_BOARDS_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -171,6 +171,14 @@ export function chatSections(config: Row): Section[] {
           label: t('Fold progress notes'),
           help: t(
             "Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens."
+          ),
+          control: { kind: 'toggle', defaultValue: false }
+        },
+        {
+          key: PROACTIVE_BOARDS_KEY,
+          label: t('Proactive boards'),
+          help: t(
+            'Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update.'
           ),
           control: { kind: 'toggle', defaultValue: false }
         },
