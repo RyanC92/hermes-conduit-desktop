@@ -97,6 +97,22 @@ describe("an interactive card's code on desktop", () => {
     expect(list(list(checkedCard(card, answer.card).sections)[0]!.items)[0]!.value).toBe('')
   })
 
+  it('keeps the spaces and line breaks typed into a text field', () => {
+    const field = (id: string, more = {}) => ({ kind: 'field', id, input: 'text', ...more })
+    const card = {
+      type: 'composed',
+      state: [{ name: 'note', text: '' }],
+      code: '',
+      sections: [{ items: [field('note', { bind: [{ to: 'value', expr: 'note' }] }), field('own')] }]
+    } as Card
+    const runtime = ConduitCardRuntime.createCard(card)
+    runtime.dispatch({ path: 'sections.0.items.0', value: 'Buy milk \n and ' })
+    const answer = runtime.dispatch({ path: 'sections.0.items.1', value: 'Two ' })
+    const items = list(list(checkedCard(card, answer.card).sections)[0]!.items)
+    expect(items[0]!.value).toBe('Buy milk \n and ')
+    expect(items[1]!.value).toBe('Two ')
+  })
+
   it('keeps its state on the host in the card’s own shape, under its live name or title', () => {
     expect(cardStateKey(counter)).toBe('counter')
     expect(cardStateKey({ ...counter, live: ' Gym\u200B Plan ' } as Card)).toBe('gym plan')

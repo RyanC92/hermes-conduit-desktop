@@ -128,6 +128,10 @@ const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/g
 // eslint-disable-next-line no-control-regex
 export const cleanText = (words: string): string => words.replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ').replace(HIDDEN, '')
 
+/** What a text field shows: its line breaks and the spaces at its ends stay, as its user types them. */
+// eslint-disable-next-line no-control-regex
+const typedText = (words: string): string => words.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, ' ').replace(HIDDEN, '')
+
 /** An element as the runtime drew it, keeping only what the card's binds (and a field's value) may change, checked. */
 function checkedElement(original: Record<string, unknown>, drawn: unknown): Record<string, unknown> {
   if (!drawn || typeof drawn !== 'object') return original
@@ -142,7 +146,8 @@ function checkedElement(original: Record<string, unknown>, drawn: unknown): Reco
     } else if (key === 'tone') {
       if (typeof value === 'string' && TONES.has(value)) out.tone = value
     } else if (key in LIMITS && typeof value === 'string') {
-      const words = cleanText(value).slice(0, LIMITS[key]).trim()
+      const typing = key === 'value' && original.kind === 'field' && original.input === 'text'
+      const words = typing ? typedText(value).slice(0, LIMITS[key]) : cleanText(value).slice(0, LIMITS[key]).trim()
       if (!words && key !== 'value') continue
       // A send's message and a tap's label are the user's own words: never a command, as the host checks.
       if (((key === 'target' && original.action === 'send') || (key === 'label' && original.action === 'tap')) && !plainMessage(words)) continue
