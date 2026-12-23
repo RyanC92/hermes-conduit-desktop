@@ -862,7 +862,10 @@ export const API_VOICES = [
   'noeul'
 ]
 
-export const voiceName = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
+/** The ID of a voice made in the user's own OpenAI account (desktop issue 2301): shown and sent as it is. */
+export const isCustomVoice = (voice: string) => /^voice_[A-Za-z0-9_-]{1,64}$/.test(voice)
+
+export const voiceName = (name: string) => (isCustomVoice(name) ? name : name.charAt(0).toUpperCase() + name.slice(1))
 
 /** Explains a chosen voice the host didn't use; null when none was asked for, or it was used. */
 export function voiceNote(requested: string, applied: string | null): string | null {

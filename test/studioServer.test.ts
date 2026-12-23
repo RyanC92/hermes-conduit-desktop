@@ -1573,8 +1573,11 @@ describe('clip scenes', () => {
     for (let i = 0; i < 50 && !tries(); i++) await new Promise(r => setTimeout(r, 20))
     expect(tries().n).toBe(1)
     const first = tries().at
+    // a timer can fire a millisecond before the clock says its wait is over: it reads the clip all the same
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(first - 1)
     // the retry fires on its own some 3 s later (a busy CI machine can be late to it) and fails again: the next wait is longer
     for (let i = 0; i < 300 && tries().n < 2; i++) await new Promise(r => setTimeout(r, 25))
+    clock.mockRestore()
     expect(tries().n).toBe(2)
     expect(tries().at - first).toBeGreaterThan(5500)
   }, 10_000)

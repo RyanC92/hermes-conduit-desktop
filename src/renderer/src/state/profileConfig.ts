@@ -1,9 +1,9 @@
 /**
  * A profile's Hermes config, read and saved as the phone does: GET
- * `/api/config`, change it, PUT the whole document back. Saves wait their
- * turn, one at a time across the app, so two that overlap never read the
- * same old config and put back what the other changed (Profile config
- * saves). The rows a page shows come from Hermes' schema: a row Hermes
+ * `/api/config`, change it, PUT only what changed (`configChanges`). Saves
+ * wait their turn, one at a time across the app, so two that overlap never
+ * read the same old config and put back what the other changed (Profile
+ * config saves). The rows a page shows come from Hermes' schema: a row Hermes
  * doesn't list isn't offered, so an older Hermes isn't given a setting it
  * would ignore.
  */
@@ -730,14 +730,49 @@ export function withValue(config: Row, key: string, value: unknown): Row {
 export type Http = (method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown) => Promise<unknown>
 export const configPath = (profile: string) => (profile && profile !== 'default' ? `/api/config?profile=${encodeURIComponent(profile)}` : '/api/config')
 
+/** The same JSON value, whatever order its objects' keys are in. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => same(v, b[i]))
+  const [x, y] = [object(a), object(b)]
+  if (!x || !y) return false
+  const keys = Object.keys(x)
+  return keys.length === Object.keys(y).length && keys.every(k => k in y && same(x[k], y[k]))
+}
+
+/**
+ * What `next` has that `config` doesn't, or has another value for. Hermes'
+ * PUT merges what it's sent over the file (objects key by key, anything else
+ * whole), so sending the whole document would put back whatever the phone or
+ * a terminal saved since it was read (hermes-conduit#5282). A key `next`
+ * left out isn't in it: the merge keeps such a key either way.
+ */
+export function configChanges(config: Row, next: Row): Row {
+  const changes: Row = {}
+  for (const [key, value] of Object.entries(next)) {
+    const [before, after] = [object(config[key]), object(value)]
+    if (before && after) {
+      const nested = configChanges(before, after)
+      if (Object.keys(nested).length) changes[key] = nested
+    } else if (!(key in config) || !same(config[key], value)) changes[key] = value
+  }
+  return changes
+}
+
+/** PUTs what `next` changes of `config`; nothing when that's nothing. */
+export async function putConfigChanges(http: Http, profile: string, config: Row, next: Row): Promise<void> {
+  const changes = configChanges(config, next)
+  if (Object.keys(changes).length) await http('PUT', configPath(profile), { config: changes, profile })
+}
+
 let queue: Promise<unknown> = Promise.resolve()
 
-/** Reads the profile's config, changes it and saves it, in turn with every other save. Returns what was saved. */
+/** Reads the profile's config, changes it and saves the change, in turn with every other save. Returns the config with it. */
 export function updateConfig(http: Http, profile: string, change: (config: Row) => Row): Promise<Row> {
   const run = queue.then(async () => {
     const config = object(await http('GET', configPath(profile))) ?? {}
     const next = change(config)
-    await http('PUT', configPath(profile), { config: next, profile })
+    await putConfigChanges(http, profile, config, next)
     return next
   })
   queue = run.catch(() => undefined)

@@ -366,6 +366,9 @@ export interface ConduitApi {
   /** The Mac's Hide from the Dock while every window is closed (main/dockPresence.ts); null off the Mac. */
   hideDock(): Promise<boolean | null>
   setHideDock(on: boolean): Promise<boolean | null>
+  /** The Mac's icon in the menu bar (desktop issue 2135); null off the Mac. */
+  menuBarIcon(): Promise<boolean | null>
+  setMenuBarIcon(on: boolean): Promise<boolean | null>
   /** Settings › Graphics (desktop#816): whether Conduit draws with the graphics card, and Restart Now. */
   graphics(): Promise<GraphicsState>
   setGraphics(on: boolean): Promise<GraphicsState>
@@ -1134,6 +1137,8 @@ export const IPC = {
   setLinksOpenIn: 'conduit:set-links-open-in',
   hideDock: 'conduit:hide-dock',
   setHideDock: 'conduit:set-hide-dock',
+  menuBarIcon: 'conduit:menu-bar-icon',
+  setMenuBarIcon: 'conduit:set-menu-bar-icon',
   graphics: 'conduit:graphics',
   setGraphics: 'conduit:set-graphics',
   restartApp: 'conduit:restart-app',

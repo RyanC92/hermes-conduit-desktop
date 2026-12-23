@@ -44,6 +44,8 @@ export interface BrowserTab {
   canGoForward: boolean
   /** Why the page didn't open, when it didn't. */
   error?: string
+  /** The site whose certificate stopped it, when the user can open it anyway (desktop issue 1967). */
+  untrusted?: string
   /** The bot opened this tab. */
   byBot?: boolean
   /** Mark is on in this tab's page: a click pins a mark for the bot instead of pressing. */
@@ -147,6 +149,8 @@ export type BrowserCommand =
   | { kind: 'marks-sent'; tabId: string; marks: string }
   /** The tab's page opens in the user's own browser (the passkey note's Open in Browser). */
   | { kind: 'outside'; tabId: string }
+  /** The user's Open Anyway past the certificate of this site, the one the tab says. */
+  | { kind: 'trust'; tabId: string; host: string }
   /** The browser's pages fit the width again, go back to their own size, or one size up or down (desktop issue 1154). */
   | { kind: 'zoom'; to: 'fit' | 'actual' | 'in' | 'out' }
 

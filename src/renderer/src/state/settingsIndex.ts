@@ -268,7 +268,7 @@ function drawnSettings(): IndexedSetting[] {
     // Windows & startup.
     { id: 'windows.openAtSignIn', label: t('Open at Sign-In'), page: 'windows', terms: [t('Open Conduit when I sign in to this computer')] },
     { id: 'windows.chatWindows', label: t('Chat Windows'), page: 'windows', terms: [t('Reopen Chat Windows')] },
-    { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Hide from the Dock when the window is closed')], needs: 'mac' },
+    { id: 'windows.menuBar', label: t('Menu Bar'), page: 'windows', terms: [t('Show icon in the menu bar'), t('Hide from the Dock when the window is closed')], needs: 'mac' },
     { id: 'windows.lock', label: t('Lock'), page: 'windows' },
     { id: 'windows.graphics', label: t('Graphics'), page: 'windows', terms: [t('Use graphics acceleration')] },
     // Updates.

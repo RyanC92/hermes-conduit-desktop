@@ -125,11 +125,13 @@ import {
   chooseWorkbench,
   workbenchOn,
   chooseHideDock,
+  chooseMenuBarIcon,
   chooseLinksOpenIn,
   chooseReopenChatWindows,
   linksOpenIn,
   reopenChatWindowsOn,
   hideDockWhenClosed,
+  showsMenuBarIcon,
   chooseHotkeyAccelerator,
   hotkeyAccelerator,
   chooseLanguage,
@@ -1546,6 +1548,15 @@ function registerIpc(): void {
     dockPresence.setEnabled(on)
     return on
   })
+  ipcMain.handle(IPC.menuBarIcon, () => (isMac ? showsMenuBarIcon() : null))
+  ipcMain.handle(IPC.setMenuBarIcon, (_event, on: unknown) => {
+    if (!isMac) return null
+    if (typeof on !== 'boolean') return showsMenuBarIcon()
+    chooseMenuBarIcon(on)
+    if (on) tray.create(appIconChoice())
+    else tray.destroy()
+    return on
+  })
   ipcMain.handle(IPC.graphics, () => currentGraphics())
   ipcMain.handle(IPC.setGraphics, (_event, on: unknown) => (typeof on === 'boolean' ? setGraphics(on) : currentGraphics()))
   ipcMain.on(IPC.restartApp, () => restartApp())
@@ -2591,7 +2602,7 @@ if (!app.requestSingleInstanceLock()) {
     watchDeviceReports(() => send(IPC.deviceReportsChanged, null))
     createWindow()
     applyAppIcon(appIconChoice())
-    tray.create(appIconChoice())
+    if (!isMac || showsMenuBarIcon()) tray.create(appIconChoice())
     for (const name of HOTKEY_NAMES) hotkeys[name].register(hotkeyAccelerator(name))
     showHotkeys()
     startUpdates(state => {

@@ -10,6 +10,7 @@ import {
   STATUS_PATH,
   apiLimitMinutes,
   gptLiveVoice,
+  isCustomVoice,
   limitTitle,
   setApiLimitMinutes,
   setGptLiveVoice,
@@ -96,6 +97,10 @@ export function VoiceLink({ label, detail, setting, onOpen }: { label: string; d
   )
 }
 
+/** The voice picker's last choice, which opens a field for the voice's ID. */
+const CUSTOM_VOICE = 'custom'
+const customVoiceTyped = (voice: string): string | null => (isCustomVoice(voice) ? voice : null)
+
 /**
  * Settings > Voice's mode and its own settings, after the phone's (layout A,
  * hermes-conduit#3724): in Classic, Listens with and Speaks with each open a
@@ -126,6 +131,8 @@ export function VoiceModeSettings({
   const check = voiceModeCheckMessage(choices)
   const status = useKeptStatus<Availability>(mode === 'gpt', withProfile(STATUS_PATH, profile), body => availability(body, billing), { timeout: 12_000, variant: billing })
   const [voice, setVoice] = useState(() => gptLiveVoice(gptLiveBilling()))
+  /** The custom voice's ID as typed; null while a listed voice is picked. */
+  const [typedVoice, setTypedVoice] = useState(() => customVoiceTyped(gptLiveVoice(gptLiveBilling())))
   const [limit, setLimit] = useState(apiLimitMinutes)
   const sharing = useMemo(() => gptLiveMemory(host ?? '', profile), [host, profile])
   const memory = useSyncExternalStore(sharing.subscribe, sharing.read)
@@ -179,6 +186,7 @@ export function VoiceModeSettings({
       return
     setBilling(next)
     setVoice(gptLiveVoice(next))
+    setTypedVoice(customVoiceTyped(gptLiveVoice(next)))
     setGptLiveBilling(next)
   }
 
@@ -482,8 +490,11 @@ export function VoiceModeSettings({
           <label className="voice-mode-pick" data-setting="voice.liveVoice">
             <span className="meta">{t('Voice')}</span>
             <Select
-              value={voice}
+              value={typedVoice === null ? voice : CUSTOM_VOICE}
               onChange={picked => {
+                // Its voice changes once an ID is typed.
+                if (picked === CUSTOM_VOICE) return setTypedVoice(customVoiceTyped(voice) ?? '')
+                setTypedVoice(null)
                 setVoice(picked)
                 setGptLiveVoice(billing, picked)
               }}
@@ -500,11 +511,36 @@ export function VoiceModeSettings({
                       {`${voiceName(v.name)} · ${v.style()}`}
                     </option>
                   ))}
-              {voice && !(billing === 'api' ? API_VOICES.includes(voice) : PLAN_VOICES.some(v => v.name === voice)) ? (
+              {voice && !isCustomVoice(voice) && !(billing === 'api' ? API_VOICES.includes(voice) : PLAN_VOICES.some(v => v.name === voice)) ? (
                 <option value={voice}>{voice}</option>
               ) : null}
+              <option value={CUSTOM_VOICE}>{t('Custom voice…')}</option>
             </Select>
           </label>
+          {typedVoice !== null ? (
+            <>
+              <label className="voice-mode-pick">
+                <span className="meta">{t('Voice ID')}</span>
+                <input
+                  type="text"
+                  value={typedVoice}
+                  placeholder="voice_…"
+                  spellCheck={false}
+                  aria-invalid={!!typedVoice.trim() && !isCustomVoice(typedVoice.trim())}
+                  onChange={e => {
+                    setTypedVoice(e.target.value)
+                    const typed = e.target.value.trim()
+                    if (typed && !isCustomVoice(typed)) return
+                    setVoice(typed)
+                    setGptLiveVoice(billing, typed)
+                  }}
+                />
+              </label>
+              <p className="meta settings-caption">
+                {t('The ID of a voice you made in your OpenAI account, which starts with voice_. Your ChatGPT plan may not offer it: use the API key then. Needs the latest Conduit plugin on your Hermes server.')}
+              </p>
+            </>
+          ) : null}
           <p className="meta settings-caption">
             {billing === 'api'
               ? t(

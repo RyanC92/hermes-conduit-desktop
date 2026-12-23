@@ -25,6 +25,7 @@ interface StoredSettings {
   liveCall?: unknown
   liveCallHere?: unknown
   hideDock?: unknown
+  menuBarIcon?: unknown
   graphics?: unknown
   pcControl?: unknown
   thisComputer?: unknown
@@ -202,6 +203,18 @@ export const hideDockWhenClosed = (): boolean => read().hideDock === true
 export function chooseHideDock(on: boolean): boolean {
   try {
     writeFileAtomic(path(), JSON.stringify({ ...read(), hideDock: on }, null, 2))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The Mac's icon in the menu bar (desktop issue 2135): shown unless the user turned it off. */
+export const showsMenuBarIcon = (): boolean => read().menuBarIcon !== false
+
+export function chooseMenuBarIcon(on: boolean): boolean {
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), menuBarIcon: on }, null, 2))
     return true
   } catch {
     return false

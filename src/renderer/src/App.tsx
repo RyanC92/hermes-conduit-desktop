@@ -351,7 +351,7 @@ import { StudioSetting } from './components/StudioSetting'
 import { WorkbenchSetting } from './components/WorkbenchSetting'
 import { SharedBrowserSetting } from './components/SharedBrowserSetting'
 import { FarPcControl, farPcBots, usePcControl, usePcControlState } from './state/pcControl'
-import { HideDockSetting } from './components/HideDockSetting'
+import { MenuBarSettings } from './components/MenuBarSettings'
 import { GraphicsSetting } from './components/GraphicsSetting'
 import { AttachmentLimitSetting } from './components/AttachmentLimitSetting'
 import { TerminalSettings } from './components/TerminalSettings'
@@ -6895,7 +6895,7 @@ function Settings({
           <dl className="settings-card">
             <LoginItemSetting />
             <ReopenChatWindowsSetting />
-            <HideDockSetting />
+            <MenuBarSettings />
             <AppLockSetting />
             <GraphicsSetting />
             <UpdatesNotice text={t('Conduit and Hermes updates are in one place now.')} onOpen={() => setPage('updates')} />

@@ -211,6 +211,19 @@ describe('clearing a Hermes speech setting', () => {
     expect(host.calls).toEqual(['GET /api/config', `POST ${CONFIG_UNSET_PATH}`, 'PUT /api/config'])
   })
 
+  it('leaves alone what another device saved between the read and the save (hermes-conduit#5282)', async () => {
+    const host = hermes({ display: { skin: 'mono' }, tts: { provider: 'openai', openai: { voice: 'nova' } }, stt: { provider: 'local' } })
+    const racing: Http = async (method, path, body) => {
+      const answer = await host.http(method, path, body)
+      if (method === 'GET') Object.assign(host.file, { display: { skin: 'slate' } })
+      return answer
+    }
+    await saveFields(racing, 'default', fields, { 'tts.openai.voice': 'alloy' })
+    host.file.display.skin = 'mono'
+    await saveProvider(racing, 'default', 'stt', 'groq')
+    expect(host.file).toEqual({ display: { skin: 'slate' }, tts: { provider: 'openai', openai: { voice: 'alloy' } }, stt: { provider: 'groq' } })
+  })
+
   it('only asks the plugin when nothing else changed, for the profile named', async () => {
     const host = hermes({ tts: { openai: { voice: 'nova' } } })
     await saveFields(host.http, 'furina', fields, { 'tts.openai.voice': ' ' })

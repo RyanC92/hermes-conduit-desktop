@@ -253,6 +253,13 @@ export function SharedBrowserPanel({
             {t('Open in Browser')}
           </button>
         </div>
+      ) : !note && active?.untrusted ? (
+        <div className="bench-note bench-note-action" role="status">
+          <span>{active.error}</span>
+          <button type="button" className="link" title={t('Until you quit Conduit')} onClick={() => command(key, { kind: 'trust', tabId: active.id, host: active.untrusted! })}>
+            {t('Open Anyway')}
+          </button>
+        </div>
       ) : note || active?.error ? (
         <div className="bench-note">{note ?? active?.error}</div>
       ) : null}

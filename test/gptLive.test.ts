@@ -322,6 +322,7 @@ describe('voices and the time limit', () => {
     expect(voiceNote('cove', 'marin')).toBe('Your Hermes server used the voice marin instead of cove.')
     expect(voiceNote('cove', null)).toContain("didn't confirm")
     expect(notStartedMessage('hanul', 'subscription')).toContain('Hanul')
+    expect(notStartedMessage('voice_6b28b29734788191a58d43cbf8348781', 'subscription')).toContain('the voice voice_6b28b29734788191a58d43cbf8348781,')
     expect(notStartedMessage('hanul', 'api')).toBe("GPT-Live didn't start the conversation. Try again.")
     expect(limitTitle(0)).toBe('No limit')
     expect(limitTitle(60, 'en')).toBe('1 hr')

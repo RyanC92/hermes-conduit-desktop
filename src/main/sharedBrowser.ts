@@ -43,6 +43,7 @@ import { writeFileAtomic } from './atomicWrite'
 import { botCloses, closedAddresses, drivenTabId, openTabs, sameAddress, tabBeneath, tabForBotOpen } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
+import { CertificateTrust, untrustedPage, type UntrustedPage } from './certificateTrust'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
 import { openedPageServed, serveOpenedPages } from './pages'
 import { realInput, type HandsPage, type HandsReload } from './sharedBrowserHands'
@@ -71,6 +72,8 @@ interface Tab {
   title: string
   loading: boolean
   error?: string
+  /** The page that didn't open over its certificate, for the user's Open Anyway. */
+  untrusted?: UntrustedPage
   byBot: boolean
   /** Where the bot's pointer was left on this tab's page. */
   pointer?: { x: number; y: number; placed: boolean }
@@ -188,6 +191,8 @@ function addressNote(note: 'this-computer' | 'unsupported' | 'empty'): string | 
 export class SharedBrowser {
   private readonly spaces = new Map<string, Workspace>()
   private readonly sessions = new Set<string>()
+  /** The sites the user opened past their certificate (desktop issue 1967). */
+  private readonly certificates = new CertificateTrust()
   /** What each tab's page is fetching, for the bot's look at a page that has just loaded. */
   private readonly traffic = new Traffic()
   /** Tabs on Google's sign-in, whose every request goes as Firefox's (browserSignInRules.ts). */
@@ -281,6 +286,7 @@ export class SharedBrowser {
       canGoBack: live?.navigationHistory.canGoBack() ?? false,
       canGoForward: live?.navigationHistory.canGoForward() ?? false,
       ...(tab.error ? { error: tab.error } : {}),
+      ...(tab.error && tab.untrusted ? { untrusted: tab.untrusted.host } : {}),
       ...(tab.byBot ? { byBot: true } : {}),
       ...(tab.marking ? { marking: true } : {}),
       ...(tab.marks?.length ? { marks: tab.marks.map(mark => ({ n: mark.n, label: markLabel(mark) })) } : {})
@@ -859,6 +865,13 @@ export class SharedBrowser {
       this.focusPage(space, tab)
       return
     }
+    if (command.kind === 'trust') {
+      // The user's Open Anyway, for the site the panel named. The bot has no action that sends it.
+      const page = tab.untrusted
+      if (!page || page.host !== command.host) return
+      this.certificates.trust(key, page)
+      return this.load(space, tab, page.url)
+    }
     if (command.kind === 'outside') {
       // The passkey note's Open in Browser: the user's own browser has the passkey prompt this one lacks.
       if (isWebAddress(tab.url)) void shell.openExternal(tab.url)
@@ -970,6 +983,7 @@ export class SharedBrowser {
     }
     tab.url = url
     tab.error = undefined
+    tab.untrusted = undefined
     tab.loading = true
     const view = this.ensureView(space, tab)
     void view.webContents.loadURL(url).catch(() => undefined)
@@ -1057,6 +1071,7 @@ export class SharedBrowser {
       const blank = !tab.url
       tab.url = url === 'about:blank' ? '' : url
       tab.error = undefined
+      tab.untrusted = undefined
       // The bot's blank popup has a page now: it's the bot's tab from here (desktop issue 1928).
       if (tab.url && space.botTabsNext?.includes(tab.id)) {
         space.botTabsNext = space.botTabsNext.filter(id => id !== tab.id)
@@ -1154,13 +1169,25 @@ export class SharedBrowser {
         () => undefined
       )
     })
-    contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    contents.on('certificate-error', (event, url, error, certificate, callback, isMainFrame) => {
+      if (this.certificates.allows(space.key, url, error, certificate.fingerprint)) {
+        event.preventDefault()
+        return callback(true)
+      }
+      // Refused, as Chromium does on its own. The load's failure, which follows, shows it.
+      if (alive() && isMainFrame) tab.untrusted = untrustedPage(url, error, certificate.fingerprint) ?? undefined
+    })
+    contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       // A load the bot's reload started that fails or is cut short stops being confirmable, even an abort (-3).
       if (isMainFrame && tab.handsReload?.loads !== undefined && tab.handsReload.document === undefined) tab.handsReload.failed = true
       // -3 is a load another one cut short (a redirect, a new address).
       if (!alive() || !isMainFrame || code === -3) return
       tab.loading = false
-      tab.error = `${t('This page couldn’t be opened.')}${description ? ` (${description})` : ''}`
+      // Another failure since, or another site's, has nothing to open anyway.
+      if (tab.untrusted && untrustedPage(url, `net::${description}`, tab.untrusted.fingerprint)?.host !== tab.untrusted.host) tab.untrusted = undefined
+      tab.error = tab.untrusted
+        ? t('This computer doesn’t trust the certificate {host} sent, so someone else could be answering for it. Open it only if you know the site, such as a device on your own network.', { host: tab.untrusted.host })
+        : `${t('This page couldn’t be opened.')}${description ? ` (${description})` : ''}`
       this.changed(space)
     })
     contents.on('render-process-gone', () => {
@@ -1570,6 +1597,7 @@ export class SharedBrowser {
     if (space) for (const tab of [...space.tabs]) this.close(key, tab.id)
     delete this.loadKept()[key]
     this.saveSoon()
+    this.certificates.forget(key)
     await session.fromPartition(browserPartition(key)).clearStorageData()
   }
 

@@ -24,7 +24,7 @@ pop a chat or a bot out into its own window (right-click it and choose
 Conduit), ask from anywhere with Quick Ask, call your bot with the phone's voice modes (or from anywhere, in a small window,
 with keys you pick in Settings), and keep several Hermes hosts
 side by side. Close the window and Conduit stays in the tray (the menu bar
-on the Mac), so approvals and finished replies still reach you as
+on the Mac, where Settings > Windows & startup can hide its icon), so approvals and finished replies still reach you as
 notifications, and its icon (the taskbar button on Windows, the Dock on the
 Mac, the launcher on Linux) counts the chats waiting on you, or only what Needs you holds, as
 Settings > Notifications > App icon badge picks. Settings > Windows & startup > Open at Sign-In starts it there with your

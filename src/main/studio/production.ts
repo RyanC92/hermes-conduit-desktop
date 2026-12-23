@@ -1964,8 +1964,14 @@ export class Production extends EventEmitter {
         const n = prev && prev.gen === gen ? prev.n + 1 : 1 // a new generation of the file starts over
         if (n === 1) this.log(`can't read ${basename(f)} yet: ${e.message}`)
         const wait = Math.min(60_000, 3000 * 2 ** (n - 1))
-        this.unreadable.set(f, { n, at: Date.now() + wait, gen })
-        setTimeout(() => !this.closed && this.rescan(), wait).unref?.()
+        const next = { n, at: Date.now() + wait, gen }
+        this.unreadable.set(f, next)
+        setTimeout(() => {
+          if (this.closed) return
+          // the timer can come a moment before the clock says so, and nothing else would read the clip again
+          next.at = Date.now()
+          this.rescan()
+        }, wait).unref?.()
       })
       .on('end', () => {
         this.hashing.delete(f)
