@@ -307,6 +307,26 @@ describe('a live turn', () => {
     expect(kinds(state)).toEqual(['user', 'assistant', 'assistant'])
   })
 
+  it('takes the text the plugin changed a streamed reply to as it ended, in the same row', () => {
+    const end = (text: string, response_transformed?: boolean) => ({ type: 'message.complete', payload: { text, response_transformed } })
+    const streamed = play([{ type: 'message.start' }, { type: 'message.delta', payload: { text: '<Data start={72} />' } }], addPendingUser(emptyTranscript, 'Weather?'))
+    const filled = play([end('<Data got={41} start={72} />', true)], streamed)
+    expect(filled.items).toMatchObject([{ kind: 'user' }, { kind: 'assistant', key: streamed.items[1]!.key, text: '<Data got={41} start={72} />' }])
+    expect(play([end('Other words')], streamed).items[1]).toMatchObject({ text: '<Data start={72} />' })
+    // Words said before a tool keep their own row, whether or not the gateway sends them again.
+    for (const text of ['Checking.It is 41.', 'It is 41.']) {
+      const state = play([
+        { type: 'message.start' },
+        { type: 'message.delta', payload: { text: 'Checking.' } },
+        { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal' } },
+        { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal' } },
+        { type: 'message.delta', payload: { text: 'It is 72.' } },
+        end(text, true)
+      ])
+      expect(state.items).toMatchObject([{ text: 'Checking.' }, { kind: 'tool' }, { text: 'It is 41.' }])
+    }
+  })
+
   it('uses the final text when nothing streamed', () => {
     const state = play([{ type: 'message.start' }, { type: 'message.complete', payload: { text: 'Done.' } }])
     expect(state.items).toMatchObject([{ kind: 'assistant', text: 'Done.' }])

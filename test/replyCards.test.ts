@@ -143,4 +143,20 @@ describe('a card written in a reply', () => {
     expect(texts(hook.result().shown)).toEqual(['a', 'b'])
     hook.unmount()
   })
+
+  it("draws what a tool's answer gave once the reply ends with it, and says which values those are", async () => {
+    const card = (number: number) => ({ type: 'composed', state: [{ name: 'temp', number }], sections: [] })
+    http.mockImplementation(async (_h: string, _m: string, _p: string, body: Asked) => ({
+      cards: [{ card: card(body.blocks[0]!.markup.includes('got') ? 41 : 72), markdown: '', filled: ['temp'] }]
+    }))
+    const hook = renderHook(({ markup }: { markup: string }) => useReplyCard(place, markup, true), { markup: '<Data start={72} />' })
+    await settle()
+    expect(hook.result().shown).toEqual({ card: card(72), markdown: '', filled: ['temp'] })
+    vi.useFakeTimers()
+    hook.rerender({ markup: '<Data got={41} start={72} />' })
+    await act(async () => void vi.advanceTimersByTime(ASK_GAP_MS))
+    await settle()
+    expect(hook.result().shown).toEqual({ card: card(41), markdown: '', filled: ['temp'] })
+    hook.unmount()
+  })
 })

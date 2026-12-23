@@ -22,8 +22,8 @@ const AGAIN_MS = [1000, 4000, 15_000]
 export const MISSES_ALLOWED = 3
 const KEPT = 200
 
-/** A block's card and its Markdown, or null when nothing in it draws. */
-export type ReplyCard = { card: Card; markdown: string } | null
+/** A block's card and its Markdown, or null when nothing in it draws. `filled`: the state values a tool's answer gives it (`<Data tool>`), written into the reply as it ends. */
+export type ReplyCard = { card: Card; markdown: string; filled?: string[] } | null
 
 /** The whole blocks compiled in this window, so a chat drawn again draws its cards at once. */
 const kept = new Map<string, ReplyCard>()
@@ -42,10 +42,11 @@ async function compile(host: string, profile: string, markup: string, final: boo
   const path = `${REPLY_CARDS_PATH}?${new URLSearchParams({ profile }).toString()}`
   const answer = (await shownHostHttp(host)('POST', path, { blocks: [{ markup, final }] }, 10_000)) as { cards?: unknown } | null
   if (!Array.isArray(answer?.cards)) throw new Error('no cards')
-  const [first] = answer.cards as ({ card?: unknown; markdown?: unknown } | null)[]
+  const [first] = answer.cards as ({ card?: unknown; markdown?: unknown; filled?: unknown } | null)[]
   const card = first?.card
   if (!card || typeof card !== 'object' || (card as Card).type !== 'composed') return null
-  return { card: card as Card, markdown: typeof first.markdown === 'string' ? first.markdown : '' }
+  const filled = Array.isArray(first.filled) ? first.filled.filter((name): name is string => typeof name === 'string') : []
+  return { card: card as Card, markdown: typeof first.markdown === 'string' ? first.markdown : '', ...(filled.length ? { filled } : {}) }
 }
 
 /** What's asked for a block still being written: up to its last closed tag, since nothing after that draws yet. */

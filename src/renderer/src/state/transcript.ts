@@ -1151,6 +1151,16 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const drew = drewSinceTurn(items, state.turnFrom) || !!finalText?.trim()
       if (finalText?.trim() && !repliedThisTurn) {
         items = [...items, { kind: 'assistant', key: nextKey('a'), text: finalText.trim(), at: Date.now(), streaming: false }]
+      } else if (payload.response_transformed === true && finalText?.trim()) {
+        // The plugin changed the reply as it ended (what a card was filled with, a line it adds): Hermes keeps that text.
+        const at = items.findLastIndex(i => i.kind === 'assistant')
+        const streamed = items[at]
+        if (at > lastUser && at >= (state.turnFrom ?? 0) && streamed?.kind === 'assistant' && !streamed.interim && !streamed.commentaryOf) {
+          // Some gateways send the turn's words whole: what it said before a tool has its own row already.
+          const before = items.slice(Math.max(lastUser + 1, state.turnFrom ?? 0), at).map(i => (i.kind === 'assistant' ? i.text : '')).join('')
+          const text = (before && finalText.startsWith(before) ? finalText.slice(before.length) : finalText).trim()
+          if (text) items = items.map((item, i) => (i === at ? { ...streamed, text } : item))
+        }
       }
       // The reply is words already said on the way: tools may have run since, so the turn is counted to now.
       const said = items.findLastIndex(i => i.kind === 'assistant')

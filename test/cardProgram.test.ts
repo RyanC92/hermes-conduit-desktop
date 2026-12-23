@@ -240,6 +240,20 @@ describe("the runtime frame's start", () => {
     hook.unmount()
   })
 
+  it("never sets a value a tool's answer gives back to one saved or held, and keeps the user's own", async () => {
+    const card = (count: number) => ({ ...counter, state: [{ name: 'count', number: count }, { name: 'mine', number: 1 }] }) as Card
+    http.mockImplementation(async (_h: string, method: string) =>
+      method === 'GET' ? { states: { counter: [{ name: 'count', number: 4 }, { name: 'mine', number: 9 }] } } : { states: {} })
+    const mine = { ...card(72), sections: [{ items: [{ kind: 'text', text: '', bind: [{ to: 'text', expr: 'count + "/" + mine' }] }] }] } as Card
+    const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true, ['count']), { card: mine })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('72/9')
+    hook.rerender({ card: { ...mine, state: card(41).state } as Card })
+    await settle()
+    expect(shownText(hook.result().drawn)).toBe('41/9')
+    hook.unmount()
+  })
+
   it('hears again what it had not answered as the card grows, and saves it once', async () => {
     const hook = renderHook(({ card }: { card: Card }) => useCardProgram(card, chat, true), { card: counter })
     await settle()

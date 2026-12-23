@@ -40,6 +40,10 @@ export const PRESENT_FEATURES = [
   'card-code',
   // A card written in the reply as a `ui` block, drawn as it streams (state/replyCards.ts).
   'ui-cards',
+  // A card's picture the host is still finding (`<Image query>`) is waited for (state/gatewayPictures.ts).
+  'card-pictures',
+  // A value a tool's answer gives a card (`<Data tool>`) is never set back to one saved before (state/cardRuntime.ts).
+  'card-data',
   'placed-boards',
   // The plugin's `::conduit-pulse{…}` line is drawn as "Added to Pulse" (pulseAdded.ts, plugin 0.245.0).
   'pulse-added',

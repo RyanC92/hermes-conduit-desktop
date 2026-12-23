@@ -30,7 +30,7 @@ export function ReplyCardView({ markup, complete }: { markup: string; complete: 
     return (
       <div className="shown">
         {drawnCard(shown.card) ? (
-          <CardView card={shown.card} titled growing />
+          <CardView card={shown.card} titled growing filled={shown.filled} />
         ) : (
           <div className="shown-card assistant">
             <Markdown text={shown.markdown} />

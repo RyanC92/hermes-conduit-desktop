@@ -59,6 +59,27 @@ export function keptPicture(path: string, profile?: string, dashboard?: string):
   return kept.get(pictureKey(path, profile, dashboard))
 }
 
+/**
+ * A picture the plugin finds for a card by what it shows (card_pictures.py): the card comes first, and its file is
+ * there once a search has found it, so a read waits for it instead of taking the first "no such file".
+ */
+const FOUND_LATER = /[\\/]cache[\\/]conduit-pictures[\\/][^\\/]+$/
+/** The waits between its reads: the search gives up after about half a minute. */
+export const FOUND_LATER_MS = [1000, 2000, 3000, 4000, 6000, 8000, 12_000]
+
+async function readFoundLater(path: string, wanted: () => boolean, profile?: string, dashboard?: string): Promise<unknown> {
+  for (const wait of FOUND_LATER_MS) {
+    try {
+      return await readDataUrl(path, profile, dashboard)
+    } catch (error) {
+      if (!refused(error)) throw error
+    }
+    await new Promise(resolve => setTimeout(resolve, wait))
+    if (!wanted()) throw new Error('another dashboard')
+  }
+  return readDataUrl(path, profile, dashboard)
+}
+
 /** Asks this dashboard, or another combined one through its kept connection (`dashboard`). */
 async function readDataUrl(path: string, profile?: string, dashboard?: string): Promise<unknown> {
   if (!dashboard) return gateway.http('GET', readDataUrlPath(path, profile))
@@ -73,7 +94,8 @@ export function readGatewayPicture(path: string, profile?: string, dashboard?: s
   if (known !== undefined) return Promise.resolve(known)
   let read = reading.get(key)
   if (!read) {
-    read = readDataUrl(path, profile, dashboard)
+    const later = FOUND_LATER.test(path)
+    read = (later ? readFoundLater(path, () => reading.get(key) === read, profile, dashboard) : readDataUrl(path, profile, dashboard))
       .then(
         result => {
           const url = pictureDataUrl(result)
@@ -82,7 +104,8 @@ export function readGatewayPicture(path: string, profile?: string, dashboard?: s
           return url
         },
         error => {
-          if (reading.get(key) === read && refused(error)) kept.set(key, null)
+          // One that wasn't found in time may be by the next look.
+          if (reading.get(key) === read && refused(error) && !later) kept.set(key, null)
           return null
         }
       )

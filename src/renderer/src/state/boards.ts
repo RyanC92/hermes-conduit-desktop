@@ -193,7 +193,10 @@ export function sectionTree(card: Card): SectionNode[] {
   return top
 }
 
-/** An image drawn here: only one on https. */
+/** The host's file a card's image is (`MEDIA:<path>`), read through the dashboard; null for one on the web. */
+export const hostImage = (url: unknown): string | null => /^MEDIA:(.+)$/.exec(text(url))?.[1] ?? null
+
+/** An image on the web drawn here: only one on https. */
 export const drawnImage = (url: unknown): boolean => /^https:\/\//i.test(text(url))
 
 /** Whether a composed card's element shows anything (an icon, a divider or an empty text draws nothing to read). */
@@ -205,7 +208,7 @@ function shows(item: Record<string, unknown>): boolean {
     case 'metric':
       return text(item.value).trim() !== ''
     case 'image':
-      return drawnImage(item.url)
+      return drawnImage(item.url) || hostImage(item.url) !== null
     case 'button':
       return drawnButton(item) || runButton(item) || speaks(item)
     case 'progress':

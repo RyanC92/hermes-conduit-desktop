@@ -37,6 +37,14 @@ describe('composed cards on desktop', () => {
     expect(html).not.toContain('Copy: First text.')
   })
 
+  it('keeps the place of a picture on the host until it is read', async () => {
+    const card = { type: 'composed', title: 'Bagels', sections: [{ items: [{ kind: 'image', label: 'Sesame', url: 'MEDIA:/h/cache/conduit-pictures/0123.jpg' }] }] }
+    const board = boardFrom('conduit_show', { ok: true, cards: [card], markdown: 'fallback' }, undefined)!
+    const html = await draw(board)
+    expect(html).toContain('aria-label="Sesame"')
+    expect(html).not.toContain('MEDIA:')
+  })
+
   it('draws a composed card’s elements and its open and copy buttons in a section', async () => {
     const card = {
       type: 'composed',

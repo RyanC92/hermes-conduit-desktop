@@ -366,6 +366,10 @@ interface PendingEvent {
   done: () => void
 }
 
+/** A state without the values of these names. */
+const without = (state: Record<string, unknown>, names: string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(state).filter(([name]) => !names.includes(name)))
+
 /** A card with what its user put in the fields no state value holds, taken from the card drawn before it, by the field's id. */
 function withFieldsFrom(card: Card, before: Card): Card {
   const values = new Map(
@@ -389,9 +393,10 @@ function withFieldsFrom(card: Card, before: Card): Card {
  * Runs a card's code while it's on screen, in this chat, saving its state on the chat's dashboard. A `growing` card
  * (one a reply is still writing) that changes goes on from the values it holds, shows as it was until the new one is
  * drawn, and hears again what its old code hadn't answered: a place in it never moves as more is written. Any other
- * changed card starts over.
+ * changed card starts over. `filled` names the values a tool's answer gives the card (replyCards.ts): what was saved
+ * or held for one never sets it back.
  */
-export function useCardProgram(card: Card, chat: CardChat | null, growing = false): CardProgram {
+export function useCardProgram(card: Card, chat: CardChat | null, growing = false, filled: string[] = []): CardProgram {
   const [drawn, setDrawn] = useState<Card | null>(null)
   const [stopped, setStopped] = useState(false)
   const worker = useRef<CardWorker | null>(null)
@@ -433,8 +438,8 @@ export function useCardProgram(card: Card, chat: CardChat | null, growing = fals
     const read = before && before.names === names ? Promise.resolve<KeptRead>({ unread: before.unread }) : readSaved(card, chat)
     const loading = read.then(kept => {
       unread = kept.unread
-      if (!before) return { op: 'load', card, saved: kept.saved }
-      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: { ...kept.saved, ...before.state } }
+      if (!before) return { op: 'load', card, saved: kept.saved && without(kept.saved, filled) }
+      return { op: 'load', card: withFieldsFrom(card, before.drawn), saved: without({ ...kept.saved, ...before.state }, filled) }
     })
     running.ask(loading, LOAD_MS).then(answer => {
       if (!live) return
