@@ -410,7 +410,10 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
   const free = o.free(o.home)
   const fits = bytes + 2 * 1024 ** 3 <= free
   if (!(await o.confirm({ send: bytes, reused: 0, free, fits })) || !fits) return null
+  if (!r.files.some(f => f.path === '.conduit-studio/state.json')) throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
   const target = freeFolder(o.home, r.folder)
+  // Only clean up a directory this move actually created.
+  mkdirSync(target)
   try {
     let done = 0
     for (const f of r.files) {
@@ -433,12 +436,19 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
     // the same files, each once: a listing that names one twice can't stand in for one that's gone
     if (!Array.isArray(again.files) || again.files.length !== was.size || new Set(again.files.map(f => f?.path)).size !== was.size || again.files.some(changed))
       throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
-    moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
-    await unhurried(() => link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`))
+    const data = join(target, '.conduit-studio')
+    moveRecords(data, r.from, target, o.hermes)
+    // Check the fitted record Studio will open before asking the host to let this film go.
+    const state = JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')) as { id?: string } | null
+    if (state?.id !== o.film) throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
   } catch (e) {
     // nothing half-made stays here
     rmSync(target, { recursive: true, force: true })
     throw e
   }
+  // The host can queue the release before its reply is lost. Keep the complete
+  // copy in either case, but only let the caller open it on acknowledgment.
+  const reply = await unhurried(() => link.http<{ ok: boolean }>('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)).catch(() => null)
+  if (reply?.ok !== true) throw new Error(t('The copy is in {folder}. Studio couldn’t confirm whether your Hermes host released the film. Check before trying again.', { folder: target }))
   return target
 }

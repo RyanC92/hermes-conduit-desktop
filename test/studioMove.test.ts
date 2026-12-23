@@ -414,15 +414,19 @@ describe('moving a film', () => {
       const home = tmp()
       let asked = 0
       let released = 0
+      const state = JSON.stringify({ id: 'a1b2c3d4e5' })
       const out: MoveLink = {
         http: async <T,>(_method: string, path: string) => {
           // the release after every file came, once
-          if (path.endsWith('/release') && released++ === 0) throw busy()
-          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [{ path: 'clip.mov', size: 4 }], bytes: 4 } as T
+          if (path.endsWith('/release')) {
+            if (released++ === 0) throw busy()
+            return { ok: true } as T
+          }
+          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [{ path: 'clip.mov', size: 4 }, { path: '.conduit-studio/state.json', size: state.length }], bytes: 4 + state.length } as T
         },
-        studioFile: async () => {
+        studioFile: async path => {
           if (asked++ === 0) throw busy()
-          return new Response('clip')
+          return new Response(path.endsWith('state.json') ? state : 'clip')
         },
         upload: async () => ({})
       }
@@ -443,13 +447,68 @@ describe('moving a film', () => {
     }
   })
 
+  describe('inbound release', () => {
+    const id = 'a1b2c3d4e5'
+    const state = '.conduit-studio/state.json'
+    const from = '/films/Duel'
+    const valid = JSON.stringify({ id, file: from + '/clip.mov' })
+    function incoming(record: string | null, release: () => unknown) {
+      const home = tmp()
+      const files: Record<string, string> = { 'clip.mov': 'cut' }
+      if (record !== null) files[state] = record
+      const link: MoveLink = {
+        http: async <T,>(method: string, path: string) => {
+          if (method === 'POST') {
+            expect(path).toBe(BASE + '/studio/moves/out/' + id + '/release')
+            return release() as T
+          }
+          return { folder: 'Duel', from, files: Object.entries(files).map(([path, text]) => ({ path, size: text.length })), bytes: 3 + (record?.length ?? 0) } as T
+        },
+        studioFile: async path => new Response(files[new URL(path, 'http://fixture.invalid').searchParams.get('path')!]),
+        upload: async () => { throw new Error('unexpected upload') }
+      }
+      return { home, run: () => bringHere({ link, film: id, home, hermes: 'fixture', free: () => 10 ** 10, confirm: async () => true }) }
+    }
+
+    it.each([null, '{}', '{"id":"other"}', 'bad json'])('refuses a missing, mismatched or unreadable record (%s)', async record => {
+      const release = vi.fn(() => ({ ok: true }))
+      const { home, run } = incoming(record, release)
+      await expect(run()).rejects.toThrow(/record/)
+      expect(release).not.toHaveBeenCalled()
+      expect(readdirSync(home)).toEqual([])
+    })
+
+    it.each(['lost', 'empty', 'negative'])('keeps the fitted local copy when the release reply is %s', async reply => {
+      const release = vi.fn(() => {
+        if (reply === 'lost') throw new Error('connection closed after dispatch')
+        return reply === 'empty' ? {} : { ok: false }
+      })
+      const { home, run } = incoming(valid, release)
+      // An earlier local copy already occupies the first name.
+      mkdirSync(join(home, 'Duel'))
+      writeFileSync(join(home, 'Duel', 'clip.mov'), 'previous')
+      const folder = join(home, 'Duel 2')
+      const outcome = await run().catch((e: Error) => e)
+      expect(release).toHaveBeenCalledTimes(1)
+      expect(existsSync(join(folder, state))).toBe(true)
+      expect(JSON.parse(readFileSync(join(folder, state), 'utf8'))).toEqual({ id, file: join(folder, 'clip.mov') })
+      expect(readFileSync(join(folder, 'clip.mov'), 'utf8')).toBe('cut')
+      expect(readFileSync(join(home, 'Duel', 'clip.mov'), 'utf8')).toBe('previous')
+      expect(outcome).toBeInstanceOf(Error)
+      expect((outcome as Error).message).toContain(folder)
+    })
+  })
+
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {
     const home = tmp()
-    const files: Record<string, string> = { '.conduit-studio/state.json': JSON.stringify({ file: '/root/.hermes/studio/films/Duel/.conduit-studio/cuts/w.mp4', agents: { a: { kind: 'hermes', host: 'hermes-host' } } }), '.conduit-studio/cuts/w.mp4': 'cut' }
+    const files: Record<string, string> = { '.conduit-studio/state.json': JSON.stringify({ id: 'a1b2c3d4e5', file: '/root/.hermes/studio/films/Duel/.conduit-studio/cuts/w.mp4', agents: { a: { kind: 'hermes', host: 'hermes-host' } } }), '.conduit-studio/cuts/w.mp4': 'cut' }
     const posted: string[] = []
     const link: MoveLink = {
       http: async <T,>(method: string, path: string) => {
-        if (method === 'POST') posted.push(path)
+        if (method === 'POST') {
+          posted.push(path)
+          return { ok: true } as T
+        }
         return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: Object.entries(files).map(([path, v]) => ({ path, size: v.length })), bytes: 10 } as T
       },
       studioFile: async path => {
