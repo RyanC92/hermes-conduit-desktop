@@ -122,6 +122,7 @@ vi.mock('../src/main/pcDriver', () => ({
 }))
 vi.mock('../src/main/pcExecutor', () => ({
   OWN_TITLES: ['Conduit control'],
+  NEEDS_PERMISSION: 'needs_permission',
   Executor: class {
     run(_session: string, step: { action: string }, confirm?: (box: null, what: string, app: string) => Promise<string>) {
       return new Promise((resolve, reject) =>
@@ -710,6 +711,36 @@ describe('the bar for Run on this computer', () => {
     showScreenBar('Furina', 'Home')
     endScreenBar(true)
     expect(liveBars()).toHaveLength(0)
+  })
+
+  it('takes the bar away when the driver couldn’t start or macOS hasn’t let it act (issue 2401)', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    const died = runPcRequest(request('s50', { needs_ok: false }))
+    await tick()
+    drive.runs.at(-1)!.done(new Error('gone'))
+    await died
+    stopControl(false)
+    vi.mocked(driver).mockImplementationOnce(async () => { throw new Error('driver exited (code 1): no app') })
+    const failing = runPcRequest(request('s50', { needs_ok: false }))
+    expect(liveBars()).toHaveLength(1)
+    expect(await failing).toMatchObject({ ok: false, code: 'driver', message: 'The driver failed: driver exited (code 1): no app' })
+    expect(liveBars()).toHaveLength(0)
+    expect(pcControlState().active).toBeNull()
+
+    const waiting = runPcRequest(request('s50', { needs_ok: false }))
+    await tick()
+    drive.runs.at(-1)!.done({ ok: false, code: 'needs_permission' })
+    await waiting
+    expect(liveBars()).toHaveLength(0)
+
+    // One that acted keeps its bar a while, as before.
+    const worked = runPcRequest(request('s50', { needs_ok: false }))
+    await tick()
+    drive.runs.at(-1)!.done()
+    await worked
+    expect(liveBars()).toHaveLength(1)
+    stopControl(false)
   })
 
   it('doesn’t run an action the user stopped while the driver started', async () => {

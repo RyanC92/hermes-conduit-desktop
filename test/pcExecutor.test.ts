@@ -169,6 +169,17 @@ describe('pcExecutor', () => {
     })
   })
 
+  it('says what to turn on while macOS hasn’t let the driver in, whatever the action (issue 2401)', async () => {
+    const pending: DriverClient = {
+      callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'permissions_pending: …' }], structuredContent: { refusal: { code: 'permissions_pending', message: 'permissions_pending: …' } } })
+    }
+    for (const action of ['capture', 'list_apps', 'list_windows', 'focus_app']) {
+      const result = await new Executor(pending).run('s', { action, args: { app: 'Calculator' } })
+      expect(result, action).toMatchObject({ ok: false, code: 'needs_permission' })
+      expect(result.message, action).toContain('Accessibility and Screen Recording')
+    }
+  })
+
   it('reads a refusal the driver sends without an error as a failure', async () => {
     const fake = new FakeDriver()
     const real = fake.callTool.bind(fake)

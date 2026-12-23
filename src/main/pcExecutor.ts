@@ -239,6 +239,10 @@ function done(result: ToolResult, fallback: string): PcResult {
       : { ok: true, message: text || fallback, ...verdict }
 }
 
+/** The code of an action refused because macOS hasn't granted the driver Accessibility and Screen Recording. */
+export const NEEDS_PERMISSION = 'needs_permission'
+class PermissionsPending extends Error {}
+
 export class Executor {
   private targets = new Map<string, Target>()
 
@@ -253,10 +257,23 @@ export class Executor {
   outline: Outline | null = null
 
 
+  private readonly client: DriverClient
+
   constructor(
-    private readonly client: DriverClient,
+    client: DriverClient,
     private readonly platform: NodeJS.Platform = process.platform
-  ) {}
+  ) {
+    // Until macOS has granted the driver its permissions, it refuses every tool: said once here, or a
+    // window list it refused would read as no window being open (desktop issue 2401).
+    this.client = {
+      callTool: async (...call) => {
+        const result = await client.callTool(...call)
+        const refusal = (result.structuredContent?.refusal ?? {}) as Record<string, unknown>
+        if (refusal.code === 'permissions_pending') throw new PermissionsPending()
+        return result
+      }
+    }
+  }
 
   forget(session?: string) {
     if (session) this.targets.delete(session)
@@ -264,6 +281,18 @@ export class Executor {
   }
 
   async run(session: string, request: PcAction, confirmClick?: ConfirmClick): Promise<PcResult> {
+    try {
+      return await this.act(session, request, confirmClick)
+    } catch (error) {
+      if (!(error instanceof PermissionsPending)) throw error
+      return fail(
+        'macOS hasn’t let Cua Driver, which runs these actions, see and control this Mac yet, so nothing was done. Ask the user to turn on Cua Driver under Accessibility and Screen Recording in System Settings › Privacy & Security on that Mac (its own window there shows the steps), then try again.',
+        NEEDS_PERMISSION
+      )
+    }
+  }
+
+  private async act(session: string, request: PcAction, confirmClick?: ConfirmClick): Promise<PcResult> {
     const a = request.args ?? {}
     const target = this.targets.get(session)
     const where = (t: Target) => ({ pid: t.pid, window_id: t.windowId })

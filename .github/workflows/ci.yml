@@ -152,6 +152,13 @@ jobs:
           # Verified as a copy: in place, codesign checks the whole unsigned app.
           cp "$app/Contents/MacOS/Conduit" "$RUNNER_TEMP/Conduit"
           codesign --verify --verbose --all-architectures "$RUNNER_TEMP/Conduit"
+      # Issue 2401: Control from Hermes' driver must start from the copy Conduit
+      # downloads, on a Mac with no CuaDriver.app in /Applications.
+      - name: Mac driver starts from Conduit's copy
+        if: runner.os == 'macOS'
+        run: pnpm exec vitest run test/pcDriver.live.test.ts
+        env:
+          MAC_DRIVER_E2E: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: conduit-${{ runner.os }}

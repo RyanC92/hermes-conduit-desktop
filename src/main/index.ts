@@ -112,7 +112,7 @@ import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
 import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
-import { driverPath } from './pcDriver'
+import { driverPath, stopDriver } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
 import {
@@ -2549,7 +2549,11 @@ if (!app.requestSingleInstanceLock()) {
     petWindows.destroy()
     guests.stopAll()
   })
-  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+    // On a Mac the driver's service would stay running without Conduit (desktop issue 2401).
+    stopDriver()
+  })
   app.setAppUserModelId('dev.conduit.desktop')
   registerPageScheme(FILE_SCHEME_PRIVILEGES, HOST_PAGE_PRIVILEGES, WAKE_MODEL_PRIVILEGES, CARD_SCHEME_PRIVILEGES)
   // Before ready, as Chromium needs: acceleration off draws the window in software from the start (desktop#816).

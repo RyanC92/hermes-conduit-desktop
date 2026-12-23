@@ -43,6 +43,11 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
             {t('Bots you pick can see this screen, click and type, wherever their Hermes runs')}
           </label>
           <p className="meta">{t('Each chat asks you here first. A bar on top of your screen shows while a bot is in control, with Stop ({keys}).', { keys: state.platform === 'mac' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S' })}</p>
+          {state.platform === 'mac' && (
+            <p className="meta">
+              {t('The first time a bot uses this Mac, Cua Driver, which runs its actions, asks for Accessibility and Screen Recording in System Settings › Privacy & Security.')}
+            </p>
+          )}
           {state.platform === 'linux' && (
             <p className="meta">
               {t('On Linux, bots see X11 and XWayland windows; an app that draws only through Wayland isn’t visible. The driver needs AT-SPI, and libxi6 on a minimal install.')}

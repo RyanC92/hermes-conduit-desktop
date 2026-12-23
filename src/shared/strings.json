@@ -50699,6 +50699,21 @@
     "zh-Hans": "无法下载驱动程序。",
     "zh-Hant": "無法下載驅動程式。"
   },
+  "The first time a bot uses this Mac, Cua Driver, which runs its actions, asks for Accessibility and Screen Recording in System Settings › Privacy & Security.": {
+    "de": "Wenn ein Bot diesen Mac zum ersten Mal verwendet, bittet Cua Driver, das seine Aktionen ausführt, unter Systemeinstellungen › Datenschutz & Sicherheit um Bedienungshilfen und Bildschirmaufnahme.",
+    "es": "La primera vez que un bot usa este Mac, Cua Driver, que ejecuta sus acciones, pide Accesibilidad y Grabación de pantalla en Ajustes del Sistema › Privacidad y seguridad.",
+    "fr": "La première fois qu’un bot utilise ce Mac, Cua Driver, qui exécute ses actions, demande Accessibilité et Enregistrement de l’écran dans Réglages Système › Confidentialité et sécurité.",
+    "id": "Saat pertama kali bot memakai Mac ini, Cua Driver, yang menjalankan tindakannya, meminta Aksesibilitas dan Perekaman Layar di Pengaturan Sistem › Privasi & Keamanan.",
+    "it": "La prima volta che un bot usa questo Mac, Cua Driver, che esegue le sue azioni, chiede Accessibilità e Registrazione schermo in Impostazioni di Sistema › Privacy e sicurezza.",
+    "ja": "ボットが初めてこの Mac を使うとき、操作を実行する Cua Driver が、システム設定 › プライバシーとセキュリティでアクセシビリティと画面収録の許可を求めます。",
+    "ko": "봇이 이 Mac을 처음 사용할 때, 동작을 실행하는 Cua Driver가 시스템 설정 › 개인정보 보호 및 보안에서 손쉬운 사용과 화면 기록 권한을 요청합니다.",
+    "pl": "Gdy bot po raz pierwszy używa tego Maca, Cua Driver, który wykonuje jego działania, prosi o Dostępność i Nagrywanie ekranu w Ustawieniach systemowych › Prywatność i ochrona.",
+    "pt-BR": "Na primeira vez que um bot usa este Mac, o Cua Driver, que executa as ações dele, pede Acessibilidade e Gravação de Tela em Ajustes do Sistema › Privacidade e Segurança.",
+    "ru": "Когда бот впервые использует этот Mac, Cua Driver, который выполняет его действия, запрашивает «Универсальный доступ» и «Запись экрана» в Системных настройках › Конфиденциальность и безопасность.",
+    "tr": "Bir bot bu Mac’i ilk kez kullandığında, eylemlerini yürüten Cua Driver, Sistem Ayarları › Gizlilik ve Güvenlik’te Erişilebilirlik ve Ekran Kaydı izni ister.",
+    "zh-Hans": "机器人首次使用这台 Mac 时，执行其操作的 Cua Driver 会在“系统设置 › 隐私与安全性”中请求“辅助功能”和“屏幕录制”权限。",
+    "zh-Hant": "機器人首次使用這部 Mac 時，執行其操作的 Cua Driver 會在「系統設定 › 隱私權與安全性」中要求「輔助使用」和「螢幕錄製」權限。"
+  },
   "The driver is still downloaded.": {
     "de": "Der Treiber ist noch heruntergeladen.",
     "es": "El controlador sigue descargado.",

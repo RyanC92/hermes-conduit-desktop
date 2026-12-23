@@ -58,7 +58,10 @@ into Conduit's data folder. A bot is picked on its own dashboard, so a bot
 of the same name on another Hermes asks nothing until you pick it there; each
 chat asks you first, naming the Hermes that asks, and while a bot is in
 control a bar on top of your screen says so, with Stop (Ctrl+Alt+Shift+S, or
-⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later.
+⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later. On a Mac the
+first use asks for Accessibility and Screen Recording for Cua Driver, the
+driver's own app, which Conduit opens from its data folder (nothing goes in
+/Applications) and quits when Conduit does.
 
 Settings > Browser & this computer > Run on this computer lets bots you pick,
 on a Hermes on another computer, run commands and read, write and search
