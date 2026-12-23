@@ -5,6 +5,7 @@
  * as well (an HTTP status, or a JSON-RPC error code), which the window reads
  * to tell a missing route from a conflict from a failure.
  */
+import { t } from '../../shared/i18n'
 import type { RpcOutcome } from '../../shared/ipc'
 
 export class GatewayError extends Error {
@@ -21,8 +22,14 @@ export class GatewayError extends Error {
   }
 }
 
+/** Hermes' bare token for a profile its gateway doesn't serve, in words that say what to do (hermes-conduit 5233). */
+function refusalText(error: string): string {
+  if (error !== 'profile_mismatch') return error
+  return t('This connection’s gateway doesn’t serve this profile. Run hermes gateway migrate --multiplex on the host to serve every profile from one gateway, or add this profile’s own dashboard.')
+}
+
 function settled<T>(outcome: RpcOutcome<T>): T {
-  if (!outcome.ok) throw new GatewayError(outcome.error, outcome.code, outcome.reason, outcome.detail)
+  if (!outcome.ok) throw new GatewayError(refusalText(outcome.error), outcome.code, outcome.reason, outcome.detail)
   return outcome.result
 }
 

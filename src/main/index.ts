@@ -171,7 +171,7 @@ function rpcFailure(error: unknown): RpcOutcome {
 }
 import { HOST_NOT_SHOWN, HOST_NOT_SHOWN_MESSAGE, LIVE_TOKEN_PATHS, mintedSocket, type LiveSocketEvent } from '../shared/ipc'
 import { setLanguage, t } from '../shared/i18n'
-import { LiveUplink, STALLED_CLOSE_CODE, STALLED_REASON } from './liveBacklog'
+import { LiveUplink, liveSendDecision, STALLED_CLOSE_CODE, STALLED_REASON } from './liveBacklog'
 import { keepAlive, type Keepalive, type Pingable } from './liveKeepalive'
 import { trustSystemRoots } from './systemRoots'
 import { naturalScroll, watchNavigateBack } from './navigateBack'
@@ -2472,7 +2472,7 @@ function registerIpc(): void {
     if (!socket || socket.readyState !== 1) return
     if (typeof data !== 'string' && !(data instanceof Uint8Array)) return
     // A socket that stopped taking frames: late audio is dropped, and anything else, or dropping for long, closes it (liveBacklog.ts).
-    const decision = liveUplinks.get(id as string)?.decide(socket.bufferedAmount, data, performance.now()) ?? 'send'
+    const decision = liveUplinks.get(id as string)?.decide(socket.bufferedAmount, data, performance.now()) ?? liveSendDecision(socket.bufferedAmount, data)
     if (decision === 'drop') return
     if (decision === 'stalled') return liveStalls.get(id as string)?.()
     if (typeof data === 'string') socket.send(data)
