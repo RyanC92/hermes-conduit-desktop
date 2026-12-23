@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyProfileSwitch, readProfileSwitch } from '../src/renderer/src/state/profileColumn'
+import { LEFT_OUT_KEY } from '../src/renderer/src/state/profileGroups'
 import { settle } from './hookHarness'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -85,6 +86,30 @@ describe('Profiles in Chats (desktop#2341)', () => {
     const { host, field, open, pick, onProfile, done } = await drawList({ profile: 'bennett', otherWaits: () => 2 })
     expect(field()?.textContent).toContain('BENNETT')
     expect(host.querySelector('.profile-menu > .profile-menu-waits')?.textContent).toBe('2')
+    open()
+    pick(0)
+    expect(onProfile).toHaveBeenCalledWith(null)
+    done()
+  })
+
+  it('says on All when a profile left out of it waits on you', async () => {
+    applyProfileSwitch('menu')
+    const mark = '.profile-menu > .profile-menu-waits'
+    const rows = [{ id: 'c1', title: 'Trip', preview: '', profile: 'bennett', source: 'desktop', lastActive: 1 }]
+    const waiting = { rows, waitingIds: new Set(['c1']) }
+    const all = await drawList(waiting)
+    expect(all.host.querySelector(mark)).toBeNull()
+    all.done()
+    localStorage.setItem(LEFT_OUT_KEY, JSON.stringify(['bennett']))
+    const { host, done } = await drawList(waiting)
+    expect(host.querySelector(mark)?.textContent).toBe('1')
+    done()
+  })
+
+  it('names a profile its dashboard no longer has while the list still shows it', async () => {
+    applyProfileSwitch('menu')
+    const { field, open, pick, onProfile, done } = await drawList({ profile: 'gone' })
+    expect(field()?.textContent).toBe('gone')
     open()
     pick(0)
     expect(onProfile).toHaveBeenCalledWith(null)

@@ -59,6 +59,11 @@ describe('the picture a step looked at (issue 2425)', () => {
     const failed = live(args, { success: false, error: 'media file not found' })
     expect(lookFailed(step(failed).result)).toBe(true)
     expect(chatPictures(failed.items)).toEqual([])
+    // Its error longer than a step shows, so the result kept is cut short.
+    const long = live(args, { success: false, error: 'x'.repeat(5000) })
+    expect(chatPictures(long.items)).toEqual([])
+    const said = live(args, { success: true, analysis: `"error": 1 ${'x'.repeat(5000)}` })
+    expect(chatPictures(said.items)).toHaveLength(1)
     expect(chatPictures(live({ image_url: 'https://example.com/a.png' }).items)).toEqual([])
   })
 

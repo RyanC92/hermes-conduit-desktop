@@ -1161,6 +1161,7 @@ export function ChatList({
           badgeFor={tileBadge}
           unread={profileUnread}
           waits={profileWaits}
+          leftOut={allLeftOut}
           onShowInAll={openShowInAll}
         />
       ) : null}

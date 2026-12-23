@@ -31,6 +31,7 @@ export function lookFailed(result: string | undefined): boolean {
   try {
     return !!(JSON.parse(result) as { error?: unknown }).error
   } catch {
-    return false
+    // Cut short to be shown (toolDetail): its own keys stand two spaces in.
+    return /^ {2}"error": (?!""|null|false)/m.test(result)
   }
 }

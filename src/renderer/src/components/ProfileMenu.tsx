@@ -9,6 +9,8 @@ import { Select } from './Select'
 /** The menu's rows that aren't a profile; a tile's key is never empty nor starts with a space. */
 const ALL = ''
 const SHOW_IN_ALL = ' show-in-all'
+/** The list still shows a profile its dashboard no longer has. */
+const GONE = ' gone'
 
 /**
  * The profile column's faces as one field above the list, for a person who
@@ -27,6 +29,7 @@ export function ProfileMenu({
   badgeFor,
   unread,
   waits,
+  leftOut = [],
   onShowInAll
 }: {
   tiles: readonly MixedTile[]
@@ -38,12 +41,15 @@ export function ProfileMenu({
   badgeFor?: (tile: MixedTile) => HostBadge | null
   unread?: (tile: MixedTile) => boolean
   waits?: (tile: MixedTile) => number
+  /** The profiles Show in All leaves out of All. */
+  leftOut?: readonly string[]
   onShowInAll?: () => void
 }) {
   const same = (a: string | null, b: string) => !!a && a.toLowerCase() === b.toLowerCase()
   const chosen = otherProfile
     ? tiles.find(tile => !tile.own && tile.host === otherProfile.host && same(otherProfile.name, tile.bot.name))
     : tiles.find(tile => tile.own && same(profile, tile.bot.name))
+  const gone = chosen ? null : (otherProfile?.name ?? profile)
   const mark = (waiting: number, fresh: boolean) =>
     waiting ? (
       <span className="profile-menu-waits" role="img" aria-label={t('{count} needs you', { count: waiting })}>
@@ -63,15 +69,19 @@ export function ProfileMenu({
       </span>
     )
   }
-  // All lists every profile's chats, marks and all; on one profile the others' marks would go unseen.
-  const others = profile === null && !otherProfile ? [] : tiles.filter(tile => tile !== chosen)
+  // All lists its profiles' chats, marks and all; the marks of the ones it leaves out, or of the others beside one
+  // profile, would go unseen.
+  const others =
+    profile === null && !otherProfile
+      ? tiles.filter(tile => tile.own && leftOut.some(name => same(name, tile.bot.name)))
+      : tiles.filter(tile => tile !== chosen)
   return (
     <div className="profile-menu">
       <Select
         className="profile-menu-select"
-        value={chosen?.key ?? ALL}
+        value={chosen?.key ?? (gone ? GONE : ALL)}
         aria-label={t('Profile')}
-        shownLabel={chosen ? label(chosen, false) : t('All')}
+        shownLabel={chosen ? label(chosen, false) : (gone ?? t('All'))}
         onChange={key => {
           if (key === ALL) return onProfile(null)
           if (key === SHOW_IN_ALL) return onShowInAll?.()
@@ -85,6 +95,7 @@ export function ProfileMenu({
             {label(tile, true)}
           </option>
         ))}
+        {gone ? <option value={GONE}>{gone}</option> : null}
         {onShowInAll ? <option value={SHOW_IN_ALL}>{t('Show in All')}…</option> : null}
       </Select>
       {mark(

@@ -17365,6 +17365,11 @@ button.ghost:disabled {
   position: absolute;
   inset: 0 auto 0 0;
   width: 10px;
+  pointer-events: none;
+}
+
+.show-in-all-over > * {
+  pointer-events: auto;
 }
 
 .chatlist-searchrow {
