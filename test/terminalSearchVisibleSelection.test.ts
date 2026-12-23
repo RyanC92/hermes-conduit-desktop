@@ -14,6 +14,7 @@ vi.mock('@xterm/addon-fit', () => ({
   FitAddon: class {
     activate(terminal: Terminal) { fixture.terminals.push(terminal) }
     fit() {}
+    proposeDimensions() { return { cols: 80, rows: 24 } }
     dispose() {}
   }
 }))
@@ -63,7 +64,11 @@ it('does not leave an old find highlight on a miss or clear another tab or a man
       expect(first!.buffer.active.getLine(6)?.translateToString(true)).toBe('A needle and manual')
       expect(second!.buffer.active.getLine(6)?.translateToString(true)).toBe('BBBB needle and manual')
     })
+    // Only the visible tab can report a size, after its layout frame.
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    expect(sent.mock.calls.map(([id]) => id)).toEqual(['second'])
     tab('first')
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     open()
     search('needle')
     next()
@@ -117,7 +122,10 @@ it('does not leave an old find highlight on a miss or clear another tab or a man
     next()
     expect(first!.getSelection()).toBe('needle')
     expect(second!.getSelection()).toBe('manual')
-    expect(sent.mock.calls.map(([, frame]) => JSON.parse(frame).type)).toEqual(['resize', 'resize'])
+    expect(sent.mock.calls.map(([id, frame]) => [id, JSON.parse(frame)])).toEqual([
+      ['second', { type: 'resize', cols: 80, rows: 24 }],
+      ['first', { type: 'resize', cols: 80, rows: 24 }]
+    ])
   } finally {
     act(() => root.unmount())
     host.remove()

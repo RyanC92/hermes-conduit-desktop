@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -458,9 +458,15 @@ export function TerminalView({
   onLive: (live: boolean) => void
 }) {
   const paneAway = useContext(PaneAway)
-  const away = code && paneAway
+  // A background tab keeps reading, but must not resize the host to xterm's
+  // default grid or to the layout it had before another viewer took over.
+  const grid = useRef<{ size: string | null } | null>(null)
+  useLayoutEffect(() => {
+    if (shown && !paneAway) grid.current = { size: null }
+    return () => { grid.current = null }
+  }, [shown, paneAway, row.id, profile, dashboard, clients])
   const host = useRef<HTMLDivElement>(null)
-  const view = useRef<{ term: Terminal; fit: FitAddon } | null>(null)
+  const view = useRef<{ term: Terminal; fitVisible: () => void } | null>(null)
   const callbacks = useRef({ onEnded, onGone, onDisconnected, onLive })
   callbacks.current = { onEnded, onGone, onDisconnected, onLive }
   /** Opens the socket again in this same terminal, keeping what it drew. */
@@ -479,10 +485,10 @@ export function TerminalView({
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(host.current)
-    view.current = { term, fit }
     clients.set(row.id, term)
     const drawn = new Drawn()
     let socket: string | null = null
+    let resizeReady = false
     // Main can deliver the initial replay before the Electron invoke resolves.
     // Buffer only during that small interval and only within bounded memory.
     // The host retains a 256 KiB replay, under 512 KiB encoded.
@@ -521,6 +527,7 @@ export function TerminalView({
         return later()
       }
       socket = opened.id
+      resizeReady = false
       for (const event of pending?.events ?? []) handle(event)
     }
     const later = () => {
@@ -534,12 +541,31 @@ export function TerminalView({
       attempt = 0
       void open()
     }
+    const measured = () => {
+      if (!grid.current || exited || disposed) return
+      const size = resizeFrame(term.cols, term.rows)
+      if (size === grid.current.size) return
+      grid.current.size = size
+      if (socket && resizeReady) send(size)
+    }
+    const fitVisible = () => {
+      if (!grid.current || disposed) return
+      fitTerminal(term, fit)
+      // An unchanged grid and an unmeasurable pane both skip onResize.
+      // Only the former can reassert its size on return to this tab.
+      if (!grid.current.size) {
+        const dims = fit.proposeDimensions?.()
+        if (dims?.cols === term.cols && dims.rows === term.rows) measured()
+      }
+    }
+    view.current = { term, fitVisible }
     const handle = (event: LiveSocketEvent) => {
       if (event.id !== socket) return
       if (event.type === 'open') {
         attempt = 0
         callbacks.current.onLive(true)
-        send(resizeFrame(term.cols, term.rows))
+        resizeReady = true
+        if (grid.current?.size && !exited) send(grid.current.size)
       } else if (event.type === 'message') {
         const frame = parseFrame(event.data)
         if (!frame) return
@@ -583,11 +609,11 @@ export function TerminalView({
       handle(event)
     })
     const typed = term.onData(data => { if (!exited) send(inputFrame(data)) })
-    const resized = term.onResize(({ cols, rows }) => send(resizeFrame(cols, rows)))
+    const resized = term.onResize(measured)
     const observer = new ResizeObserver(() => {
       if (host.current?.offsetParent) {
         try {
-          fitTerminal(term, fit)
+          fitVisible()
         } catch {
           // Not laid out yet.
         }
@@ -624,15 +650,16 @@ export function TerminalView({
     const current = view.current
     if (!current || !current.term.options || current.term.options.fontSize === font) return
     current.term.options.fontSize = font
-    if (shown && !away) fitTerminal(current.term, current.fit)
-  }, [font, shown, away])
+    if (shown && !paneAway) current.fitVisible()
+  }, [font, shown, paneAway])
 
   useEffect(() => {
-    if (!shown || away || !view.current) return
-    const { term, fit } = view.current
+    if (!shown || paneAway || !view.current) return
+    const { term, fitVisible } = view.current
     const frame = requestAnimationFrame(() => {
+      if (!grid.current || view.current?.term !== term) return
       try {
-        fitTerminal(term, fit)
+        fitVisible()
       } catch {
         // Not laid out yet.
       }
@@ -640,7 +667,7 @@ export function TerminalView({
       if (focused && !drawer?.querySelector('.terminal-bar input:focus, .terminal-inline :focus, .terminal-menu :focus, [role=tab]:focus')) term.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [shown, focused, code, away])
+  }, [shown, focused, code, paneAway, row.id, profile, dashboard, clients])
 
   return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
     style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
