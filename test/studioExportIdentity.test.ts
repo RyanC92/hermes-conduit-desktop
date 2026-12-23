@@ -71,6 +71,18 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
     })
   }, 45_000)
 
+  it('keeps the render identity when a clip in-point is trimmed and restored', async () => {
+    await fixture(async p => {
+      const old = await cutOfFrames(p, 24)
+      p.setPlanFrom({ edit: [{ id: 'clip', in_s: 0.5 }] }, { files: true, by: 'tester' })
+      const trimmed = await cutOfFrames(p, 12)
+      expect(trimmed.key).not.toBe(old.key)
+      expect(trimmed.items[0]).toMatchObject({ hash: old.items[0].hash, version: old.items[0].version, in: 12, out: 24 })
+      p.setPlanFrom({ edit: [{ id: 'clip', in_s: null }] }, { files: true, by: 'tester' })
+      expect((await cutOfFrames(p, 24)).items[0]).toEqual(old.items[0])
+    })
+  }, 45_000)
+
   it('keeps the captured key when the Cut changes while the destination dialog is pending', async () => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)

@@ -3478,6 +3478,32 @@ describe('Hermes bots through their plugin', () => {
     expect(await hp.call('transcript', { source: join(p.folder, 'nothing.mp4') })).toMatchObject({ ok: false })
   })
 
+  it.each([
+    { kind: 'empty', segments: [], why: /at least one/ },
+    { kind: 'collapsed at millisecond precision', segments: [{ start: 0.0001, end: 0.0004, text: 'Too short' }], why: /millisecond precision/ },
+    { kind: 'overflowing at millisecond precision', segments: [{ start: 1e306, end: 2e306, text: 'Too large' }], why: /millisecond precision/ }
+  ])('rejects a $kind transcript import without replacing the existing captions', async ({ segments, why }) => {
+    const source = 'Interview'
+    await hp.call('publish', { title: source, slot: source }, { blob: Buffer.from('synthetic footage') })
+    const original = [{ start: 0, end: 1.5, text: 'Keep the original', speaker: 'Mia' }]
+    expect(await hp.call('transcript', { source, segments: original })).toMatchObject({ ok: true })
+    const dir = join(p.folder, '.conduit-studio', 'transcripts')
+    const file = join(dir, readdirSync(dir)[0])
+    const before = readFileSync(file, 'utf8')
+
+    const rejected = await hp.call('transcript', { source, segments })
+    expect.soft(rejected).toMatchObject({ ok: false })
+    expect.soft(JSON.stringify(rejected)).toMatch(why)
+    expect.soft(readFileSync(file, 'utf8')).toBe(before)
+    expect.soft(await hp.call('transcript', { source })).toMatchObject({ ok: true, data: { segments: original } })
+
+    const corrected = [{ start: 0.0004, end: 0.0014, text: 'One millisecond rounds correctly' }]
+    expect(await hp.call('transcript', { source, segments: corrected })).toMatchObject({ ok: true })
+    expect(await hp.call('transcript', { source })).toMatchObject({
+      ok: true, data: { segments: [{ ...corrected[0], start: 0, end: 0.001 }] }
+    })
+  })
+
   it('never hands the bot a path or loopback page of this computer', async () => {
     writeFileSync(join(p.folder, 'song.wav'), 'music')
     await server.callFor('studio_plan', { music: 'song.wav' }, { kind: 'mcp', name: 'Claude' })
