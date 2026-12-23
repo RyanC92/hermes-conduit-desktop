@@ -21,3 +21,12 @@ export function isAppLink(url: string): boolean {
   const scheme = /^([a-z][a-z0-9+.-]+):\/\//i.exec(url)?.[1]
   return !!scheme && url.length <= MAX && !NEVER.test(scheme)
 }
+
+/**
+ * The app's name for the question, from what the system calls it: `Obsidian.app` or `Todoist.exe`, and on Linux its
+ * .desktop file, whose name can be an id (`org.obsidian.Obsidian.desktop`, or a whole path).
+ */
+export function appTitle(name: string): string {
+  const file = /^(?:.*\/)?([^/]+)\.desktop$/i.exec(name)?.[1]
+  return file ? (file.split('.').at(-1) ?? file) : name.replace(/\.(app|exe)$/i, '')
+}

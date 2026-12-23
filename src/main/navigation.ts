@@ -6,7 +6,7 @@
  * so. The rules are in linkPolicy.ts and shared/appLinks.ts.
  */
 import { app, BrowserWindow, dialog, shell, type MessageBoxOptions, type WebContents } from 'electron'
-import { isAppLink } from '../shared/appLinks'
+import { appTitle, isAppLink } from '../shared/appLinks'
 import { t } from '../shared/i18n'
 import { frameStays, navigatesToBrowser, opensExternally } from './linkPolicy'
 import { isCardFrameUrl } from './cardRuntime'
@@ -41,8 +41,7 @@ async function askToOpenApp(contents: WebContents, url: string): Promise<void> {
   if (asking) return
   asking = true
   try {
-    // Linux names its .desktop file.
-    const name = app.getApplicationNameForProtocol(url).replace(/\.(app|desktop|exe)$/i, '')
+    const name = appTitle(app.getApplicationNameForProtocol(url))
     const detail = url.length > 300 ? `${url.slice(0, 300)}…` : url
     const options: MessageBoxOptions = name
       ? { type: 'question', message: t('Open this link in {app}?', { app: name }), detail, buttons: [t('Open'), t('Cancel')], defaultId: 0, cancelId: 1, noLink: true }

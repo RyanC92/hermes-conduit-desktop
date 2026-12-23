@@ -150,7 +150,10 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
         <span className="spacer" />
         {bots.length > 1 ? (
           <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => {
+              // A form open for one bot never saves into another's vault, nor sends it a master password.
               setEditing(null)
+              setAdding(false)
+              setUnlocking(null)
               setProfile(picked)
             }}
           >

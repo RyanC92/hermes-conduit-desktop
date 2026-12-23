@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CLAIMS_PER_WINDOW, EventRouter } from '../src/main/eventRouting'
 import { chatWindowFor } from '../src/main/chatWindowSet'
 import { chatIdsOf, type WaitingRow } from '../src/renderer/src/state/needsYou'
-import { isAppLink } from '../src/shared/appLinks'
+import { appTitle, isAppLink } from '../src/shared/appLinks'
 import { frameStays, navigatesToBrowser, opensExternally } from '../src/main/linkPolicy'
 
 describe('which windows a gateway event goes to', () => {
@@ -124,6 +124,11 @@ describe('the link policy every window shares (desktop#268)', () => {
       `obsidian://open?file=${'a'.repeat(2_000)}`
     ])
       expect(isAppLink(url), url).toBe(false)
+  })
+
+  it('names the app it asks about, from an id on Linux too', () => {
+    const named = { 'Obsidian.app': 'Obsidian', 'Todoist.exe': 'Todoist', Things: 'Things', 'org.obsidian.Obsidian.desktop': 'Obsidian', 'firefox.desktop': 'firefox', '': '' }
+    for (const [name, title] of Object.entries(named)) expect(appTitle(name)).toBe(title)
   })
 
   it('a refused navigation goes to the browser only for a web page', () => {
