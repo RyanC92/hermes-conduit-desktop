@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
-import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   PAGE_STARTERS,
@@ -99,6 +99,7 @@ import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, conformVideo, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
+import { cutDestination, saveCutCopy } from './saveCutCopy'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2642,7 +2643,11 @@ export class Production extends EventEmitter {
    * Cut is. A shot whose files changed since the Cut was made can't be made again as it was: it comes from its
    * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
-  async exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+  exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+    return this.exportAttempt(kind, dest, key)
+  }
+
+  private async exportAttempt(kind: 'working' | 'approved', dest: string, key?: string, destination?: ReturnType<typeof cutDestination>): Promise<ExportState> {
     // one at a time: a second never takes the place of the one under way
     if (this.exportBusy()) throw new Error(t('An export is already under way.'))
     const failed = (error: string) => {
@@ -2660,21 +2665,26 @@ export class Production extends EventEmitter {
     const cut = this.exportSelection(kind, key)!
     const fps = cut.fps ?? STUDIO_FPS
     const out = this.cutShots(cut, key !== undefined)!
-    const dir = join(this.data, 'export')
+    const root = join(this.data, 'export')
+    let dir: string | undefined
     // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
-    const rel = relative(fold(dir), fold(resolve(dest)))
+    const rel = relative(fold(root), fold(resolve(dest)))
     if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
     const state: ExportState = (this.exporting = { cut: kind, attempt: ++this.exportTries, progress: 0 })
     this.exportStop = false
-    const stopped = () => this.exportStop || this.closed
+    const stopped = () => this.exportStop || this.closed || this.exporting !== state
     const fromPreview: string[] = []
     let retryEncoding = false
     this.push()
     try {
-      // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
-      rmSync(dir, { recursive: true, force: true })
-      mkdirSync(join(dir, 'renders'), { recursive: true })
+      // An automatic encoder retry still belongs to the original Save dialog.
+      destination ??= cutDestination(dest)
+      // A film can reopen while the previous export winds down. Each attempt owns only its own files.
+      mkdirSync(root, { recursive: true })
+      if (!lstatSync(root).isDirectory()) throw new Error('Studio needs an export folder.')
+      dir = mkdtempSync(join(root, 'run-'))
+      mkdirSync(join(dir, 'renders'))
       // Verify before spending time on full-size shots. Keep watching the same source generations through the mix.
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
@@ -2722,15 +2732,16 @@ export class Production extends EventEmitter {
       await checkSources()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix, undefined, enc)
       if (stopped()) throw new Error('stopped')
-      if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
-      await checkSources()
-      copyFileSync(a.file, dest)
+      await saveCutCopy(a.file, destination, async () => {
+        await checkSources()
+        if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
+      }, stopped)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
     } catch (e) {
       const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
-      if (!this.exportStop) this.log(`Export failed: ${why}`)
+      if (this.exporting === state && !this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
       // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so,
       // and an error that named no encoder (a source, layer or concat FFmpeg could not read) is not blamed on it
@@ -2747,11 +2758,17 @@ export class Production extends EventEmitter {
     } finally {
       // whichever way it ended, it isn't stopping any more
       delete state.stopping
-      this.exportStop = false
-      rmSync(dir, { recursive: true, force: true })
-      this.push()
+      if (dir) {
+        // A busy scratch file cannot turn a completed save into a failure or prevent an encoder retry.
+        try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+        try { rmdirSync(root) } catch { /* another attempt may still be using it */ }
+      }
+      if (this.exporting === state) {
+        this.exportStop = false
+        this.push()
+      }
     }
-    return retryEncoding ? this.exportCut(kind, dest, key) : state
+    return retryEncoding ? this.exportAttempt(kind, dest, key, destination) : state
   }
 
   private exportBusy(): boolean {
