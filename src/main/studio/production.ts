@@ -4786,7 +4786,45 @@ export class Production extends EventEmitter {
     const f = resolve(this.data, rel)
     return f.startsWith(this.data + sep) && existsSync(f) ? f : null
   }
+
+  private stills = new Map<string, Promise<string | null>>()
+  private stillRun: Promise<unknown> = Promise.resolve()
+  /**
+   * A still of a shelf clip for its card (half a second in, or its first frame when it's shorter), made once and kept
+   * in stills/ by the file's size and time: the Shelf and the Room draw these rather than a player for every clip, so
+   * the clip the person plays never waits behind a dozen others loading. One at a time; null when there's none.
+   */
+  shelfStill(rel: string): Promise<string | null> {
+    const f = this.fileFor(rel)
+    const tools = this.deps.tools()
+    if (!f || !VIDEO_FILE.test(f) || !this.s.shelf.some(e => samePath(e.file, f)) || !tools) return Promise.resolve(null)
+    let stamp: string
+    try {
+      const st = statSync(f)
+      stamp = `${st.size}:${Math.floor(st.mtimeMs)}`
+    } catch {
+      return Promise.resolve(null)
+    }
+    const out = join(this.data, STILLS_DIR, createHash('sha1').update(`${rel}\n${stamp}`).digest('hex').slice(0, 20) + '.jpg')
+    if (existsSync(out)) return Promise.resolve(out)
+    const running = this.stills.get(out)
+    if (running) return running
+    const made = this.stillRun
+      .then(async () => {
+        mkdirSync(join(this.data, STILLS_DIR), { recursive: true })
+        await poster(tools, f, 15, out, 30).catch(() => poster(tools, f, 0, out, 30))
+        return out
+      })
+      .catch(e => (this.log(`no still of ${rel}: ${(e as Error).message.slice(0, 160)}`), null))
+      .finally(() => this.stills.delete(out))
+    this.stills.set(out, made)
+    this.stillRun = made
+    return made
+  }
 }
+
+/** Where a production keeps its shelf clips' stills (Production.shelfStill): made again from the clips, so they never move with the film. */
+export const STILLS_DIR = 'stills'
 
 /** A plan's page address: none for null, blank or the text "null" (what a client sends for null when its copy of the tool only takes text). */
 const pageAddressOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'null' ? v.trim() : undefined)

@@ -15,7 +15,7 @@ import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
 import type { Here } from './Film'
-import { stateWord as shelfWord } from './Shelf'
+import { ClipStill, stateWord as shelfWord } from './Shelf'
 import { Shape, toolWord } from './Held'
 import { ago, DidLine } from './did'
 import { AgentFace, useLookOf } from './looks'
@@ -24,6 +24,7 @@ import { useFrameAt, type TellFrameAt } from '../state/frameAt'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
+const VIDEO = /^(mp4|mov|webm|m4v)$/
 
 /** A shot as the person knows it: its number in the Working Cut (the scene's id when it isn't in it). */
 const shotOf = (v: StudioView, scene: string | undefined): string => {
@@ -163,7 +164,7 @@ export function Side({
           </div>
           {x.e.note ? <div className="text">{x.e.note}</div> : null}
           <div className="card shelf row">
-            {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
+            {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : VIDEO.test(x.e.kind) ? <ClipStill v={v} e={x.e} className="clip-still" /> : <span className="chip">{x.e.kind}</span>}
             <div className="grow">
               <button className="link" title={t('Review it on the shelf')} onClick={() => onShelf(x.e.id)}>
                 <b>{x.e.title}</b>

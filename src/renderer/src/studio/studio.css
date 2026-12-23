@@ -1927,12 +1927,18 @@ body.sizing-side .film-chat {
   background: var(--problem);
 }
 .shelf img,
-.shelf video {
+.shelf .clip-still {
+  flex: none;
   width: 64px;
   height: 40px;
   object-fit: cover;
   border-radius: 7px;
   background: #000;
+}
+.shelf .clip-still.icon {
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
 }
 .log {
   list-style: none;

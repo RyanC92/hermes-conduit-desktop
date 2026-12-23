@@ -107,6 +107,34 @@ describe('the Shelf, drawn', () => {
     expect(cards()).toEqual([['Sky', 'Approved']])
   })
 
+  it('draws a clip’s card as Studio’s still of it, never a player, and keeps the clip shown when an agent puts up a newer one', () => {
+    const clip = (id: string, created: number) => item({ id, slot: id, version: 1, kind: 'mp4', created, file: `/films/opening/.conduit-studio/shelf/${id}.mp4` })
+    const here = (items: ShelfItem[]) => ({ ...view(items), files: 'http://127.0.0.1:1/p/p1/file?k=key' }) as StudioView
+    draw(here([clip('sea', 2), clip('sky', 1)]))
+    // one player on the page, the one being reviewed; the cards are stills
+    expect(element.querySelectorAll('video')).toHaveLength(1)
+    expect([...element.querySelectorAll<HTMLImageElement>('.shelf-card img.thumb')].map(i => i.getAttribute('src'))).toEqual([
+      'http://127.0.0.1:1/p/p1/still/shelf/sea.mp4?k=key',
+      'http://127.0.0.1:1/p/p1/still/shelf/sky.mp4?k=key'
+    ])
+    // a still that can't be made shows the film icon instead
+    act(() => void element.querySelector('.shelf-card img.thumb')!.dispatchEvent(new Event('error')))
+    expect(element.querySelector('.shelf-card .thumb.icon')).not.toBeNull()
+    // the newest slot opened first; a newer one arriving while it plays doesn't take its place
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('sea')
+    draw(here([clip('sea', 2), clip('sky', 1), clip('rain', 3)]))
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('sea')
+    // a filter shows its own first slot, and nothing when it holds none
+    act(() => button('Approved').click())
+    expect(element.querySelector('.review-bar')).toBeNull()
+    act(() => button('All').click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('rain')
+    // a film on the Hermes host has no stills here: its cards show the icon, still with no player of their own
+    draw({ ...view([clip('sea', 2), clip('sky', 1)]), files: 'http://127.0.0.1:1/h/p1/file?k=key' } as StudioView)
+    expect(element.querySelectorAll('.shelf-card video, .shelf-card img')).toHaveLength(0)
+    expect(element.querySelectorAll('.shelf-card .thumb.icon')).toHaveLength(2)
+  })
+
   it('counts review requests apart from technical inputs in Waiting', () => {
     draw(
       view([

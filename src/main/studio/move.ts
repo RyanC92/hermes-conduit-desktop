@@ -11,10 +11,11 @@ import { join, relative, sep } from 'node:path'
 import { t } from '../../shared/i18n'
 import { streamToFile } from '../hostFiles'
 import { capped } from './hermes'
+import { STILLS_DIR } from './production'
 
-/** Folders of a production that don't go: tools' own, and Studio's small copies for the phone (made again). */
+/** Folders of a production that don't go: tools' own, Studio's small copies for the phone and its shelf stills (made again). */
 const STAYS = /^(node_modules|\.git|\.vite|\.next|\.cache|dist|out)$/
-const STAYS_IN_DATA = new Set(['proxies', 'export'])
+const STAYS_IN_DATA = new Set(['proxies', 'export', STILLS_DIR])
 /** Files of Studio's own that belong to where the film was: its copy on Hermes, and Codex's and Claude Code's sessions there. */
 const LOCAL_FILES = new Set(['mirror.json', 'codex.json', 'claude.json', 'claude-mcp.json'])
 /**

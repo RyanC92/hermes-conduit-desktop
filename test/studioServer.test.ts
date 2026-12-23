@@ -13,7 +13,7 @@ import { ChatTurns, HermesRelay, TURN_MAX_MS, capped, forRemote, reachWith, remo
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { EXPORT_STOPPED, STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { EXPORT_STOPPED, STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, studioStillUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -853,6 +853,53 @@ describe('the person adds what they made elsewhere', () => {
     await new Promise(r => setTimeout(r, 30))
     p.importInbox()
     expect(add).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('shelf clips show a still, not a player', () => {
+  it.skipIf(!hasFfmpeg)('makes one still per clip version, serves it with the key, and none for a still, a stranger or a shorter clip it can\'t seek', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'take.mp4')])
+    // a 0.2 s card: half a second in is past its end, so its first frame is the still
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24', '-t', '0.2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'card.mp4')])
+    writeFileSync(join(folder, 'sky.png'), PNG)
+    const take = p.publish('Nahida', join(folder, 'take.mp4'), { title: 'Take' })
+    const card = p.publish('Nahida', join(folder, 'card.mp4'), { title: 'Card' })
+    const sky = p.publish('Nahida', join(folder, 'sky.png'), { title: 'Sky' })
+    const rel = (f: string) => f.slice(p.data.length + 1).replace(/\\/g, '/')
+    const [a, b] = await Promise.all([p.shelfStill(rel(take.file)), p.shelfStill(rel(take.file))])
+    expect(a).toBe(b)
+    expect(a && statSync(a).size).toBeGreaterThan(0)
+    expect(a!.startsWith(join(p.data, 'stills'))).toBe(true)
+    expect(await p.shelfStill(rel(card.file))).toMatch(/\.jpg$/)
+    expect(await p.shelfStill(rel(sky.file))).toBeNull()
+    // a clip in the data folder that isn't on the shelf (a render) gets none
+    mkdirSync(join(p.data, 'renders'), { recursive: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(p.data, 'renders', 'r.mp4')])
+    expect(await p.shelfStill('renders/r.mp4')).toBeNull()
+    expect(await p.shelfStill('../take.mp4')).toBeNull()
+
+    const server = new StudioServer({ byId: (id: string) => (id === p.id ? p : undefined) } as unknown as StudioHub)
+    await server.start([join(tmp(), 'endpoint.json')])
+    try {
+      const get = (path: string) => fetch(`http://127.0.0.1:${server.port}${path}`)
+      const ok = await get(`/p/${p.id}/still/${rel(take.file)}?k=${server.key}`)
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('content-type')).toBe('image/jpeg')
+      expect((await get(`/p/${p.id}/still/${rel(take.file)}`)).status).toBe(401)
+      expect((await get(`/p/${p.id}/still/${rel(sky.file)}?k=${server.key}`)).status).toBe(404)
+      expect((await get(`/p/nope/still/${rel(take.file)}?k=${server.key}`)).status).toBe(404)
+    } finally {
+      server.stop()
+    }
+  })
+
+  it('addresses a still beside the file on this computer, and none for a film on the Hermes host', () => {
+    const here = { folder: 'C:\\films\\promo', files: 'http://127.0.0.1:9/p/x/file?k=abc' }
+    expect(studioStillUrl(here, 'C:\\films\\promo\\.conduit-studio\\shelf\\a b.mp4')).toBe('http://127.0.0.1:9/p/x/still/shelf/a%20b.mp4?k=abc')
+    expect(studioStillUrl({ ...here, files: 'http://127.0.0.1:9/h/x/file?k=abc' }, 'C:\\films\\promo\\.conduit-studio\\shelf\\a.mp4')).toBeNull()
+    expect(studioStillUrl(here, null)).toBeNull()
   })
 })
 

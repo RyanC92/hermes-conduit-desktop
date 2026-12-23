@@ -1012,6 +1012,16 @@ export function studioFileUrl(v: Pick<StudioView, 'folder' | 'files'>, abs: stri
   return `${base}/${f.slice(root.length).split('/').map(encodeURIComponent).join('/')}${query ? '?' + query : ''}`
 }
 
+/**
+ * The still a shelf clip's card shows (StudioServer's /still route): from Studio's server on this computer only, so
+ * a film on the Hermes host (its files come through /h/) has none and its cards show the clip's icon.
+ */
+export function studioStillUrl(v: Pick<StudioView, 'folder' | 'files'>, abs: string | null | undefined): string | null {
+  const file = studioFileUrl(v, abs)
+  const at = file ? /^(.*\/p\/[^/]+)\/file\/(.*)$/.exec(file) : null
+  return at ? `${at[1]}/still/${at[2]}` : null
+}
+
 /** Where a window plays a Cut: Studio's own server on this computer, with the production's key. */
 export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file'> | undefined): string | null {
   if (!c?.file) return null

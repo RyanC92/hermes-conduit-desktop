@@ -5,7 +5,7 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, studioStillUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
@@ -81,6 +81,10 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
   const saidSlots = new Set(said.map(e => e.slot)).size
   const saidBy = [...new Set(said.map(e => e.by))]
   const current = v.shelf.find(e => e.id === pick) ?? (shown[0] ? lead(shown[0]) : undefined)
+  // the version first shown counts as picked, so a clip playing there stays put when an agent puts something newer up
+  useEffect(() => {
+    if (current && current.id !== pick) setPick(current.id)
+  }, [current?.id])
   const counts = {
     all: slots.length,
     waiting: slots.filter(needsReview).length,
@@ -130,7 +134,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
         <div className="shelf-list">
           <div className="seg shelf-filter" role="tablist" aria-label={t('Which to show')}>
             {(['all', 'waiting', 'approved', 'declined'] as const).map(k => (
-              <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
+              <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => (setFilter(k), setPick(null))}>
                 {k === 'all' ? t('All') : k === 'waiting' ? t('Waiting') : k === 'approved' ? t('Approved') : t('Turned down')}
                 {counts[k] ? <span className="n">{counts[k]}</span> : null}
               </button>
@@ -185,12 +189,29 @@ function NeedList({ v, needs }: { v: StudioView; needs: Need[] }) {
 function Thumb({ v, e }: { v: StudioView; e: ShelfItem }) {
   const url = studioFileUrl(v, e.file) ?? ''
   if (PICTURE.test(e.kind)) return <img className="thumb" src={url} alt="" loading="lazy" />
-  if (VIDEO.test(e.kind)) return <video className="thumb" src={url + '#t=0.5'} muted preload="metadata" />
+  if (VIDEO.test(e.kind)) return <ClipStill v={v} e={e} className="thumb" />
   return (
     <span className="thumb icon">
       <Ic n={AUDIO.test(e.kind) ? 'wave' : 'shelf'} s={20} />
     </span>
   )
+}
+
+/**
+ * A shelf clip's card picture: Studio's still of it, never a player of its own, so the clip the person plays isn't
+ * left waiting behind every card's loading it. The film icon where there's no still (a film on the Hermes host, or a
+ * clip Studio couldn't read).
+ */
+export function ClipStill({ v, e, className }: { v: StudioView; e: ShelfItem; className: string }) {
+  const src = studioStillUrl(v, e.file)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!src || failed === src)
+    return (
+      <span className={className + ' icon'}>
+        <Ic n="film" s={20} />
+      </span>
+    )
+  return <img className={className} src={src} alt="" loading="lazy" onError={() => setFailed(src)} />
 }
 
 /**

@@ -11,6 +11,7 @@
  *   files, for the Studio window's players (with byte ranges, for seeking).
  * - GET /h/<id>/file/<path>: the same for a film that lives on the Hermes
  *   host, fetched from there once and kept (hostFilms.ts).
+ * - GET /p/<id>/still/<path>: a still of a shelf clip, for its card.
  *
  * Everything an agent can do goes through the tools: get the person's
  * changes, close them, publish to the shelf and fetch from it, write the
@@ -587,6 +588,12 @@ export class StudioServer {
     if (!this.authorized(req, url)) return send(res, 401, { error: 'Studio needs its key' })
     const file = /^\/p\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
+    const still = /^\/p\/([^/]+)\/still\/(.+)$/.exec(url.pathname)
+    if (req.method === 'GET' && still) {
+      const f = await this.hub.byId(decodeURIComponent(still[1]))?.shelfStill(still[2].split('/').map(decodeURIComponent).join('/'))
+      if (!f) return send(res, 404, { error: 'no still of that clip' })
+      return this.serveAbs(req, res, f)
+    }
     const hosted = /^\/h\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && hosted) {
       const id = decodeURIComponent(hosted[1])
