@@ -49,6 +49,12 @@ export interface UserItem {
 export interface AssistantItem {
   /** The source row key for a projected progress note. Not itself a reply or reaction target. */
   commentaryOf?: string
+  /**
+   * Words said on the way to more work: live, Hermes' `message.interim`; in history, a row whose tool calls
+   * came next. Fold progress notes (runs.ts) folds it; everywhere else the row is a reply like any other.
+   * `whole` came at once, not streamed, so the turn's own answer may still come whole too.
+   */
+  interim?: 'streamed' | 'whole'
   kind: 'assistant'
   key: string
   text: string
@@ -60,6 +66,8 @@ export interface AssistantItem {
   rowId?: number
   /** Tapbacks on it, yours and the agent's, in the order they came (Hermes' display_metadata.reactions). */
   reactions?: Reaction[]
+  /** Hermes' own turn duration in seconds (`_turnDuration`), for the worked row. */
+  turnDuration?: number
 }
 
 /** One reaction on a reply: one per author, the same emoji again takes it back (Hermes' Tapback rules). */
@@ -721,8 +729,12 @@ function unwrappedCall(envelope: unknown): { name: string; arguments: unknown } 
 
 export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
   const items: TranscriptItem[] = []
+  // The words of the row just read: a tool row straight after them is the call they led into.
+  let saidJustBefore: AssistantItem | null = null
   for (const row of rows) {
     if (row.display_kind === 'hidden') continue
+    const said: AssistantItem | null = saidJustBefore
+    saidJustBefore = null
     if (row.display_kind && TIMELINE_KINDS.has(row.display_kind)) {
       // A timeline event, its text written for the model: the notice, or the agents' report.
       const at = toMillis(row.timestamp)
@@ -776,6 +788,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         break
       }
       case 'assistant': {
+        const turnDuration =
+          typeof row._turnDuration === 'number' && Number.isFinite(row._turnDuration) && row._turnDuration >= 0 ? { turnDuration: row._turnDuration } : {}
         // Hermes separates progress notes from reasoning for display. Even an empty projection wins.
         const thought = 'display_reasoning' in row ? row.display_reasoning : row.reasoning
         if (typeof thought === 'string' && thought.trim()) {
@@ -784,22 +798,25 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         if (Array.isArray(row.display_commentary)) {
           row.display_commentary.forEach((note, index) => {
             const shown = typeof note === 'string' ? silenceShown(note).trim() : ''
-            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, commentaryOf: key, text: shown, at, streaming: false })
+            if (shown) items.push({ kind: 'assistant', key: `${key}-commentary-${index}`, commentaryOf: key, text: shown, at, streaming: false, ...turnDuration })
           })
         }
         // A reply that is only Hermes' silence marker shows nothing (issue 2700).
         const text = silenceShown(withoutCompaction(rowText(row), flaggedSummary(row)) ?? '').trim()
         const reactions = reactionsFrom(metadataOf(row.display_metadata)?.reactions)
-        if (text)
-          items.push({
+        if (text) {
+          saidJustBefore = {
             kind: 'assistant',
             key,
             text,
             at,
             streaming: false,
             ...(row.row_id != null ? { rowId: row.row_id } : {}),
-            ...(reactions.length ? { reactions } : {})
-          })
+            ...(reactions.length ? { reactions } : {}),
+            ...turnDuration
+          }
+          items.push(saidJustBefore)
+        }
         break
       }
       case 'system': {
@@ -822,6 +839,9 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         const args = toolDetail(given)
         // An older gateway's row with no name keeps the one it gave as tool_name for its title, as live (desktop#844).
         const legacyTitleName = !wrapper && !row.name?.trim() ? row.tool_name?.trim() || undefined : undefined
+        const board = boardFrom(boardName, rowText(row), given) ?? undefined
+        // Words leading into a question or a board are part of what it says, not a note on the way.
+        if (said && !board && shownName.toLowerCase() !== 'clarify') said.interim = 'streamed'
         items.push({
           kind: 'tool',
           key,
@@ -833,7 +853,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           at,
           ...(onUserComputer(given) ? { onUser: true as const, ...(refusedOnUser(rowText(row)) ? { notRun: true as const } : {}) } : {}),
           // A show that answered only {ok: true} drew the cards it was given.
-          board: boardFrom(boardName, rowText(row), given) ?? undefined,
+          board,
           args,
           result: toolDetail(rowText(row)),
           ...(wrapper && args === undefined ? { noArgs: true as const } : {})
@@ -853,6 +873,18 @@ function ranFor(item: ToolItem): number | undefined {
   const seconds = (Date.now() - item.at) / 1000
   // Under a second the card never counted, so there is no count to land.
   return seconds >= 1 ? seconds : undefined
+}
+
+/** Commentary already drawn as it streamed: its row, sealed here or by the step before it, is marked as said on the way. */
+function sealInterim(state: TranscriptState, text: string): TranscriptItem[] {
+  const items = seal(state.items)
+  const from = Math.max(state.turnFrom ?? 0, items.findLastIndex(startsTurn) + 1)
+  const at = items.findLastIndex(i => i.kind === 'assistant')
+  const said = items[at]
+  if (at < from || said?.kind !== 'assistant' || said.commentaryOf || said.interim) return items
+  const wasStreaming = state.items.some(i => i.key === said.key && i.kind === 'assistant' && i.streaming)
+  if (!wasStreaming && said.text.trim() !== text.trim()) return items
+  return items.map((item, i) => (i === at ? { ...said, interim: 'streamed' as const } : item))
 }
 
 /** Stops whatever is still streaming: a tool line or the turn's end comes next. */
@@ -926,6 +958,9 @@ function payloadOf(event: { payload?: unknown }): Record<string, unknown> {
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
+/** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
+export const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
+
 /**
  * Where the running turn's rows begin: its `message.start` (turnFrom, with turnAt beside it), so a
  * turn with no message of the user's counts too. A turn already running when the chat opened has
@@ -934,7 +969,7 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' ?
  */
 export function runningTurnStart(state: Pick<TranscriptState, 'items' | 'turnFrom' | 'turnAt'>): number {
   if (state.turnFrom !== undefined && state.turnAt !== undefined) return state.turnFrom
-  return state.items.findLastIndex(i => i.kind === 'user' && !i.steer && !i.pending) + 1
+  return state.items.findLastIndex(startsTurn) + 1
 }
 
 /**
@@ -1010,10 +1045,10 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'message.interim': {
       const text = silenceShown(str(payload.text) ?? '')
-      if (!text.trim() || payload.already_streamed === true) return { ...state, items: seal(state.items) }
+      if (!text.trim() || payload.already_streamed === true) return { ...state, items: sealInterim(state, text) }
       return {
         ...state,
-        items: [...seal(state.items), { kind: 'assistant', key: nextKey('a'), text, at: Date.now(), streaming: false }]
+        items: [...seal(state.items), { kind: 'assistant', key: nextKey('a'), text, at: Date.now(), streaming: false, interim: 'whole' }]
       }
     }
     case 'tool.start': {
@@ -1095,11 +1130,21 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       const lastUser = items.map(i => i.kind).lastIndexOf('user')
       // A hidden turn has no row of the user's: its replies are the ones since its start, not since
       // the last message, or a reply sent whole (no deltas) after an earlier one is dropped (desktop#432).
-      const repliedThisTurn = drewSinceTurn(items, state.turnFrom)
-      const drew = repliedThisTurn || !!finalText?.trim()
+      // Commentary isn't the reply, streamed or whole, unless the reply is those same words or the turn was stopped.
+      const stopped = str(payload.status) === 'interrupted'
+      const repliedThisTurn = drewSinceTurn(
+        items.filter((i, at) => at < (state.turnFrom ?? 0) || stopped || i.kind !== 'assistant' || !i.interim || i.text.trim() === finalText?.trim()),
+        state.turnFrom
+      )
+      const drew = drewSinceTurn(items, state.turnFrom) || !!finalText?.trim()
       if (finalText?.trim() && !repliedThisTurn) {
         items = [...items, { kind: 'assistant', key: nextKey('a'), text: finalText.trim(), at: Date.now(), streaming: false }]
       }
+      // The reply is words already said on the way: tools may have run since, so the turn is counted to now.
+      const said = items.findLastIndex(i => i.kind === 'assistant')
+      const settled = items[said]
+      if (state.turnAt !== undefined && said >= (state.turnFrom ?? 0) && settled?.kind === 'assistant' && settled.interim && settled.text.trim() === finalText?.trim())
+        items = items.map((item, i) => (i === said ? { ...settled, turnDuration: Math.max(0, Date.now() - state.turnAt!) / 1000 } : item))
       // The reply's stored row, when the gateway names it: reply speeds and reactions find it by that.
       // Only a reply this turn drew: a hidden turn that drew none leaves an earlier turn's reply alone.
       const persisted = payload.persisted_turn as { final_assistant_row_id?: unknown } | null | undefined

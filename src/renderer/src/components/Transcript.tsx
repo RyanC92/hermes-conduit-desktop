@@ -41,7 +41,7 @@ import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } fr
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
-import { foldRuns, isStep, runStart, span, spanText, turnStart, type Row } from '../state/runs'
+import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
@@ -1505,7 +1505,7 @@ export function StepRun({
   summaries,
   children
 }: {
-  row: Extract<Row, { type: 'steps' }>
+  row: StepsRow
   live: boolean
   expandTools: boolean
   /** Open while it runs (Open tool cards isn't When I open them). */
@@ -1517,12 +1517,13 @@ export function StepRun({
   summaries: StepSummaries
   children: React.ReactNode
 }) {
-  const summary = summaries.summary(row.items)
-  const lookingBack = summaries.lookingBack(row.items)
-  const explain = live ? undefined : summaries.explain(row.items)
+  const steps = row.items.filter(isStep)
+  const summary = summaries.summary(steps)
+  const lookingBack = summaries.lookingBack(steps)
+  const explain = live ? undefined : summaries.explain(steps)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = runFoldKeys(row.id, row.items)
+  const foldKey = runFoldKeys(row.id, row.items, row.worked)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
   // A run that began with thoughts gets its tool call's key once a call joins: the pick kept under its
   // old key moves to the new one. Only a kept pick moves, never a jump's open (revealMessage).
@@ -1539,10 +1540,7 @@ export function StepRun({
   for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item))
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
-  const count = t('{count} steps', { count: String(row.items.length) })
-  const time = live ? null : spanText(span(row.items), locale())
-  const started = live ? runStart(row.items) : null
-  const tools = row.items.some(i => i.kind === 'tool')
+  const tools = steps.filter(i => i.kind === 'tool').length
   return (
     <div className={open ? 'step-run open' : 'step-run'} data-key={row.id} data-step-keys={row.items.map(item => item.key).join(' ')}>
       <button
@@ -1557,7 +1555,7 @@ export function StepRun({
           {thoughts ? <Icon name="chats" /> : null}
           {tools ? <Icon name="code" /> : null}
         </span>
-        <span className="step-run-title">{started !== null ? <LiveRunTitle count={count} since={started} /> : time ? `${count} · ${time}` : count}</span>
+        <span className="step-run-title">{row.worked ? <WorkedTitle row={row} live={live} tools={tools} /> : <StepsTitle row={row} live={live} />}</span>
         <Icon name="chevron" className="step-run-chevron" />
       </button>
       {summary ? <p className="step-run-summary">{summary}</p> : null}
@@ -1580,20 +1578,36 @@ export function StepRun({
   )
 }
 
-/** A running run's line, "4 steps · 12s", its time counting up until the turn settles and the run's own span takes over (issue 1456). */
-function LiveRunTitle({ count, since }: { count: string; since: number }) {
-  const time = spanText(useElapsed(since), locale())
+/** A run's line, "4 steps · 12s"; a running one's time counts up until the turn settles and the run's own span takes over (issue 1456). */
+function StepsTitle({ row, live }: { row: StepsRow; live: boolean }) {
+  const count = t('{count} steps', { count: String(row.items.length) })
+  const started = live ? runStart(row.items) : null
+  if (started !== null) return <LiveTime since={started}>{(time, timer) => (time ? <>{count} · {timer(time)}</> : count)}</LiveTime>
+  const time = live ? null : spanText(span(row.items), locale())
+  return time ? `${count} · ${time}` : count
+}
+
+/** A worked section's line, "Worked for 1m 12s · 4 tools"; while its turn runs, "Working for" and the time since the turn began. */
+function WorkedTitle({ row, live, tools }: { row: StepsRow; live: boolean; tools: number }) {
+  const ran = tools ? ` · ${tools === 1 ? t('1 tool') : t('{count} tools', { count: tools })}` : ''
+  const started = live ? workedStart(row) : null
+  if (started !== null) {
+    return <LiveTime since={started}>{(time, timer) => (time ? timer(`${t('Working for {time}', { time })}${ran}`) : `${t('Working…')}${ran}`)}</LiveTime>
+  }
+  if (live) return `${t('Working…')}${ran}`
+  const time = spanText(workedSpan(row), locale())
+  return `${time ? t('Worked for {time}', { time }) : t('Worked')}${ran}`
+}
+
+/** Words with a time that counts up from `since`, and `timer` to mark the part a screen reader isn't read each second. */
+function LiveTime({ since, children }: { since: number; children: (time: string | null, timer: (words: string) => React.ReactNode) => React.ReactNode }) {
   return (
     <>
-      {count}
-      {time ? (
-        <>
-          {' · '}
-          <span role="timer" aria-live="off">
-            {time}
-          </span>
-        </>
-      ) : null}
+      {children(spanText(useElapsed(since), locale()), words => (
+        <span role="timer" aria-live="off">
+          {words}
+        </span>
+      ))}
     </>
   )
 }
@@ -1813,11 +1827,13 @@ export function Transcript({
     [items, showsThinking, display.toolCards, display.showReviews, calls, heldFrom]
   )
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
+  // Only a worked section's fold reads whether the turn runs.
+  const foldRunning = display.foldNotes && state.running
   const rows = useMemo(() => {
-    const folded = foldRuns(shown)
+    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: foldRunning })
     if (!placement.hidden.size) return folded
     return folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
-  }, [shown, placement])
+  }, [shown, placement, display.foldNotes, foldRunning])
   // A chat past a window's worth of rows draws a window of them — its newest, and the
   // rows above them as the reader scrolls up (rowWindow.ts) — so a streaming reply
   // draws into its own row each frame instead of laying the whole history out again
@@ -1886,7 +1902,7 @@ export function Transcript({
   older.current = onLoadOlder
   const followedUpKeySet = useMemo(() => followedUpKeys(state.items, followedUp), [state.items, followedUp])
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
-  const summaries = useStepSummaries(state, sessionId, profile)
+  const summaries = useStepSummaries(state, sessionId, profile, display.foldNotes)
   // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
   // A new object when older rows are read in above (a file's tool call may sit there), or when the chat's session or
   // profile changes (a stored chat's live id arriving): every file looks again then (issue 1564).
@@ -2328,7 +2344,7 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={row.trailing && state.running} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (
