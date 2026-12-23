@@ -33,7 +33,8 @@ let resumeLive: string | undefined
 beforeEach(() => {
   failures = []
   resumeLive = undefined
-  forgetTranscripts()
+  // Kept through a drop now, so an earlier test's chats go by hand.
+  for (const host of ['', 'h1', 'h2']) forgetTranscripts(host)
   forgetChatLengths()
   listeners = []
   resumes = {}
@@ -292,7 +293,7 @@ describe("the transcript cache's wiring (desktop#218)", () => {
   it.each([
     ['with a chat open', 'b' as string | null],
     ['with none open', null]
-  ])('forgets every kept transcript when the connection drops, %s', async (_label, open) => {
+  ])('still draws a kept transcript after the connection drops, %s (mcchung52, 2026-12-22)', async (_label, open) => {
     resumes.a = { messages: history('one') }
     const hook = mount(chatInApp, { storedId: 'a', connected: true, url: 'h1' })
     await settle()
@@ -303,7 +304,7 @@ describe("the transcript cache's wiring (desktop#218)", () => {
     await settle()
     holdResumes = true
     hook.rerender({ storedId: 'a', connected: true, url: 'h1' })
-    expect(hook.result().transcript.items).toEqual([])
+    expect(words(hook.result().transcript)).toEqual(['one', 're: one'])
   })
 
   it("keeps each dashboard's transcripts apart, and the old one's for coming back", async () => {

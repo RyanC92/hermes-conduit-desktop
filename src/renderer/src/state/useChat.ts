@@ -18,7 +18,8 @@ import { gateway, GatewayError, pinnedHttp, pinnedRpc } from '../gateway'
 import { isFallbackStatus, readFallbackRoute } from './fallbackRoute'
 import { approvalsOff, noteApprovalModeSaved, onApprovalModeSaved, readApprovalMode, readAuthorityApprovalMode, type ApprovalMode } from './approvalMode'
 import { updateConfig, withValue } from './profileConfig'
-import { forgetTranscripts, keepTranscript, keptOlderAt, keptTranscript, keyOf } from './transcriptCache'
+import { SAVE_AFTER_MS, forgetSavedTranscript, saveTranscript, savedTranscript } from './savedTranscripts'
+import { forgetOlderPages, keepTranscript, keptOlderAt, keptTranscript, keyOf, settled, standIn } from './transcriptCache'
 import { addChatNote, chatNotes, forgetChatNote, rememberChatNotes, withChatNotes, withoutChatNote, withoutResetReceipts } from './chatNotes'
 import { TranscriptStore } from './transcriptStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -515,6 +516,12 @@ class ChatMovedOn extends Error {}
 /** The longest a delta waits when no frame comes (a hidden window). */
 const DELTA_FLUSH_MS = 100
 
+/** How long a chat with nothing saved waits for the connection before it says there is none. */
+const NOTHING_SAVED_MS = 1500
+
+/** Whether Hermes itself refused the open (its error has a code), rather than never answering or failing at the server. */
+const refusedByHermes = (e: unknown) => isRuntimeGone(e) || (e instanceof GatewayError && e.code !== undefined && !(e.code >= 500 && e.code < 600))
+
 /** `host`: the dashboard this window shows, which keeps its own transcripts. */
 /** `title`: a new chat's title from a `conduit://new` link, given to Hermes as the chat is made. */
 /** How long a failed approval mode read waits before its one retry. */
@@ -525,7 +532,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   newChatTitle.current = title
   // A chat this window opens on, kept from before (a dashboard switch remounts it), draws on the first frame.
   // Held outside React state, so only what reads it runs as a reply streams (transcriptStore.ts).
-  const [transcriptStore] = useState(() => new TranscriptStore((storedId && connected ? keptTranscript(storedId, profile, host) : null) ?? emptyTranscript))
+  const [transcriptStore] = useState(() => new TranscriptStore((storedId ? keptTranscript(storedId, profile, host) : null) ?? emptyTranscript))
   /** The open chat's notes are kept under this (chatNotes.ts): its dashboard, profile and stored id. */
   const notesKey = useRef<string | null>(null)
   const dispatchNow = useCallback(
@@ -665,16 +672,37 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** Leaving a chat keeps its transcript for coming back, and its notes for every read after (chatNotes.ts). */
   const leaveChat = (id: string) => {
     rememberChatNotes(keyOf(id, profile, host), transcriptRef.current)
-    keepTranscript(id, profile, withoutResetReceipts(transcriptRef.current), host, olderNow.current)
+    const state = withoutResetReceipts(transcriptRef.current)
+    keepTranscript(id, profile, state, host, olderNow.current)
+    void saveTranscript(id, profile, state, host)
   }
+
+  // The open chat is saved as it comes to rest too: an app that quits never leaves it.
+  useEffect(() => {
+    if (!storedId || !connected) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const later = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const state = transcriptStore.get()
+        // Only once Hermes has given this chat: what's drawn before that is the copy itself.
+        if (drawn.current === storedId && liveId.current && settled(state)) void saveTranscript(storedId, profile, withoutResetReceipts(state), host)
+      }, SAVE_AFTER_MS)
+    }
+    const off = transcriptStore.subscribe(later)
+    return () => {
+      off()
+      clearTimeout(timer)
+    }
+  }, [storedId, profile, host, connected, transcriptStore])
 
   // Resume when the chat (or the connection) changes.
   useEffect(() => {
     // From here on `loading` says whether this chat is opening (a chat made here opens nothing).
     openedFor.current = `${storedId ?? ''}\n${profile ?? ''}\n${connected}`
-    // A dropped connection clears what was kept, whatever is open, before any return below
-    // (desktop#201). It also drops what this re-run's cleanup just kept: React runs that first.
-    if (!connected) forgetTranscripts(host)
+    // What was kept stays through a dropped connection, so any chat still opens on it, but not the older
+    // pages it holds (desktop#201), those of the chat this re-run's cleanup just kept included.
+    if (!connected) forgetOlderPages(host)
     // A chat just created here: its first turn is already drawn, so no resume, but leaving it keeps it.
     // Only while the socket that made it lasts: after a drop the new socket hears nothing of the chat
     // until it resumes it, so a turn running through the drop would never show its reply (desktop#471).
@@ -721,19 +749,33 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       return
     }
     if (!connected) {
-      // The chat that was open stays drawn through a drop; another one picked meanwhile starts blank.
-      if (drawn.current !== storedId) dispatch({ type: 'reset', state: emptyTranscript })
+      // The chat that was open stays drawn through a drop; another one picked meanwhile draws what was
+      // kept of it here, or else saved on this computer. The resume once connected replaces it.
+      if (drawn.current !== storedId || !transcriptRef.current.items.length)
+        dispatch({ type: 'reset', state: keptTranscript(storedId, profile, host) ?? emptyTranscript })
       drawn.current = storedId
       dropped.current = storedId
-      return
+      if (transcriptRef.current.items.length) return
+      let nothingSaved: ReturnType<typeof setTimeout> | undefined
+      void savedTranscript(storedId, profile, host).then(saved => {
+        if (ticket !== request.current || transcriptRef.current.items.length) return
+        if (saved) dispatch({ type: 'reset', state: withChatNotes(saved, chatNotes(keyOf(storedId, profile, host))) })
+        // Said after a moment, so the first connection of a launch doesn't flash it.
+        else
+          nothingSaved = setTimeout(() => {
+            if (ticket === request.current) setError(t('Not connected to Hermes.'))
+          }, NOTHING_SAVED_MS)
+      })
+      return () => clearTimeout(nothingSaved)
     }
     setLoading(true)
     // A chat left a moment ago draws as it was while its resume runs, which replaces it (desktop#201).
     // So does the chat a drop left on screen: it isn't blanked while it's read again.
+    const onScreen = dropped.current === storedId && drawn.current === storedId && transcriptRef.current.items.length ? transcriptRef.current : null
     const keptCopy = keptTranscript(storedId, profile, host)
     // The pages a reader scrolled up through before leaving: kept over the resume, not read again (desktop#540).
     const keptOlder = keptCopy ? keptOlderAt(storedId, profile, host) : null
-    const cached = keptCopy ?? (dropped.current === storedId && drawn.current === storedId ? transcriptRef.current : null)
+    const cached = onScreen ?? keptCopy
     dropped.current = null
     drawn.current = storedId
     dispatch({ type: 'reset', state: cached ?? emptyTranscript })
@@ -814,7 +856,9 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       })
       .catch(e => {
         if (ticket !== request.current) return
-        dispatch({ type: 'reset', state: emptyTranscript })
+        // Only Hermes' own refusal takes the chat off screen: a read the connection lost leaves the copy up.
+        const copy = cached ?? pageCopy
+        dispatch({ type: 'reset', state: (copy && !refusedByHermes(e) ? standIn(copy) : null) ?? emptyTranscript })
         // A Kanban worker reached anyway (a link, a kept row): only the board may run it.
         if (e instanceof GatewayError && e.code === 4132)
           setError(t("This chat is a Kanban task's worker, so only the board can run it. Open the task on the Kanban board and check its Worker Log."))
@@ -822,6 +866,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           // No chat to open: an approval listed for it can't be answered, so it leaves Needs you.
           setError(chatGoneLine())
           setChatGone(true)
+          void forgetSavedTranscript(storedId, profile, host)
           // The main window passes its own address as `host`, while its own Needs you rows carry none: mark both.
           const goneAt = Date.now()
           noteChatGone([storedId], goneAt)

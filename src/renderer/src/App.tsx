@@ -121,6 +121,7 @@ import { WAKE_EVENT, wakeBindings, wakeChat, wakeProfiles, type WakeBinding } fr
 import { forgetChatLists } from './state/savedChatList'
 import { forgetKeptAnswers, setKeptAnswersHost } from './state/keptAnswers'
 import { forgetKeptLarge } from './state/keptLarge'
+import { forgetSavedTranscript } from './state/savedTranscripts'
 import { Spinner } from './components/Spinner'
 import { forgetHostCaches } from './state/hostCaches'
 import { keepTabs, launchPage, syncedTabs, type LaunchPage } from './state/launchTab'
@@ -2482,6 +2483,8 @@ function Shell({
       // A deleted chat's tab closes; on screen, the tab beside it shows in its place.
       const tabsBefore = tabsRef.current
       const dropped = patch === null ? dropRenamedChatTabs(tabsBefore, row) : undefined
+      // What the open chat's copy is kept under, where the row now goes by a newer id.
+      const openedAs = chat.storedId === row.id ? selected.id : null
       if (dropped) setTabs(dropped.tabs)
       if (patch === null && (selected.id === row.id || chat.storedId === row.id)) {
         if (dropped?.show) setSelected(tabTarget(dropped.show))
@@ -2495,6 +2498,8 @@ function Shell({
         await mutateSession(gateway.http, row.id, row.profile, patch)
         // And its category once Hermes has deleted it (issue 3658), from the list or the open chat's ⋯ menu.
         if (patch === null) forgetChatCategory(status.url ?? '', row, categoriesHttp)
+        // And the copy kept on this computer.
+        if (patch === null) for (const id of new Set([row.id, openedAs ?? row.id])) void forgetSavedTranscript(id, row.profile, status.url ?? '')
         // And its saved Pinned place, here and in the combined order (desktop#1438).
         if (patch === null && row.pinned) dropFromSavedOrder(status.url ?? '', row, prefsHttp)
       } catch (e) {
@@ -3617,6 +3622,7 @@ function Shell({
       // A chat deleted from the Archived sheet leaves its category (issue 3658).
       // `host` is this render's status.url, so the memoized pin is its own.
       if (archived === null) forgetChatCategory(host, row, categoriesHttp)
+      if (archived === null) void forgetSavedTranscript(row.id, row.profile, host)
       if (archived === true && row.pinned) {
         try {
           await mutateSession(http, row.id, row.profile, { pinned: false })
