@@ -13,6 +13,9 @@
  * anything else reads as When I open them. Fold progress notes is Conduit's
  * own `display.conduit_fold_progress_notes`: on, a turn's notes, thinking and
  * tools fold into one "Worked for 1m 12s" row; unset or anything else is off.
+ * Boards for explanations is Conduit's own `display.conduit_explanation_boards`:
+ * on, Hermes draws a board when a visual helps explain a system, a process or
+ * a set of states; unset or anything else is off.
  */
 import { useEffect, useState } from 'react'
 import { gateway } from '../gateway'
@@ -32,6 +35,9 @@ export const THINKING_OPEN_KEY = 'display.conduit_open_thinking'
 
 /** The settings row's key, the config value itself. */
 export const FOLD_NOTES_KEY = 'display.conduit_fold_progress_notes'
+
+/** The settings row's key, the config value itself. */
+export const EXPLANATION_BOARDS_KEY = 'display.conduit_explanation_boards'
 
 export interface ChatDisplay {
   thinking: ThinkingMode

@@ -479,4 +479,12 @@ describe('Open thinking (issue 4257)', () => {
     expect(row.control).toEqual({ kind: 'toggle', defaultValue: false })
     expect(withValue({ display: { x: 1 } }, row.key, true)).toEqual({ display: { x: 1, conduit_fold_progress_notes: true } })
   })
+
+  it('reads Boards for explanations, off until it is switched on, as a plain toggle', () => {
+    const row = chatSections({})[0].fields.find(f => f.key === 'display.conduit_explanation_boards')!
+    expect(row.control).toEqual({ kind: 'toggle', defaultValue: false })
+    expect(withValue({ display: { x: 1 } }, row.key, true)).toEqual({ display: { x: 1, conduit_explanation_boards: true } })
+    expect(withValue({ display: { x: 1 } }, row.key, false)).toEqual({ display: { x: 1, conduit_explanation_boards: false } })
+    expect(row.requiresSchema).toBeUndefined()
+  })
 })

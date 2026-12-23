@@ -78696,6 +78696,36 @@
     "zh-Hans": "此连接的网关不提供此配置。请在主机上运行 hermes gateway migrate --multiplex，让一个网关提供所有配置，或单独添加此配置的仪表板。",
     "zh-Hant": "此連線的閘道不提供此設定檔。請在主機上執行 hermes gateway migrate --multiplex，讓一個閘道提供所有設定檔，或另外加入此設定檔的儀表板。"
   },
+  "Boards for explanations": {
+    "de": "Boards für Erklärungen",
+    "es": "Tableros para explicaciones",
+    "fr": "Tableaux pour les explications",
+    "id": "Papan untuk penjelasan",
+    "it": "Bacheche per le spiegazioni",
+    "ja": "説明用のボード",
+    "ko": "설명용 보드",
+    "pl": "Tablice do wyjaśnień",
+    "pt-BR": "Quadros para explicações",
+    "ru": "Доски для объяснений",
+    "tr": "Açıklamalar için panolar",
+    "zh-Hans": "解释用看板",
+    "zh-Hant": "解釋用看板"
+  },
+  "On, Hermes draws a board when a visual helps explain a system, a process or a set of states, keeping the explanation in its reply. Off, most explanations stay text.": {
+    "de": "An: Hermes zeichnet ein Board, wenn eine Grafik hilft, ein System, einen Prozess oder eine Reihe von Zuständen zu erklären, und behält die Erklärung in der Antwort. Aus: Die meisten Erklärungen bleiben Text.",
+    "es": "Activado: Hermes dibuja un tablero cuando una imagen ayuda a explicar un sistema, un proceso o un conjunto de estados, y mantiene la explicación en su respuesta. Desactivado: la mayoría de las explicaciones siguen siendo texto.",
+    "fr": "Activé : Hermes dessine un tableau quand une image aide à expliquer un système, un processus ou un ensemble d’états, et garde l’explication dans sa réponse. Désactivé : la plupart des explications restent du texte.",
+    "id": "Aktif: Hermes menggambar papan saat visual membantu menjelaskan sistem, proses, atau kumpulan status, dengan tetap menyertakan penjelasannya di balasan. Nonaktif: sebagian besar penjelasan tetap berupa teks.",
+    "it": "Attivo: Hermes disegna una bacheca quando un elemento visivo aiuta a spiegare un sistema, un processo o un insieme di stati, mantenendo la spiegazione nella risposta. Spento: la maggior parte delle spiegazioni resta testo.",
+    "ja": "オン: 図がシステム、プロセス、状態のまとまりを説明するのに役立つとき、Hermes はボードを描き、説明は返信に残します。オフ: ほとんどの説明はテキストのままです。",
+    "ko": "켜짐: 시각 자료가 시스템, 프로세스 또는 상태 집합을 설명하는 데 도움이 되면 Hermes가 보드를 그리고 설명은 답장에 남깁니다. 꺼짐: 대부분의 설명은 텍스트로 유지됩니다.",
+    "pl": "Wł.: Hermes rysuje tablicę, gdy grafika pomaga wyjaśnić system, proces lub zbiór stanów, i zostawia wyjaśnienie w odpowiedzi. Wył.: większość wyjaśnień pozostaje tekstem.",
+    "pt-BR": "Ativado: o Hermes desenha um quadro quando um visual ajuda a explicar um sistema, um processo ou um conjunto de estados, mantendo a explicação na resposta. Desativado: a maioria das explicações continua em texto.",
+    "ru": "Вкл.: Hermes рисует доску, когда визуализация помогает объяснить систему, процесс или набор состояний, и оставляет объяснение в ответе. Выкл.: большинство объяснений остаются текстом.",
+    "tr": "Açık: bir görsel bir sistemi, süreci veya durumlar kümesini açıklamaya yardımcı olduğunda Hermes bir pano çizer ve açıklamayı yanıtında tutar. Kapalı: çoğu açıklama metin olarak kalır.",
+    "zh-Hans": "开启时，当图示有助于解释系统、流程或一组状态，Hermes 会绘制看板，并在回复中保留说明。关闭时，大多数说明仍为文本。",
+    "zh-Hant": "開啟時，當圖示有助於解釋系統、流程或一組狀態，Hermes 會繪製看板，並在回覆中保留說明。關閉時，大多數說明仍為文字。"
+  },
   "Fold progress notes": {
     "de": "Fortschrittsnotizen einklappen",
     "es": "Plegar notas de progreso",
