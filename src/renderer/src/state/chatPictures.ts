@@ -6,7 +6,7 @@
  * (desktop#1161, Eric 2026-12-03: "scroll through everything, ordered
  * chronologically"). Read when a picture is clicked, never while drawing.
  */
-import { isProgressNote, type TranscriptItem } from './transcript'
+import type { TranscriptItem } from './transcript'
 import { cronReportMediaTags, mediaKind, splitReply } from './media'
 import { baseName } from './text'
 import { replyMarkdown, type MarkdownNode } from './replyMarkdown'
@@ -86,7 +86,7 @@ export function chatPictures(items: readonly TranscriptItem[]): ChatPicture[] {
         if (a.kind !== 'image') continue
         pictures.push(a.preview ? { kind: 'here', src: a.preview, name: baseName(a.value) } : { kind: 'host', path: a.value, name: baseName(a.value) })
       }
-    } else if (item.kind === 'assistant' && !isProgressNote(item)) pictures.push(...replyPictures(item.text))
+    } else if (item.kind === 'assistant' && !item.commentaryOf) pictures.push(...replyPictures(item.text))
     else if (item.kind === 'cron') pictures.push(...replyPictures(cronReportMediaTags(item.report)))
     else if (item.kind === 'handoff') pictures.push(...replyPictures(cronReportMediaTags(item.body)))
   }

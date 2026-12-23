@@ -8,7 +8,7 @@
  * would ignore.
  */
 import { t } from '../../../shared/i18n'
-import { THINKING_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
+import { THINKING_KEY, FOLD_NOTES_KEY, THINKING_OPEN_KEY, TOOL_CARDS_OPEN_KEY, thinkingMode, thinkingOpen, toolCardsOpen, withThinking, withToolCardsOpen, type ThinkingMode, type ToolCardsOpen } from './display'
 
 type Row = Record<string, unknown>
 const object = (v: unknown): Row | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Row) : null)
@@ -154,7 +154,7 @@ export function chatSections(config: Row): Section[] {
           key: TOOL_CARDS_OPEN_KEY,
           label: t('Open tool cards'),
           help: t(
-            "Always keeps a turn's progress notes, steps and tool details open. While running opens the worked section as Hermes works, then folds it into the worked row when the reply is done; individual tool details stay closed unless you open them. When I open them keeps the section folded until you open it."
+            'Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.'
           ),
           control: {
             kind: 'options',
@@ -165,6 +165,14 @@ export function chatSections(config: Row): Section[] {
             ]),
             defaultValue: 'running'
           }
+        },
+        {
+          key: FOLD_NOTES_KEY,
+          label: t('Fold progress notes'),
+          help: t(
+            "Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens."
+          ),
+          control: { kind: 'toggle', defaultValue: false }
         },
         {
           key: 'display.memory_notifications',

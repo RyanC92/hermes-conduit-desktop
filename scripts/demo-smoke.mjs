@@ -84,7 +84,7 @@ await check('a workstream in the Work panel keeps the chat screen, its tasks lin
   await page.locator('button[aria-label^="Show side panel"]').first().click()
   await page.getByRole('button', { name: /^W1/ }).first().click()
   const pane = page.locator('aside.beside-chat')
-  await pane.getByText('On it. I have read your trip notes', { exact: false }).first().waitFor({ timeout: 8000 })
+  await pane.getByText('Conduit work progress', { exact: false }).first().waitFor({ timeout: 8000 })
   const dock = pane.locator('.plan-dock')
   await dock.waitFor()
   await dock.getByText('1 of 3', { exact: false }).first().waitFor()

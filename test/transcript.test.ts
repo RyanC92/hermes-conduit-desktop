@@ -47,7 +47,7 @@ describe('stored history', () => {
     expect(items[4]).toMatchObject({ text: 'Q3 was $72 over.' })
   })
 
-  it('folds a saved progress note with the steps around it when the reply has no answer yet', () => {
+  it('keeps a saved progress note outside the steps when the reply has no answer yet', () => {
     const items = fromHistory([
       { role: 'user', content: 'Check the export', row_id: 1 },
       {
@@ -56,7 +56,7 @@ describe('stored history', () => {
       },
       { role: 'tool', name: 'terminal', tool_call_id: 'c1', row_id: 3 }
     ])
-    expect(foldRuns(items).map(row => row.type)).toEqual(['item', 'steps'])
+    expect(foldRuns(items).map(row => row.type)).toEqual(['item', 'item', 'item', 'item'])
     expect(items[1]).toMatchObject({ kind: 'thinking', text: 'Plan' })
     // Like iOS, explicit read-last and call resume can see the latest visible words.
     expect(lastReplyOf(items)).toBe('Checking the path.')

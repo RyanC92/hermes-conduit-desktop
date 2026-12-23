@@ -6,7 +6,6 @@
  * messages have a user item, so they are never spoken this way.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isProgressNote } from './transcript'
 
 export interface ChatReport {
   /** The assistant item's key: one report is handed over once. */
@@ -65,7 +64,7 @@ export class ChatReportTracker {
     let pending = false
     for (const item of items) {
       if (item.kind === 'user') pending = true
-      else if (item.kind === 'assistant' && !isProgressNote(item)) {
+      else if (item.kind === 'assistant' && !item.commentaryOf) {
         pending = false
         const text = typeof item.text === 'string' ? item.text.trim() : ''
         if (text) this.baselineTexts.add(text)
@@ -102,7 +101,7 @@ export class ChatReportTracker {
         this.cursor = item.key
         continue
       }
-      if (item.kind === 'assistant' && !isProgressNote(item)) {
+      if (item.kind === 'assistant' && !item.commentaryOf) {
         if (item.streaming === true) {
           // Wait for the reply to settle: leave the cursor before it, so later items stay in order.
           break

@@ -1,119 +1,106 @@
 /**
- * Runs in a chat, after the phone's ChatStepGroup and ChatReviewRun: a turn's
- * progress notes, thinking and tool rows read as one worked section, folded
- * to "Worked for 1m 12s · 4 tools" once the turn is done; consecutive
- * self-improvement reviews read as one line ("5 self-improvement reviews"),
- * folded until opened (#1518).
+ * Runs in a chat, after the phone's ChatStepGroup and ChatReviewRun:
+ * consecutive thinking and tool rows read as one card, folded to "4 steps ·
+ * 12s" once the turn is done; with Settings > Chat's Fold progress notes, a
+ * turn's progress notes fold in with them, as one worked section ("Worked
+ * for 1m 12s · 4 tools"); consecutive self-improvement reviews read as one
+ * line ("5 self-improvement reviews"), folded until opened (#1518).
  */
-import { isProgressNote, type AssistantItem, type ReviewItem, type ThinkingItem, type ToolItem, type TranscriptItem } from './transcript'
+import type { AssistantItem, ReviewItem, ThinkingItem, ToolItem, TranscriptItem } from './transcript'
 
 export type StepItem = ThinkingItem | ToolItem
 export type WorkItem = StepItem | AssistantItem
 
-export interface WorkRow {
+/** What a worked section knows of its turn (Fold progress notes on). */
+export interface WorkedTurn {
+  /** The message that started the turn: its words seed the section's fold key, the same live and in history. */
+  prompt: string
+  /** Which of the turns with that same prompt it is, from 1. */
+  promptOrdinal: number
+  /** Which of its turn's worked sections it is, from 0. */
+  section: number
+  startAt?: number
+  endAt?: number
+  /** Hermes' own turn duration in seconds (`_turnDuration`). */
+  durationS?: number
+}
+
+export interface StepsRow {
   type: 'steps'
   id: string
   items: WorkItem[]
   trailing: boolean
-  /** The user message that started this turn, for its elapsed time. */
-  turnKey?: string
-  /** That message's words, seeding its worked sections’ live/history fold keys. */
-  turnPrompt?: string
-  /** The occurrence of this turn's prompt among turns with the same prompt. */
-  turnOrdinal?: number
-  /** This worked section's ordinal among worked sections in its turn. */
-  sectionOrdinal?: number
-  turnStartAt?: number
-  turnEndAt?: number
-  /** Hermes' own turn duration in seconds (`_turnDuration`). */
-  turnDurationS?: number
+  /** Only on a worked section; without it the row is a plain run of steps. */
+  worked?: WorkedTurn
 }
 
 export type Row =
   | { type: 'item'; item: TranscriptItem }
-  | WorkRow
+  | StepsRow
   | { type: 'reviews'; id: string; items: ReviewItem[] }
 
-/** A thinking or tool row that joins a step run: a clarify reads as its own question, and a board is part of the reply. */
+export interface FoldOptions {
+  /** Settings > Chat's Fold progress notes. */
+  foldNotes?: boolean
+  /** Hermes is on the last turn. */
+  running?: boolean
+}
+
+/** A thinking or tool row that joins a run: a clarify reads as its own question, and a board is part of the reply. */
 export function isStep(item: TranscriptItem): item is StepItem {
   if (item.kind === 'thinking') return item.text.length > 0
   return item.kind === 'tool' && !item.board && item.name.toLowerCase() !== 'clarify'
 }
 
-/** A progress note or a step: the rows one turn's worked section folds. */
-export function isWorkItem(item: TranscriptItem): item is WorkItem {
-  return isStep(item) || (item.kind === 'assistant' && isProgressNote(item) && item.text.trim().length > 0)
-}
+/** A message that began a turn: not a steer, nor one still waiting behind the turn that runs. */
+const startsTurn = (item: TranscriptItem) => item.kind === 'user' && !item.steer && !item.pending
 
-function userTurnOrdinals(items: TranscriptItem[]): Map<number, number> {
-  const counts = new Map<string, number>()
-  const ordinals = new Map<number, number>()
-  for (let i = 0; i < items.length; i++) {
+/**
+ * Which rows a worked section folds: steps, saved notes (`display_commentary`), and words said on the way to more
+ * work (`interim`) while the turn runs or once a reply follows them. Words nothing followed are the reply itself.
+ */
+export function workFlags(items: readonly TranscriptItem[], running = false): boolean[] {
+  const flags = new Array<boolean>(items.length)
+  let answered = running
+  for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.kind !== 'user' || item.steer) continue
-    const prompt = item.text.trim()
-    const ordinal = (counts.get(prompt) ?? 0) + 1
-    counts.set(prompt, ordinal)
-    ordinals.set(i, ordinal)
-  }
-  return ordinals
-}
-
-function turnDetails(items: TranscriptItem[], runStart: number, runEnd: number, sectionOrdinal: number, turnOrdinals: ReadonlyMap<number, number>) {
-  let turnKey: string | undefined
-  let turnPrompt: string | undefined
-  let turnOrdinal: number | undefined
-  let turnStartAt: number | undefined
-  for (let i = runStart - 1; i >= 0; i--) {
-    const item = items[i]!
-    if (item.kind === 'user' && !item.steer) {
-      turnKey = item.key
-      turnPrompt = item.text.trim()
-      turnOrdinal = turnOrdinals.get(i)
-      turnStartAt = item.at
-      break
+    if (startsTurn(item)) answered = false
+    if (item.kind !== 'assistant') {
+      flags[i] = isStep(item)
+      continue
     }
+    const words = item.text.trim().length > 0
+    flags[i] = words && (!!item.commentaryOf || (!!item.interim && answered))
+    if (words && !flags[i]) answered = true
   }
-  let turnEndAt: number | undefined
-  let turnDurationS: number | undefined
-  for (let i = runEnd; i < items.length; i++) {
-    const item = items[i]!
-    if (item.kind === 'user' && !item.steer) break
-    if (item.kind !== 'assistant') continue
-    if (typeof item.turnDuration === 'number' && Number.isFinite(item.turnDuration) && item.turnDuration >= 0) turnDurationS = item.turnDuration
-    if (item.at != null) turnEndAt = turnEndAt == null ? item.at : Math.max(turnEndAt, item.at)
-  }
-  return {
-    ...(turnKey ? { turnKey } : {}),
-    ...(turnPrompt ? { turnPrompt } : {}),
-    ...(turnOrdinal != null ? { turnOrdinal } : {}),
-    sectionOrdinal,
-    ...(turnStartAt != null ? { turnStartAt } : {}),
-    ...(turnEndAt != null ? { turnEndAt } : {}),
-    ...(turnDurationS != null ? { turnDurationS } : {})
-  }
+  return flags
 }
 
-/** The rows the transcript draws: runs of work items or reviews as one row each. */
-export function foldRuns(items: TranscriptItem[]): Row[] {
+/** The rows the transcript draws: runs of two or more steps or reviews as one row each, or, with `foldNotes`, each run of a turn's work. */
+export function foldRuns(items: TranscriptItem[], { foldNotes = false, running = false }: FoldOptions = {}): Row[] {
   const rows: Row[] = []
-  const turnOrdinals = userTurnOrdinals(items)
-  let sectionsInTurn = 0
+  const work = foldNotes ? workFlags(items, running) : null
+  const joins = (index: number) => (work ? work[index]! : isStep(items[index]!))
+  const prompts = new Map<string, number>()
+  let turn: WorkedTurn = { prompt: '', promptOrdinal: 1, section: 0 }
   let i = 0
   while (i < items.length) {
     const item = items[i]!
-    if (isWorkItem(item)) {
+    if (work && item.kind === 'user' && startsTurn(item)) {
+      const prompt = item.text.trim()
+      const promptOrdinal = (prompts.get(prompt) ?? 0) + 1
+      prompts.set(prompt, promptOrdinal)
+      turn = { prompt, promptOrdinal, section: 0, ...(item.at != null ? { startAt: item.at } : {}), ...turnEnd(items, i + 1) }
+    }
+    if (joins(i)) {
       let j = i
-      while (j < items.length && isWorkItem(items[j]!)) j++
+      while (j < items.length && joins(j)) j++
       const run = items.slice(i, j) as WorkItem[]
-      rows.push({
-        type: 'steps',
-        id: run[0]!.key,
-        items: run,
-        trailing: j === items.length,
-        ...turnDetails(items, i, j, sectionsInTurn, turnOrdinals)
-      })
-      sectionsInTurn++
+      if (work) {
+        rows.push({ type: 'steps', id: run[0]!.key, items: run, trailing: j === items.length, worked: turn })
+        turn = { ...turn, section: turn.section + 1 }
+      } else if (run.length >= 2) rows.push({ type: 'steps', id: run[0]!.key, items: run, trailing: j === items.length })
+      else rows.push({ type: 'item', item })
       i = j
     } else if (item.kind === 'review') {
       let j = i
@@ -123,12 +110,23 @@ export function foldRuns(items: TranscriptItem[]): Row[] {
       else rows.push({ type: 'item', item })
       i = j
     } else {
-      if (item.kind === 'user' && !item.steer) sectionsInTurn = 0
       rows.push({ type: 'item', item })
       i++
     }
   }
   return rows
+}
+
+/** When the turn whose rows begin at `from` ended, and Hermes' own time for it. */
+function turnEnd(items: readonly TranscriptItem[], from: number): Pick<WorkedTurn, 'endAt' | 'durationS'> {
+  const end: Pick<WorkedTurn, 'endAt' | 'durationS'> = {}
+  for (let i = from; i < items.length && !startsTurn(items[i]!); i++) {
+    const item = items[i]!
+    if (item.kind !== 'assistant') continue
+    if (item.turnDuration != null) end.durationS = item.turnDuration
+    if (item.at != null) end.endAt = Math.max(end.endAt ?? item.at, item.at)
+  }
+  return end
 }
 
 /** From the first work item's start to the last one's end, in seconds; null without usable times. */
@@ -147,20 +145,16 @@ export function span(items: readonly WorkItem[]): number | null {
   return durations.length ? durations.reduce((a, b) => a + b, 0) : null
 }
 
-/** How long a worked section took: Hermes' own turn duration, else the turn's timestamps, else its work rows. */
-export function workedSpan(row: WorkRow): number | null {
-  if (row.turnDurationS != null) return row.turnDurationS
-  if (row.turnStartAt != null && row.turnEndAt != null && row.turnEndAt >= row.turnStartAt) {
-    return (row.turnEndAt - row.turnStartAt) / 1000
-  }
+/** How long a worked section's turn took: Hermes' own duration, else the turn's timestamps, else its rows'. */
+export function workedSpan(row: StepsRow): number | null {
+  const { durationS, startAt, endAt } = row.worked ?? {}
+  if (durationS != null) return durationS
+  if (startAt != null && endAt != null && endAt >= startAt) return (endAt - startAt) / 1000
   return span(row.items)
 }
 
-/** When a running worked section started, for its timer; null without a usable time. */
-export function workedStart(row: WorkRow): number | null {
-  if (row.turnStartAt != null) return row.turnStartAt
-  return runStart(row.items)
-}
+/** When a running section's turn began, for its timer; null without a usable time. */
+export const workedStart = (row: StepsRow): number | null => row.worked?.startAt ?? runStart(row.items)
 
 /** When a run's first timed work item started; null without one. */
 export function runStart(items: readonly WorkItem[]): number | null {

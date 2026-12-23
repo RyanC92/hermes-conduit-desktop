@@ -8,7 +8,7 @@ import { PagePreview, ReplyPage } from './PagePreview'
 import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { editTurns, isProgressNote, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
+import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -41,7 +41,7 @@ import { DEFAULT_DISPLAY, opensThought, type ChatDisplay, type ThinkingOpen } fr
 import { liveDoing, orbForDoing, orbForTool, toolItemTitle } from '../state/liveDoing'
 import { readAloud, stopReading, useReadingKey } from '../state/readAloud'
 import { VOICE_FILE_PREFIX, parseVoiceMessage } from '../state/voice'
-import { foldRuns, isStep, spanText, turnStart, workedSpan, workedStart, type Row, type WorkRow } from '../state/runs'
+import { foldRuns, isStep, runStart, span, spanText, turnStart, workedSpan, workedStart, type Row, type StepsRow } from '../state/runs'
 import { Elapsed, useElapsed } from './Elapsed'
 import { useStepSummaries, type StepSummaries } from '../state/useStepSummaries'
 import { callLength, firstTime, withCalls, type ChatCall } from '../state/voiceCalls'
@@ -1490,10 +1490,10 @@ const Item = memo(function Item({
 }, sameItemProps)
 
 /**
- * A worked section as one card, after the phone's ChatStepGroupHeader: progress notes,
- * thinking and tool rows fold to "Worked for 1m 12s · 4 tools" once the turn is done,
- * unless Open tool cards is Always; it opens while it runs unless it is When I open
- * them. The reader's choice holds after.
+ * A turn's run of steps as one card, after the phone's ChatStepGroupHeader:
+ * "4 steps · 12s", folded once the turn is done unless Open tool cards is
+ * Always, open while it runs unless it is When I open them; the reader's
+ * choice holds after.
  */
 export function StepRun({
   row,
@@ -1505,7 +1505,7 @@ export function StepRun({
   summaries,
   children
 }: {
-  row: WorkRow
+  row: StepsRow
   live: boolean
   expandTools: boolean
   /** Open while it runs (Open tool cards isn't When I open them). */
@@ -1518,14 +1518,15 @@ export function StepRun({
   children: React.ReactNode
 }) {
   const steps = row.items.filter(isStep)
-  const summary = steps.length ? summaries.summary(steps) : null
-  const lookingBack = steps.length ? summaries.lookingBack(steps) : false
-  const explain = live || !steps.length ? undefined : summaries.explain(steps)
+  const summary = summaries.summary(steps)
+  const lookingBack = summaries.lookingBack(steps)
+  const explain = live ? undefined : summaries.explain(steps)
   // The reader's pick, kept for the chat (foldChoices), else Settings > Chat's Open tool cards.
   const foldChat = useFoldChat()
-  const foldKey = runFoldKeys(row.id, row.items, row.turnPrompt, row.turnOrdinal, row.sectionOrdinal)
+  const foldKey = runFoldKeys(row.id, row.items, row.worked)
   const [choice, setChoice] = useState<boolean | null>(() => foldChoice(foldChat, foldKey) ?? null)
-  // Keys can change as notes and calls join a running turn: a kept pick moves with them.
+  // A run that began with thoughts gets its tool call's key once a call joins: the pick kept under its
+  // old key moves to the new one. Only a kept pick moves, never a jump's open (revealMessage).
   const foldKeyText = foldKey.join(' ')
   const keptKeys = useRef(foldKey)
   useEffect(() => {
@@ -1539,10 +1540,7 @@ export function StepRun({
   for (const item of row.items) if (item.kind === 'thinking') foldChoice(foldChat, thoughtFoldKeys(item))
   const thoughts = row.items.some(i => i.kind === 'thinking')
   const open = choice ?? ((live && openWhileRunning) || expandTools || (thoughts && opensThought(openThinking, thinkingLive)))
-  const tools = steps.filter((i): i is ToolItem => i.kind === 'tool').length
-  const time = live ? null : spanText(workedSpan(row), locale())
-  const title = time ? t('Worked for {time}', { time }) : t('Worked')
-  const started = live ? workedStart(row) : null
+  const tools = steps.filter(i => i.kind === 'tool').length
   return (
     <div className={open ? 'step-run open' : 'step-run'} data-key={row.id} data-step-keys={row.items.map(item => item.key).join(' ')}>
       <button
@@ -1557,9 +1555,7 @@ export function StepRun({
           {thoughts ? <Icon name="chats" /> : null}
           {tools ? <Icon name="code" /> : null}
         </span>
-        <span className="step-run-title">
-          {live ? <LiveWorkTitle since={started} tools={tools} /> : `${title}${toolsSuffix(tools)}`}
-        </span>
+        <span className="step-run-title">{row.worked ? <WorkedTitle row={row} live={live} tools={tools} /> : <StepsTitle row={row} live={live} />}</span>
         <Icon name="chevron" className="step-run-chevron" />
       </button>
       {summary ? <p className="step-run-summary">{summary}</p> : null}
@@ -1582,26 +1578,37 @@ export function StepRun({
   )
 }
 
-function toolsSuffix(count: number): string {
-  if (!count) return ''
-  return ` · ${count === 1 ? t('1 tool') : t('{count} tools', { count })}`
+/** A run's line, "4 steps · 12s"; a running one's time counts up until the turn settles and the run's own span takes over (issue 1456). */
+function StepsTitle({ row, live }: { row: StepsRow; live: boolean }) {
+  const count = t('{count} steps', { count: String(row.items.length) })
+  const started = live ? runStart(row.items) : null
+  if (started !== null) return <LiveTime since={started}>{(time, timer) => (time ? <>{count} · {timer(time)}</> : count)}</LiveTime>
+  const time = live ? null : spanText(span(row.items), locale())
+  return time ? `${count} · ${time}` : count
 }
 
-/** A running turn's line, its time counting up until the turn settles and its own span takes over. */
-function LiveWorkTitle({ since, tools }: { since: number | null; tools: number }) {
-  if (since == null) return <>{`${t('Working…')}${toolsSuffix(tools)}`}</>
-  return <LiveWorkTime since={since} tools={tools} />
+/** A worked section's line, "Worked for 1m 12s · 4 tools"; while its turn runs, "Working for" and the time since the turn began. */
+function WorkedTitle({ row, live, tools }: { row: StepsRow; live: boolean; tools: number }) {
+  const ran = tools ? ` · ${tools === 1 ? t('1 tool') : t('{count} tools', { count: tools })}` : ''
+  const started = live ? workedStart(row) : null
+  if (started !== null) {
+    return <LiveTime since={started}>{(time, timer) => (time ? timer(`${t('Working for {time}', { time })}${ran}`) : `${t('Working…')}${ran}`)}</LiveTime>
+  }
+  if (live) return `${t('Working…')}${ran}`
+  const time = spanText(workedSpan(row), locale())
+  return `${time ? t('Worked for {time}', { time }) : t('Worked')}${ran}`
 }
 
-function LiveWorkTime({ since, tools }: { since: number; tools: number }) {
-  const time = spanText(useElapsed(since), locale())
-  const text = `${time ? t('Working for {time}', { time }) : t('Working…')}${toolsSuffix(tools)}`
-  return time ? (
-    <span role="timer" aria-live="off">
-      {text}
-    </span>
-  ) : (
-    <>{text}</>
+/** Words with a time that counts up from `since`, and `timer` to mark the part a screen reader isn't read each second. */
+function LiveTime({ since, children }: { since: number; children: (time: string | null, timer: (words: string) => React.ReactNode) => React.ReactNode }) {
+  return (
+    <>
+      {children(spanText(useElapsed(since), locale()), words => (
+        <span role="timer" aria-live="off">
+          {words}
+        </span>
+      ))}
+    </>
   )
 }
 
@@ -1821,10 +1828,10 @@ export function Transcript({
   )
   // A placed board's row goes after the fold, so the steps either side of it stay the runs they were.
   const rows = useMemo(() => {
-    const folded = foldRuns(shown)
+    const folded = foldRuns(shown, { foldNotes: display.foldNotes, running: state.running })
     if (!placement.hidden.size) return folded
     return folded.filter(row => !(row.type === 'item' && row.item.kind === 'tool' && placement.hidden.has(row.item.key)))
-  }, [shown, placement])
+  }, [shown, placement, display.foldNotes, display.foldNotes && state.running])
   // A chat past a window's worth of rows draws a window of them — its newest, and the
   // rows above them as the reader scrolls up (rowWindow.ts) — so a streaming reply
   // draws into its own row each frame instead of laying the whole history out again
@@ -1893,7 +1900,7 @@ export function Transcript({
   older.current = onLoadOlder
   const followedUpKeySet = useMemo(() => followedUpKeys(state.items, followedUp), [state.items, followedUp])
   const repliesToTeammates = useMemo(() => teammateReplies(state.items), [state.items])
-  const summaries = useStepSummaries(state, sessionId, profile)
+  const summaries = useStepSummaries(state, sessionId, profile, display.foldNotes)
   // What a plugin's media renderer looks through: the chat as it stands, on one object kept across renders.
   // A new object when older rows are read in above (a file's tool call may sit there), or when the chat's session or
   // profile changes (a stored chat's live id arriving): every file looks again then (issue 1564).
@@ -1985,7 +1992,7 @@ export function Transcript({
       }
     }
     const lastUser = items.findLastIndex(i => i.kind === 'user')
-    const lastReply = items.findLastIndex(i => i.kind === 'assistant' && !isProgressNote(i))
+    const lastReply = items.findLastIndex(i => i.kind === 'assistant' && !i.commentaryOf)
     if (lastReply > lastUser && lastUser >= 0) retryKey.add(items[lastReply]!.key)
     return { retryKey, editTurns: editTurns(items), followUpKey }
   }, [state, onCommand])
@@ -2208,10 +2215,10 @@ export function Transcript({
   const newestReply = useMemo(() => {
     // A note has no target; don't redirect a newest-role reaction to an older reply either.
     const last = state.items.findLast(i => i.kind === 'assistant')
-    return isProgressNote(last) ? undefined : last?.key
+    return last?.commentaryOf ? undefined : last?.key
   }, [state.items])
   const reactable = (item: TranscriptItem) =>
-    item.kind === 'assistant' && !isProgressNote(item) && !!item.text.trim() && (!!item.rowId || (!state.running && !state.newestUndrawn && item.key === newestReply))
+    item.kind === 'assistant' && !item.commentaryOf && !!item.text.trim() && (!!item.rowId || (!state.running && !state.newestUndrawn && item.key === newestReply))
   // Each row's key once in this draw, though two items share one (a tool's start Hermes sends again):
   // a key twice leaves a row on the page after it's gone, over the next chat's empty page.
   const drawKey = drawKeys()
@@ -2244,14 +2251,14 @@ export function Transcript({
       onOpenCall={onOpenCall ? stable.openCall : undefined}
       teammates={teammates}
       followedUp={followedUpKeySet.has(item.key)}
-      speed={item.kind === 'assistant' && !isProgressNote(item) && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
-      servedBy={item.kind === 'assistant' && !isProgressNote(item) && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
+      speed={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replySpeedFor(replySpeeds, item, newestReply, state.running) : undefined}
+      servedBy={item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? replyProvidersFor(replySpeeds, item, newestReply, state.running) : undefined}
       repliedTo={repliesToTeammates.get(item.key)}
       inboundAuthor={item.kind === 'user' && item.inbound ? inboundAuthor : undefined}
       onReact={onReact && reactable(item) ? forItem(item.key).react : undefined}
-      onBranch={onBranch && item.kind === 'assistant' && !isProgressNote(item) && !item.streaming ? forItem(item.key).branch : undefined}
+      onBranch={onBranch && item.kind === 'assistant' && !item.commentaryOf && !item.streaming ? forItem(item.key).branch : undefined}
       pinToggle={
-        pins && item.kind === 'assistant' && !isProgressNote(item) && !item.streaming
+        pins && item.kind === 'assistant' && !item.commentaryOf && !item.streaming
           ? { label: pinnedKeys.has(item.key) ? t('Unpin reply') : t('Pin reply'), onSelect: forItem(item.key).pin }
           : undefined
       }
@@ -2299,7 +2306,7 @@ export function Transcript({
       ]
     }
     const item = state.items.find(i => i.key === menu.key)
-    const reply = item && item.kind === 'assistant' && !isProgressNote(item) ? { kind: 'assistant', key: item.key, text: item.text } : null
+    const reply = item && item.kind === 'assistant' && !item.commentaryOf ? { kind: 'assistant', key: item.key, text: item.text } : null
     const pinnedPassage = pins && reply ? pinForPassage(menu.text, reply, pins.list, state.items) : undefined
     return [
       { label: t('Copy'), onSelect: () => void navigator.clipboard.writeText(menu.text) },
@@ -2335,7 +2342,7 @@ export function Transcript({
           ) : null}
           {drawn.map(row =>
             row.type === 'steps' ? (
-              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={state.running && row.items.some(item => runningTurnKeys.has(item.key))} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
+              <StepRun key={drawKey(chatItemKey(row.id))} row={row} live={state.running && (row.worked ? row.items.some(item => runningTurnKeys.has(item.key)) : row.trailing)} expandTools={display.expandTools} openWhileRunning={display.openRunningSteps} openThinking={display.openThinking} thinkingLive={row.items.some(item => runningTurnKeys.has(item.key))} summaries={summaries}>
                 {row.items.map(renderItem)}
               </StepRun>
             ) : row.type === 'reviews' ? (

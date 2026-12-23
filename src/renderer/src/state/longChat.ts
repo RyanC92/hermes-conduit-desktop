@@ -18,7 +18,7 @@
  */
 import { GatewayError } from '../gateway'
 import { t } from '../../../shared/i18n'
-import { attachBoards, fromHistory, isProgressNote, toolAnswers, toolArgs, toolNames, type HistoryRow, type TranscriptItem, type TranscriptState } from './transcript'
+import { attachBoards, fromHistory, toolAnswers, toolArgs, toolNames, type HistoryRow, type TranscriptItem, type TranscriptState } from './transcript'
 
 /** Hermes' refusal of a resume carrying the whole transcript. */
 export const RESUME_TOO_LONG = 4130
@@ -47,7 +47,7 @@ function pagePath(storedId: string, profile: string | undefined, offset: number)
 
 /** Whether the rows draw something of the user's or a reply's, not only tool steps. */
 function hasWords(rows: HistoryRow[]): boolean {
-  return fromHistory(rows).some(item => item.kind === 'user' || (item.kind === 'assistant' && !isProgressNote(item)))
+  return fromHistory(rows).some(item => item.kind === 'user' || (item.kind === 'assistant' && !item.commentaryOf))
 }
 
 /**

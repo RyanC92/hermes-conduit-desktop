@@ -14,7 +14,7 @@ import { WORK, parseWork, workPath } from './work'
 import { answeringIds, unscopedAnswer } from './liveStatus'
 import { firstCharacters } from './petSaid'
 import { storedRow } from './longChat'
-import { fromHistory, isProgressNote } from './transcript'
+import { fromHistory } from './transcript'
 import type { HistoryRow } from './transcript'
 import { lastReplyOf } from './transcriptReads'
 
@@ -75,7 +75,7 @@ export function replyLine(answer: unknown, chatId: string, profile: string, now:
   if (!Array.isArray(rows) || !rows.length) return null
   const stored = (rows as HistoryRow[]).map(storedRow)
   // Unlike an explicit read-last request, a pet announces completed answers only.
-  const reply = lastReplyOf(fromHistory(stored).filter(item => item.kind !== 'assistant' || !isProgressNote(item)))
+  const reply = lastReplyOf(fromHistory(stored).filter(item => item.kind !== 'assistant' || !item.commentaryOf))
   const text = reply ? lastLineOf(reply) : undefined
   if (!text) return null
   let tip = -1

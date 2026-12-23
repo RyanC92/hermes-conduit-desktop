@@ -7,8 +7,6 @@
  * ran, so the chat shows "Message from Atlas" and "Messaged Atlas".
  */
 
-import { isProgressNote } from './transcript'
-
 export interface Inbound {
   /** The name the sender signed with. */
   sender: string
@@ -127,7 +125,7 @@ export function teammateReplies(items: readonly FoldableItem[]): Map<string, str
       answering = null
       const from = inbound(item.text ?? '')
       if (from && !dispatched(items.slice(0, index), [from.handle, from.sender])) answering = from.sender
-    } else if (item.kind === 'assistant' && !isProgressNote(item) && answering && !item.streaming) {
+    } else if (item.kind === 'assistant' && !item.commentaryOf && answering && !item.streaming) {
       replies.set(item.key, answering)
     }
   })
