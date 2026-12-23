@@ -47,6 +47,17 @@ export interface VoiceWords {
   /** Seconds. */
   seconds: number
   words: Promise<string>
+  /** Set by the composer, which leaves who writes the words to the send: Hermes as the message arrives, or an upload of its own. */
+  arrival?: VoiceArrivalWords
+}
+
+export interface VoiceArrivalWords {
+  /** What Hermes heard while it recorded, '' when it wasn't listening. */
+  live: Promise<string>
+  /** Has the recording transcribed, for `words`: a dashboard that doesn't write voice messages out itself. */
+  hear: () => void
+  /** What Hermes wrote as the message arrived, for `words`. */
+  wrote: (words: string) => void
 }
 
 /** What a send takes besides its words and files. */
@@ -105,11 +116,16 @@ export async function transcribe(base64: string, mime: string, profile?: string,
  * else the whole recording uploaded, as the phone's Hermes dictation falls back.
  */
 export async function heardWords(live: Promise<string | null> | undefined, upload: () => Promise<string>, onFinal?: (raw: string) => void): Promise<string> {
-  const words = live ? await live.catch(() => null) : null
-  if (!words) return upload()
+  return (await streamedWords(live, onFinal)) || upload()
+}
+
+/** What Hermes heard while it recorded, with your corrections; '' when it wasn't listening or heard nothing. */
+export async function streamedWords(live: Promise<string | null> | undefined, onFinal?: (raw: string) => void): Promise<string> {
+  const words = (live ? await live.catch(() => null) : null)?.trim()
+  if (!words) return ''
   await vocabularyReady()
-  onFinal?.(words.trim())
-  return applyCorrections(words.trim())
+  onFinal?.(words)
+  return applyCorrections(words)
 }
 
 /** What speech says for a card a reply wrote: that it's there, and what it's called. */

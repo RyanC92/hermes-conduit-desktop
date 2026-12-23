@@ -362,6 +362,9 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'memory.delegateModel', label: t('Delegate model'), page: 'memory', terms: [t('Inherit chat model')] },
     { id: 'memory.pauseDelegation', label: t('Pause delegation'), page: 'memory' },
 
+    // Conduit plugin.
+    { id: 'plugin.updates', label: t('Versions to install'), page: 'plugin', section: t('Plugin updates'), terms: [t('Stable versions only'), t('Every new version')] },
+
     // Capabilities' tabs.
     { id: 'capabilities.skills', label: t('Skills'), page: 'capabilities', terms: [t('Skill Hub'), t('Locked')] },
     { id: 'capabilities.tools', label: t('Tools'), page: 'capabilities', terms: [t('Toolsets')] },

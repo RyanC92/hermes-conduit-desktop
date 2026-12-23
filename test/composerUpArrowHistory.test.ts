@@ -29,7 +29,11 @@ let heldTranscript: Promise<string> | null = null
 
 // Up in the message box (desktop issue 1403): it recalls what was sent while there is text in the box too, once the
 // caret is at the very start, so a multi-line draft still moves through its own lines first.
-const onSend = vi.fn(() => undefined)
+// A voice message's words are asked for by the send, as the chat's does on a dashboard that doesn't write them out itself.
+const onSend = vi.fn((...args: unknown[]) => {
+  ;(args[2] as { voiceWords?: { arrival?: { hear: () => void } } } | undefined)?.voiceWords?.arrival?.hear()
+  return undefined
+})
 let roots: Root[] = []
 // The frame callbacks the box asked for, run by press() once React has drawn the new text, as a frame does.
 let frames: Array<() => void> = []

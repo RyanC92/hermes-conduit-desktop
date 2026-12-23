@@ -13,7 +13,7 @@ import { t } from '@shared/i18n'
 import { LONG_PASTE_CHARACTERS, attachmentLimitBytes, displayName, joinedWithPaste, pastePreview, restagePaste, stagePaste, tooLargeMessage, voiceTooLargeMessage, type StagedAttachment } from '../state/attachments'
 import { stageFile } from '../state/picture'
 import { useRecorder } from '../state/useRecorder'
-import { blobToBase64, durationLabel, heardWords, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
+import { blobToBase64, durationLabel, heardWords, streamedWords, transcribe, voiceFileName, voicePromptText, type SendExtras } from '../state/voice'
 import { looksLikeSlashCommand, sendDidNotGo, suggestCommands, type SlashCommand } from '../state/slash'
 import { INSTRUCTIONS_EVENT, TAP_GUARD_MS, askable, instructionsKey, pauseDelay, suggestionKey, type DraftGuesses, type SuggestionItem } from '../state/predictive'
 import { composerDrafts, draftStoreKey, joinDrafts, sameDraftTab, type ComposerDraft } from '../state/composerDrafts'
@@ -1138,18 +1138,32 @@ export function Composer({
         setNotice(voiceTooLargeMessage())
         return
       }
-      // Words help every model; without them the file still goes, as the phone sends it.
-      const words = heardWords(recording.live, () => transcribe(base64, recording.mime, voice?.profile))
-        .catch(() => '')
-        .then(heard => heard.trim())
+      // Words help every model; without them the file still goes, as the phone sends it. Whether Hermes writes them
+      // as the message arrives or this uploads the recording for them first is the send's to say (useChat.ts).
+      let settle: (heard: string) => void = () => undefined
+      const words = new Promise<string>(resolve => (settle = resolve)).then(heard => heard.trim())
+      const live = streamedWords(recording.live).catch(() => '')
+      let hearing = false
+      const hear = () => {
+        if (hearing) return
+        hearing = true
+        void live
+          .then(heard => heard || transcribe(base64, recording.mime, voice?.profile))
+          .catch(() => '')
+          .then(settle)
+      }
       wordsOut = true
-      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words } })).then(
+      const went = Promise.resolve(onSend(voicePromptText(recording.duration, ''), [file], { voiceWords: { seconds: recording.duration, words, arrival: { live, hear, wrote: settle } } })).then(
         outcome => !sendDidNotGo(outcome),
         error => {
           console.error('[composer] a voice message’s send failed', error)
           return false
         }
       )
+      // A send that ended before anyone heard it has no words coming.
+      void went.then(() => {
+        if (!hearing) settle('')
+      })
       // Its words are noted for recall once heard, and forgotten again if it didn't go, as a typed send's are.
       // One that didn't go comes back to its chat's draft, the recording as its file and what Hermes heard as its
       // words, as a typed send's words and files do: a dashboard switch while Hermes heard it refuses the rest of

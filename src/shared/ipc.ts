@@ -291,6 +291,8 @@ export type RpcOutcome<T = unknown> = { ok: true; result: T } | { ok: false; err
 /** What main of hermes-conduit-notifier holds: nulls when GitHub didn't answer. */
 export interface PluginRelease {
   version: string | null
+  /** channels.yaml's `stable`: the version everyone on Stable versions only goes up to, when it's newer than their build's. */
+  stable: string | null
   changelog: string | null
 }
 

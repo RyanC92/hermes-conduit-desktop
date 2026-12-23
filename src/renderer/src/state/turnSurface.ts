@@ -326,8 +326,43 @@ export function setTurnSurfaceHost(next: string): void {
  * than filed on the Hermes shown now (desktop issue 1589).
  */
 export async function reportTurnSurface(sessionId: string, text: string, input: Input, heard: boolean, madeOn?: string): Promise<TurnSend | null> {
-  if (madeOn && host && madeOn !== host) return null
   const post = madeOn ? shownHostHttp(madeOn) : gateway.http
+  return withTurnSurface(sessionId, text, input, heard, madeOn, async body => {
+    await post('POST', TURN_SURFACE_PATH, body, 5_000)
+  })
+}
+
+/**
+ * The same for a message Hermes sends itself, whose words aren't there yet (voiceArrival.ts): what the report says,
+ * without the words' hash, to hand over with it. `key` names the send in the words' place.
+ */
+export async function turnSurfaceToHandOver(sessionId: string, key: string, input: Input, heard: boolean, madeOn?: string): Promise<{ surface: Record<string, unknown> | null; send: TurnSend | null }> {
+  let surface: Record<string, unknown> | null = null
+  const send = await withTurnSurface(sessionId, key, input, heard, madeOn, async body => {
+    const { session_id: _chat, text_sha256: _words, ...said } = body
+    surface = said
+  })
+  return { surface, send }
+}
+
+/** Whether the dashboard a send was made on has this, by its plugin's own list. */
+export async function pluginServes(capability: string, madeOn?: string): Promise<boolean> {
+  if (!stillShown(madeOn)) return false
+  return (await pluginCapabilities(madeOn || host)).includes(capability) && stillShown(madeOn)
+}
+
+/** Whether the dashboard a send was made on is still the one shown. */
+export const stillShown = (madeOn?: string): boolean => !madeOn || !host || madeOn === host
+
+async function withTurnSurface(
+  sessionId: string,
+  text: string,
+  input: Input,
+  heard: boolean,
+  madeOn: string | undefined,
+  take: (body: Record<string, unknown>) => Promise<void>
+): Promise<TurnSend | null> {
+  if (!stillShown(madeOn)) return null
   // Read now, as the send starts: the chat may show another by the time the plugin's capabilities are in.
   const browser = turnBrowserOf(sessionId)
   const send = browser ? sends.start(sessionId, text) : null
@@ -338,8 +373,7 @@ export async function reportTurnSurface(sessionId: string, text: string, input: 
     const surface = surfaceFor(window.conduit.platform, capabilities)
     if (!surface) return
     const viewing = await viewingFor(browser, capabilities)
-    const body = reportBody(sessionId, await sha256Hex(text), surface, input, heard, viewing, !!browser)
-    await post('POST', TURN_SURFACE_PATH, body, 5_000)
+    await take(reportBody(sessionId, await sha256Hex(text), surface, input, heard, viewing, !!browser))
     // The user's marks went with this message: once Hermes has it they come down and Mark ends, so the page
     // is the bot's to act on. A report that went without them keeps them for the next message.
     if (browser && send) sends.reported(send, marksReported(browser.key, viewing, capabilities))

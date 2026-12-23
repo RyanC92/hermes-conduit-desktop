@@ -54,6 +54,7 @@ import { useVoiceList, withVoice } from './state/voiceList'
 import { setCatalogHost } from './state/modelCatalog'
 import { useTurnSurfaceHost } from './state/useTurnSurfaceHost'
 import { useDashboardProfiles } from './state/useDashboardProfiles'
+import { usePluginChannelSync } from './state/pluginChannel'
 import { setDesktopCardsHost } from './state/desktopCards'
 import { setKanbanHost } from './state/useKanban'
 import { setPictureHost } from './state/gatewayPictures'
@@ -488,6 +489,8 @@ export function App() {
   }, [phase, url]) // eslint-disable-line react-hooks/exhaustive-deps
   // Whether this dashboard's plugin reads ?conduit_profile= for another profile's routes, or an older one keeps ?profile=.
   useDashboardProfiles(phase, url)
+  // Which plugin versions this dashboard and the ones beside it install (Settings > Conduit plugin).
+  usePluginChannelSync(phase, url)
   // A host signed out or removed takes the summaries of its runs of steps, and its saved chat list, with it.
   const hostList = status?.hosts?.map(h => h.url).join('\n')
   useEffect(() => {

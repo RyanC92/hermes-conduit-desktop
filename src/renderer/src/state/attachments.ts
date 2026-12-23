@@ -240,6 +240,8 @@ export type Rpc = <T>(method: string, params: Record<string, unknown>) => Promis
 export interface UploadOutcome {
   /** `@file:` lines for the prompt. */
   references: string[]
+  /** Where each of those files is on Hermes' machine, '' when it didn't say. */
+  paths: string[]
   /** Pictures and clips the session authority staged, which the prompt names in `attachments`. */
   images: { path: string; mime: string }[]
   /** Pictures and clips the dashboard holds for the next message, to take back if the send fails. */
@@ -260,12 +262,14 @@ export async function uploadAttachments(
   /** False for a voice message, whose words the prompt already carries: its audio goes as a file, as Hermes keeps a voice note on speech to text. */
   nativeClips = true
 ): Promise<UploadOutcome> {
-  const outcome: UploadOutcome = { references: [], images: [], heldImagePaths: [] }
+  const outcome: UploadOutcome = { references: [], paths: [], images: [], heldImagePaths: [] }
   const base = (): Record<string, unknown> => (profile ? { session_id: sessionId, profile } : { session_id: sessionId })
   const asFile = async (a: StagedAttachment) => {
-    const result = await rpc<unknown>('file.attach', { ...base(), data_url: `data:${a.mime || 'application/octet-stream'};base64,${a.base64}`, name: a.name, path: '' })
+    const result = await rpc<{ path?: unknown } | null>('file.attach', { ...base(), data_url: `data:${a.mime || 'application/octet-stream'};base64,${a.base64}`, name: a.name, path: '' })
     const ref = fileReference(result)
-    if (ref) outcome.references.push(ref)
+    if (!ref) return
+    outcome.references.push(ref)
+    outcome.paths.push(typeof result?.path === 'string' ? result.path : '')
   }
   try {
     for (const a of attachments) {

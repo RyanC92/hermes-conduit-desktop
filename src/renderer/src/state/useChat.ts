@@ -68,8 +68,9 @@ import {
   sideAgentAnswer
 } from './transcript'
 import type { GatewayEventMessage } from '../../../shared/ipc'
-import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type StagedAttachment } from './attachments'
+import { promptText, releaseHeldImages, titlePreview, uploadAttachments, type StagedAttachment, type UploadOutcome } from './attachments'
 import { voicePromptText, type SendExtras } from './voice'
+import { VOICE_MESSAGES_CAPABILITY, sendOnArrival, tookWordsAlone, wordsOf } from './voiceArrival'
 import type { Attachment } from './text'
 import { mcpReloadFailure, reloadAsked, reloadMcp, reloadSkills } from './reload'
 import { rewindChat, undoChat, undoCount, undoTarget } from './undo'
@@ -79,7 +80,7 @@ import { composerSlash, helpText, parseSlashCommand, parseSlashResult, wantsDisp
 import { t } from '../../../shared/i18n'
 import { lostRows, queueFrom, refusalMeansSettled, resendWords, type QueuedPrompt } from './chatQueue'
 import { forwardedRow, type LiveWork } from './liveWork'
-import { discardTurnSurface, reportTurnSurface, turnSurfaceNotSent, turnSurfaceSent, type TurnSend } from './turnSurface'
+import { discardTurnSurface, pluginServes, reportTurnSurface, stillShown, turnSurfaceNotSent, turnSurfaceSent, turnSurfaceToHandOver, type TurnSend } from './turnSurface'
 import { readsRepliesAloud } from './readAloud'
 import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick, moveChat } from './chatActions'
@@ -1491,6 +1492,57 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           const waiting = openConnection(transcriptRef.current)
           if (waiting && waiting.sessionId === into) await respondConnection(waiting, [], true).catch(() => undefined)
         }
+        const upload = () =>
+          uploadAttachments(sendRpc, sid!, profile, sessionAuthority, attachments, !options.voiceWords).catch(e => {
+            throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
+          })
+        let uploaded: UploadOutcome | null = null
+        const turnAhead = () =>
+          transcriptRef.current.running ||
+          transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
+          queueRef.current.some(row => row.status === 'started' || row.starting) ||
+          lostRows(queueRef.current).length > 0
+        // A voice message goes up once, and Hermes writes its words and sends it (voiceArrival.ts): this computer may
+        // sleep, or show another chat, by then. Words Hermes heard live are here already and go as they are. A
+        // dashboard that can't, and a message Hermes didn't send, get it as before, the recording already there.
+        const arrival = options.voiceWords?.arrival
+        if (options.voiceWords && arrival) {
+          const onArrival = !options.takeOver && !lostRows(queueRef.current).length && (await pluginServes(VOICE_MESSAGES_CAPABILITY, host))
+          if (onArrival && !(await arrival.live)) {
+            const mode = options.busyMode ?? profileBusyMode(path => sendHttp('GET', path), profile)
+            uploaded = await upload()
+            const [ref, path] = [uploaded.references[0], uploaded.paths[0]]
+            if (ref && path) {
+              await continueConnection(sid)
+              const id = `voice-${uuid()}`
+              const { surface, send: marks } = await turnSurfaceToHandOver(sid, id, 'typed', readsRepliesAloud(), host)
+              const arrived = await sendOnArrival(
+                { id, sessionId: sid, path, ref, seconds: options.voiceWords.seconds, busy: await mode, surface },
+                { http: sendHttp, profile, reachable: () => stillShown(host) }
+              ).catch(e => {
+                turnSurfaceNotSent(sid!, id, marks)
+                throw e
+              })
+              if (arrived) {
+                turnSurfaceSent(sid, id, marks)
+                setTakeover(null)
+                if (arrived === 'left') return createdStoredId
+                arrival.wrote(wordsOf(arrived))
+                if (tookWordsAlone(arrived)) {
+                  dispatch({ type: 'retext', key, text: arrived.text, attachments: [] })
+                  dispatch({ type: 'corrected', key, steer: arrived.status === 'steered' })
+                  return createdStoredId
+                }
+                const ahead = sessionAuthority && turnAhead()
+                dispatch({ type: 'retext', key, text: arrived.text })
+                if (ahead && arrived.admission) dispatch({ type: 'held', key, admission: arrived.admission })
+                return createdStoredId
+              }
+              turnSurfaceNotSent(sid, id, marks)
+            }
+          }
+          arrival.hear()
+        }
         // A voice message into a running reply goes by During a response, as typed words do (hermes-conduit 5246):
         // Steer and Interrupt take text alone, so the words go without the audio. With Queue, with nothing heard, or
         // where the reply can't take it, the recording goes as a turn of its own below.
@@ -1511,11 +1563,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
             replyEnded = taken === 'interrupted' || taken === 'idle'
           }
         }
-        const uploaded = attachments.length
-          ? await uploadAttachments(sendRpc, sid, profile, sessionAuthority, attachments, !options.voiceWords).catch(e => {
-              throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
-            })
-          : null
+        if (attachments.length) uploaded ??= await upload()
         held = uploaded?.heldImagePaths ?? []
         // A voice message is bound to this chat's session from here, so the words still being transcribed follow it here
         // whichever chat is shown when they come (a voice message once landed in the chat switched to meanwhile).
@@ -1525,12 +1573,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           words = voicePromptText(options.voiceWords.seconds, heard)
           dispatch({ type: 'retext', key, text: words })
           // A turn may have started there while Hermes transcribed it: Hermes queues it behind that turn.
-          joinsRunningTurn =
-            !replyEnded &&
-            (transcriptRef.current.running ||
-              transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
-              queueRef.current.some(row => row.status === 'started' || row.starting) ||
-              lostRows(queueRef.current).length > 0)
+          joinsRunningTurn = !replyEnded && turnAhead()
         }
         const params: Record<string, unknown> = { session_id: sid, text: promptText(words, uploaded?.references ?? []) }
         if (profile) params.profile = profile

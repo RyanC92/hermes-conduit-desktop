@@ -6,6 +6,8 @@ import {
   REPOSITORY,
   STEP_COUNT,
   canUpdateHere,
+  heldVersion,
+  offeredVersion,
   parseChangelog,
   releaseNotes,
   restartPending,
@@ -36,6 +38,8 @@ import {
   type HostPluginRow
 } from '../state/otherHostsPluginUpdate'
 import type { KeptHost } from '@shared/ipc'
+import { onChannelTold, pickChannelHere, shownChannel, type ChannelChoice } from '../state/pluginChannel'
+import { Select } from './Select'
 import { SettingsBack } from './SettingsBack'
 
 function featureTitle(id: string): string {
@@ -110,7 +114,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
   useMouseBack(onBack)
   const [status, setStatus] = useState<PluginStatus>({ state: 'unknown' })
   const [checking, setChecking] = useState(true)
-  const [release, setRelease] = useState<PluginRelease>({ version: null, changelog: null })
+  const [release, setRelease] = useState<PluginRelease>({ version: null, stable: null, changelog: null })
   const [confirming, setConfirming] = useState(false)
   const [showsCommands, setShowsCommands] = useState(false)
   const [, tick] = useState(0)
@@ -135,6 +139,8 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
       .then(setRelease)
       .catch(() => undefined)
   }, [refresh])
+  // Told which versions to install: what it keeps now decides what's on offer.
+  useEffect(() => onChannelTold(host => void (host === own && refresh())), [own, refresh])
   useEffect(() => {
     if (current.phase !== 'updating') return
     const timer = setInterval(() => tick(n => n + 1), 1000)
@@ -150,7 +156,10 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
     if (status.state === 'missing' || current.phase === 'failed') setShowsCommands(true)
   }, [status.state, current.phase])
 
+  // The newest one, and what an update brings here: a host on Stable versions only stays on its own.
   const latest = release.version
+  const offered = offeredVersion(status, latest)
+  const update = (acceptScan = false) => void runUpdate(() => void refresh(), acceptScan, latest, undefined, heldVersion(status))
   useEffect(() => {
     // A finished outcome a later report settles goes, its own and one brought home, as the phone's do (hermes-conduit#3477).
     if (status.state !== 'reported') return
@@ -162,7 +171,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
   const managed = status.state === 'reported' && status.managedBy !== null
   const running = runningVersion(status)
   const notes =
-    available && latest ? releaseNotes(parseChangelog(release.changelog), running ?? (status.state === 'reported' ? status.version : null), latest) : null
+    available && offered ? releaseNotes(parseChangelog(release.changelog), running ?? (status.state === 'reported' ? status.version : null), offered) : null
   const canUpdate = canUpdateHere(status)
   const showsAction = current.phase !== 'updating' && !farBusy && (available || restart)
 
@@ -171,7 +180,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
       return checking ? t("Checking this dashboard's notifier…") : t("Couldn't reach this dashboard's notifier. Open this page again to retry.")
     if (status.state === 'missing')
       return t("Missing or out of date on this dashboard's host, so features like taking chats over from Hermes Desktop won't work.")
-    if (available && latest) return t('Version {version} is available.', { version: latest })
+    if (available && offered) return t('Version {version} is available.', { version: offered })
     if (restart) return t('The new plugin is on the host. Hermes needs a restart to use it.')
     if (managed)
       return status.managedBy ? t('{name} keeps the plugin up to date.', { name: status.managedBy }) : t("This dashboard's host keeps the plugin up to date.")
@@ -255,7 +264,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
                     className="primary"
                     onClick={() => {
                       setConfirming(false)
-                      void runUpdate(() => void refresh(), false, latest)
+                      update()
                     }}
                   >
                     {managed || (restart && !available) ? t('Restart Hermes') : t('Update and Restart Hermes')}
@@ -264,7 +273,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
               </div>
             ) : (
               <button className="primary" disabled={!canUpdate} onClick={() => setConfirming(true)}>
-                {restart && !available ? t('Finish Update') : t('Update to {version}', { version: latest ?? '' })}
+                {restart && !available ? t('Finish Update') : t('Update to {version}', { version: offered ?? '' })}
               </button>
             )}
             {!canUpdate ? <p className="meta">{t('Update Hermes, or run the commands under Do it manually.')}</p> : null}
@@ -274,7 +283,7 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
           state={current}
           capabilities={status.state === 'reported' ? status.capabilities : null}
           onDismiss={() => setUpdate({ phase: 'idle' })}
-          onAcceptScan={canUpdate ? () => void runUpdate(() => void refresh(), true, latest) : null}
+          onAcceptScan={canUpdate ? () => update(true) : null}
         />
         {farHere && farHere.update.phase !== 'idle' ? (
           <UpdateRow
@@ -291,8 +300,10 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
       <OtherDashboards
         latest={latest}
         thisNeedsUpdate={canUpdate && current.phase !== 'updating' && !farBusy && current.phase !== 'scanHeld' && (available || restart)}
-        onUpdateThis={() => void runUpdate(() => void refresh(), false, latest)}
+        onUpdateThis={() => update()}
       />
+
+      <PluginUpdates status={status} managed={managed} />
 
       {status.state === 'reported' ? (
         <section className="pset-section">
@@ -332,6 +343,44 @@ export function ConduitPluginPage({ onBack }: { onBack: () => void }) {
         </section>
       ) : null}
     </div>
+  )
+}
+
+/** Which versions this Hermes installs, the phone's Update notices without its notices, which this app doesn't have (state/pluginChannel.ts). */
+function PluginUpdates({ status, managed }: { status: PluginStatus; managed: boolean }) {
+  // What was picked here, until the plugin says what it keeps.
+  const [picked, setPicked] = useState<ChannelChoice | null>(null)
+  useEffect(() => setPicked(null), [status])
+  const held = heldVersion(status)
+  const channel = status.state === 'reported' ? status.channel?.channel : null
+  const shown = picked ?? shownChannel(status)
+  return (
+    <section className="pset-section">
+      <h2>{t('Plugin updates')}</h2>
+      <div className="pset-row">
+        <span data-setting="plugin.updates">{t('Versions to install')}</span>
+        <Select
+          value={shown}
+          onChange={next => {
+            setPicked(next as ChannelChoice)
+            pickChannelHere(next as ChannelChoice)
+          }}
+          aria-label={t('Versions to install')}
+        >
+          <option value="stable">{t('Stable versions only')}</option>
+          <option value="latest">{t('Every new version')}</option>
+        </Select>
+      </div>
+      {status.state !== 'unknown' && <p className="meta">
+        {managed
+          ? t("This dashboard's host keeps the plugin up to date, so this choice is for your other dashboards.")
+          : held
+            ? t("On this dashboard, Hermes' own nightly plugin update stops at {version} until you update Conduit.", { version: held })
+            : channel === 'latest' || shown === 'latest'
+              ? t("On this dashboard, Hermes' own nightly plugin update brings the newest version.")
+              : t("Stable versions only stays on the plugin version that came with your Conduit. This dashboard's plugin needs one update first; until then Hermes installs the newest.")}
+      </p>}
+    </section>
   )
 }
 
@@ -460,6 +509,7 @@ function OtherDashboards({ latest, thisNeedsUpdate, onUpdateThis }: { latest: st
     // Asked on every visit, and as each one connects; a run going reads it when it ends.
     for (const host of liveKey ? liveKey.split('\n') : []) if (!hostUpdateRunning(host)) void readHostPlugin(host, latest)
   }, [liveKey, latest])
+  useEffect(() => onChannelTold(host => void (host !== own && !hostUpdateRunning(host) && readHostPlugin(host, latest))), [own, latest])
   const keptKey = kept.map(h => h.url).join('\n')
   // The one on screen keeps a row it brought home (a run started before the switch).
   useEffect(() => forgetHostPluginRows([...(keptKey ? keptKey.split('\n') : []), own]), [keptKey, own])
@@ -530,6 +580,7 @@ function OtherDashboardRow({ host, row, latest }: { host: KeptHost; row: HostPlu
   const status = row?.status ?? { state: 'unknown' as const }
   const update = row?.update ?? { phase: 'idle' as const }
   const available = updateAvailable(status, latest)
+  const offered = offeredVersion(status, latest)
   const restart = restartPending(status)
   const running = runningVersion(status)
   const canUpdate = host.state === 'live' && canUpdateHere(status)
@@ -542,7 +593,7 @@ function OtherDashboardRow({ host, row, latest }: { host: KeptHost; row: HostPlu
     if (host.state !== 'live') return keptStateLabel(host.state)
     if (status.state === 'unknown') return row?.checking ? t("Checking this dashboard's notifier…") : t("Couldn't reach this dashboard's notifier.")
     if (status.state === 'missing') return t('Missing or out of date on this host. Open this dashboard to install it.')
-    if (available && latest) return t('Version {version} is available.', { version: latest })
+    if (available && offered) return t('Version {version} is available.', { version: offered })
     if (restart) return t('The new plugin is on the host. Hermes needs a restart to use it.')
     if (status.managedBy !== null)
       return status.managedBy ? t('{name} keeps the plugin up to date.', { name: status.managedBy }) : t("This dashboard's host keeps the plugin up to date.")
@@ -592,7 +643,7 @@ function OtherDashboardRow({ host, row, latest }: { host: KeptHost; row: HostPlu
           </div>
         ) : (
           <button className="secondary" disabled={!canUpdate} onClick={() => setConfirming(true)}>
-            {restart && !available ? t('Finish Update') : t('Update to {version}', { version: latest ?? '' })}
+            {restart && !available ? t('Finish Update') : t('Update to {version}', { version: offered ?? '' })}
           </button>
         )
       ) : null}

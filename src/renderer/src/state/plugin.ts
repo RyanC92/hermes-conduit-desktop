@@ -10,10 +10,25 @@ import { t } from '../../../shared/i18n'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/capabilities'
 export const SELF_UPDATE_PATH = '/api/plugins/conduit_push/self/update'
+export const CHANNEL_PATH = '/api/plugins/conduit_push/self/channel'
 export const SELF_UPDATE = 'self-update'
 export const REPOSITORY = 'kaishi00/hermes-conduit-notifier'
 /** How long Conduit follows an update the host runs, as the phone does. */
 export const HOST_FOLLOW_LIMIT_MS = 900_000
+
+/**
+ * Which plugin versions a dashboard's Hermes installs, as its plugin keeps it (`update_channel`, plugin 0.340+): on
+ * stable it stays on that version, its own nightly update included. `channel` is null until a Conduit tells it.
+ */
+export type PluginChannel = { channel: null } | { channel: 'latest' } | { channel: 'stable'; version: string }
+
+export function pluginChannel(report: unknown): PluginChannel | null {
+  if (!report || typeof report !== 'object') return null
+  const { channel, version } = report as Record<string, unknown>
+  if (channel === null || channel === undefined) return { channel: null }
+  if (channel === 'latest') return { channel }
+  return channel === 'stable' && typeof version === 'string' && version ? { channel, version } : null
+}
 
 export type PluginStatus =
   | { state: 'unknown' }
@@ -30,6 +45,8 @@ export type PluginStatus =
       /** Who keeps it up to date, when the host does: '' when it doesn't say. */
       managedBy: string | null
       degraded: string[]
+      /** Left out when the plugin doesn't keep one: an update there brings the newest. */
+      channel?: PluginChannel
     }
 
 export function pluginStatus(body: unknown): PluginStatus {
@@ -46,7 +63,8 @@ export function pluginStatus(body: unknown): PluginStatus {
     // Hermes' own managed mode says `managed` with no name (notifier#1474):
     // still managed, named by nobody, as the phone reads it (issue 1812).
     managedBy: typeof json.managed_by === 'string' ? json.managed_by.trim() : json.managed === true ? '' : null,
-    degraded: list(json.degraded)
+    degraded: list(json.degraded),
+    channel: pluginChannel(json.update_channel) ?? undefined
   }
 }
 
@@ -99,10 +117,18 @@ export function isOlder(version: string | null | undefined, than: string): boole
   return false
 }
 
-/** A newer plugin is on main, and the host doesn't keep its own up to date. */
+/** The stable version a host stays on, or null. */
+export const heldVersion = (status: PluginStatus): string | null =>
+  status.state === 'reported' && status.channel?.channel === 'stable' ? status.channel.version : null
+
+/** The version an update brings: the stable one on a host that stays on it, else `latest`, the one on main. */
+export const offeredVersion = (status: PluginStatus, latest: string | null): string | null => heldVersion(status) ?? latest
+
+/** A newer plugin than the host's is on offer (`offeredVersion`), and the host doesn't keep its own up to date. */
 export function updateAvailable(status: PluginStatus, latest: string | null): boolean {
-  if (status.state !== 'reported' || status.managedBy !== null || !latest) return false
-  return isOlder(status.restartNeeded ? status.version : (runningVersion(status) ?? status.version), latest)
+  const offered = offeredVersion(status, latest)
+  if (status.state !== 'reported' || status.managedBy !== null || !offered) return false
+  return isOlder(status.restartNeeded ? status.version : (runningVersion(status) ?? status.version), offered)
 }
 
 export const restartPending = (status: PluginStatus) => status.state === 'reported' && status.restartNeeded
@@ -189,8 +215,14 @@ export type UpdateState =
 export const STEP_COUNT = 4
 export const stepNumber = (step: UpdateStep) => (step === 'downloading' ? 1 : step === 'restartingGateway' || step === 'draining' ? 2 : 3)
 
-/** The host's update route; accepting a held scan adds `force`, which only Hermes' pull reads. */
-export const selfUpdatePath = (acceptScan = false) => (acceptScan ? `${SELF_UPDATE_PATH}?force=true` : SELF_UPDATE_PATH)
+/**
+ * The host's update route; accepting a held scan adds `force`, which only Hermes' pull reads. `version` is the one to
+ * go up to, on a host that stays on the stable one; without it the update brings the newest.
+ */
+export function selfUpdatePath(acceptScan = false, version: string | null = null): string {
+  const query = [acceptScan ? 'force=true' : null, version ? `version=${encodeURIComponent(version)}` : null].filter(Boolean).join('&')
+  return query ? `${SELF_UPDATE_PATH}?${query}` : SELF_UPDATE_PATH
+}
 
 /** One scan finding as a line: "high · exec · tools/run.py:12: runs a subprocess", as the phone shows it. */
 function scanFindingLine(finding: unknown): string {
@@ -321,7 +353,8 @@ export function outcomeAfterStall(
   if (state && ours) return state
   // Versions alone: a host that manages its plugin never offers an update, but still runs one.
   const running = runningVersion(status)
-  if (status.state === 'reported' && !status.restartNeeded && latest && running && !isOlder(running, latest))
+  const offered = offeredVersion(status, latest)
+  if (status.state === 'reported' && !status.restartNeeded && offered && running && !isOlder(running, offered))
     return { phase: 'updated', version: running }
   return { phase: 'failed', detail: stalledDetail }
 }
