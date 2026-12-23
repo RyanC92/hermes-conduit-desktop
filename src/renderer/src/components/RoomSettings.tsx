@@ -167,6 +167,34 @@ function modeCaption(draft: RoomContext): string {
   }
 }
 
+const LEAD_PUSHES = '/api/plugins/conduit_push/rooms/pushes'
+
+/**
+ * Whether only the lead's replies in the room notify (`/rooms/pushes`, notifier issue 1899), as the room has it and as
+ * picked here; null until the plugin answers, and on one without the setting. The plugin decides each reply's quiet
+ * once, for the phone's push and this app's own notification alike.
+ */
+function useLeadPushes(roomId: string, routes: boolean) {
+  const [kept, setKept] = useState<boolean | null>(null)
+  const [picked, setPicked] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!routes) return
+    let live = true
+    gateway
+      .http<{ lead_only?: unknown }>('GET', `${LEAD_PUSHES}?room_id=${encodeURIComponent(roomId)}`)
+      .then(raw => {
+        if (!live || typeof raw?.lead_only !== 'boolean') return
+        setKept(raw.lead_only)
+        setPicked(raw.lead_only)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [roomId, routes])
+  return { kept, picked, setPicked }
+}
+
 /**
  * A hosted room's Group Settings, after the phone's sheet: its purpose,
  * shared notes, and where the host routes, who answers a message that names
@@ -223,20 +251,26 @@ export function RoomSettings({
   const purposeTooLong = draft.purpose.trim().length > MAX_PURPOSE_CHARACTERS
   const notesTooLong = new TextEncoder().encode(draft.notes).length > MAX_NOTES_BYTES
   const leadMissing = draft.routing === 'lead' && !draft.newerRouting && !room.members.some(m => m.memberId === draft.leadMemberId)
-  const edited =
+  const leadPushes = useLeadPushes(room.roomId, modes.includes('lead'))
+  // A lead on another Hermes sends no notifications here, so the plugin keeps every member's.
+  const lead = room.members.find(m => m.memberId === draft.leadMemberId)
+  const offersLeadPushes = leadPushes.picked !== null && draft.routing === 'lead' && !draft.newerRouting && !!lead && !lead.peer
+  const leadPushesEdited = offersLeadPushes && leadPushes.picked !== leadPushes.kept
+  const contextEdited =
     draft.purpose !== context.purpose ||
     draft.notes !== context.notes ||
     draft.routing !== context.routing ||
     draft.leadMemberId !== context.leadMemberId ||
     draft.newerRouting !== context.newerRouting
-  const canSave = edited && !saving && !purposeTooLong && !notesTooLong && !leadMissing
+  const canSave = (contextEdited || leadPushesEdited) && !saving && !purposeTooLong && !notesTooLong && !leadMissing
 
   async function save() {
     if (!canSave) return
     setSaving(true)
     setError(null)
     try {
-      await onSave(contextSave(draft, context))
+      if (contextEdited) await onSave(contextSave(draft, context))
+      if (leadPushesEdited) await gateway.http('PUT', LEAD_PUSHES, { room_id: room.roomId, lead_only: leadPushes.picked })
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -345,6 +379,17 @@ export function RoomSettings({
                     </label>
                   ))}
                 </div>
+                {offersLeadPushes ? (
+                  <>
+                    <label className="room-mode">
+                      <input type="checkbox" checked={leadPushes.picked === true} onChange={e => leadPushes.setPicked(e.target.checked)} />
+                      <span>{t("Notify me only of the lead's replies")}</span>
+                    </label>
+                    <p className="meta">
+                      {t("The other members' replies stay in the room. Their approvals, questions and failed turns still notify you.")}
+                    </p>
+                  </>
+                ) : null}
               </>
             ) : null}
           </>

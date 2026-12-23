@@ -21,6 +21,7 @@ import { Icon } from './icons'
 import { SESSION_LINK, sessionInLink } from '../state/workLinks'
 import { pagedPictureAddress } from '../state/chatPictures'
 import { WorkLinks } from './WorkLinkCard'
+import { isAppLink } from '@shared/appLinks'
 import { locale, t } from '@shared/i18n'
 
 // A single newline is a line break, as replies are written for chat, not for a page.
@@ -430,6 +431,9 @@ function ReplyLink({ href, children, node }: { href?: string; children?: ReactNo
 
 // Links to chats stay links, a file on the host keeps its address (`file:///…`), anything else as react-markdown allows it.
 const urlTransform = (url: string) => (url.startsWith(SESSION_LINK) || replyFilePath(url) !== null ? url : defaultUrlTransform(url))
+// A reply's phone and message links, and a link to another app (`obsidian://…`), which asks before it opens
+// (desktop issue 2257): a link's address only, and never in an outside sender's text.
+const replyUrlTransform = (url: string, key: string) => (key === 'href' && (/^(tel|sms):/i.test(url) || isAppLink(url)) ? url : urlTransform(url))
 
 // Made once, so each element keeps its component across renders: a streaming
 // reply redraws its last block, and a fresh renderer would remount its Copy button.
@@ -529,7 +533,7 @@ export const Markdown = memo(function Markdown({ text, sent = false }: { text: s
     <ReactMarkdown
       remarkPlugins={sent ? sentPlugins : plugins}
       rehypePlugins={rehypePlugins}
-      urlTransform={urlTransform}
+      urlTransform={sent ? urlTransform : replyUrlTransform}
       components={sent ? sentComponents : components}
     >
       {withMathMarked(withFoldsApart(text))}

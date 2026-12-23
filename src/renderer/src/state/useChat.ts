@@ -87,7 +87,7 @@ import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunni
 import { isMissingMethod } from './missingMethod'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
-import { sendIntoRunningTurn } from './busyMode'
+import { profileBusyMode, sendIntoRunningTurn } from './busyMode'
 import { turnControl } from './turnControl'
 import { refusesUnknownParam } from './unknownParam'
 import {
@@ -112,7 +112,7 @@ type Action =
   | { type: 'event'; event: { type: string; payload?: unknown } }
   | { type: 'pending'; text: string; attachments?: Attachment[]; key?: string }
   /** A pending message's words, known now: a voice message's transcript. */
-  | { type: 'retext'; key: string; text: string }
+  | { type: 'retext'; key: string; text: string; attachments?: Attachment[] }
   /** The queue took a send behind the running turn, or a dock action settled one. */
   | { type: 'held'; key: string; admission: string }
   | { type: 'liveIdle' }
@@ -330,7 +330,7 @@ function reducer(state: TranscriptState, action: Action): TranscriptState {
     case 'pending':
       return addPendingUser(state, action.text, action.attachments, action.key)
     case 'retext':
-      return retextPendingUser(state, action.key, action.text)
+      return retextPendingUser(state, action.key, action.text, action.attachments)
     case 'held':
       return holdSent(state, action.key, action.admission)
     case 'released':
@@ -1486,6 +1486,31 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           sid = made.sid
           createdStoredId = made.storedId
         }
+        // A message sent while a connection card waits continues it first, as in Hermes Desktop, so the message doesn't wait behind it.
+        const continueConnection = async (into: string) => {
+          const waiting = openConnection(transcriptRef.current)
+          if (waiting && waiting.sessionId === into) await respondConnection(waiting, [], true).catch(() => undefined)
+        }
+        // A voice message into a running reply goes by During a response, as typed words do (hermes-conduit 5246):
+        // Steer and Interrupt take text alone, so the words go without the audio. With Queue, with nothing heard, or
+        // where the reply can't take it, the recording goes as a turn of its own below.
+        let replyEnded = false
+        if (options.voiceWords && hadInFlightTurn && !createdStoredId && !lostRows(queueRef.current).length) {
+          const read = (path: string) => sendHttp('GET', path)
+          const mode = options.busyMode ?? (await profileBusyMode(read, profile))
+          const heard = mode === 'queue' ? '' : (await options.voiceWords.words.catch(() => '')).trim()
+          if (heard) {
+            await continueConnection(sid)
+            const taken = await sendIntoRunningTurn(sendRpc, read, sid, heard, profile, mode, sessionAuthority)
+            if (taken === 'steer' || taken === 'redirect' || taken === 'stopped') {
+              dispatch({ type: 'retext', key, text: heard, attachments: [] })
+              dispatch({ type: 'corrected', key, steer: taken === 'steer' })
+              setTakeover(null)
+              return null
+            }
+            replyEnded = taken === 'interrupted' || taken === 'idle'
+          }
+        }
         const uploaded = attachments.length
           ? await uploadAttachments(sendRpc, sid, profile, sessionAuthority, attachments, !options.voiceWords).catch(e => {
               throw new Error(t('Attachment failed: {reason}', { reason: e instanceof Error ? e.message : String(e) }))
@@ -1501,18 +1526,17 @@ export function useChat(storedId: string | null, profile: string | undefined, se
           dispatch({ type: 'retext', key, text: words })
           // A turn may have started there while Hermes transcribed it: Hermes queues it behind that turn.
           joinsRunningTurn =
-            transcriptRef.current.running ||
-            transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
-            queueRef.current.some(row => row.status === 'started' || row.starting) ||
-            lostRows(queueRef.current).length > 0
+            !replyEnded &&
+            (transcriptRef.current.running ||
+              transcriptRef.current.items.some(item => item.kind === 'user' && item.pending && item.key !== key) ||
+              queueRef.current.some(row => row.status === 'started' || row.starting) ||
+              lostRows(queueRef.current).length > 0)
         }
         const params: Record<string, unknown> = { session_id: sid, text: promptText(words, uploaded?.references ?? []) }
         if (profile) params.profile = profile
         if (sessionAuthority) params.submission_id = uuid()
         if (uploaded?.images.length) params.attachments = uploaded.images
-        // A message sent while a connection card waits continues it first, as in Hermes Desktop, so the message doesn't wait behind it.
-        const waiting = openConnection(transcriptRef.current)
-        if (waiting && waiting.sessionId === sid) await respondConnection(waiting, [], true).catch(() => undefined)
+        await continueConnection(sid)
         // Into a running turn on the Webapp, the chat's busy mode decides (busyMode.ts): the Webapp queues every
         // send, and `hermes dashboard` applies the mode to the send itself (except explicit /steer or /queue overrides).
         // Files always wait their turn.

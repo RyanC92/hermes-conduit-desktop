@@ -1105,12 +1105,9 @@ export function Composer({
   /**
    * The recording as a voice message: the audio as a file, and what Hermes heard as the prompt. It goes to this chat as
    * Send is clicked, with the words following once Hermes has heard them, so a chat opened meanwhile never gets it.
+   * With a reply running, During a response decides, as for typed words (useChat.ts send).
    */
   async function sendVoice() {
-    if (running) {
-      setNotice(t('Voice messages send once the reply has finished.'))
-      return
-    }
     const recording = await recorder.stop()
     if (!recording) return
     setTranscribing(true)

@@ -1,20 +1,24 @@
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import {
   KINDS,
   LOCAL,
+  canEdit,
   draftRequest,
   emptyDraft,
   itemDetails,
+  itemDraft,
   kindTitle,
   sourceCaption,
   sourceStatus,
+  updateParams,
   vaultItems,
   vaultSources,
   type VaultDraft,
   type VaultItem,
+  type VaultRequest,
   type VaultSource
 } from '../state/vault'
 import { Icon } from './icons'
@@ -52,6 +56,8 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
   const [noVault, setNoVault] = useState(false)
   const [busy, setBusy] = useState<Set<string>>(new Set())
   const [adding, setAdding] = useState(false)
+  /** The item whose Edit form is open, as it was listed when it opened. */
+  const [editing, setEditing] = useState<VaultItem | null>(null)
   const [unlocking, setUnlocking] = useState<VaultSource | null>(null)
   const reads = useRef(0)
 
@@ -119,6 +125,20 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
     void run(item.id, () => call('vault.remove', { id: item.id }))
   }
 
+  const save = async (item: VaultItem, request: VaultRequest) => {
+    try {
+      await call('vault.update', updateParams(item, request))
+    } catch (e) {
+      // A vault from before Hermes 1.0 lists, adds and removes, but doesn't edit.
+      if (unsupported(e)) throw new Error(t("This Hermes can't edit saved items yet. Update Hermes, or remove this one and add it again."))
+      // It may have changed or gone since the form opened: the list shows it as it is now.
+      void reload()
+      throw e
+    }
+    setEditing(null)
+    await reload()
+  }
+
   const profileName = bots.find(b => b.name === profile)?.title ?? profile
   const managers = sources.filter(s => s.name !== LOCAL)
 
@@ -129,7 +149,11 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
         <h1>{t('Passwords & logins')}</h1>
         <span className="spacer" />
         {bots.length > 1 ? (
-          <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => setProfile(picked)}>
+          <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => {
+              setEditing(null)
+              setProfile(picked)
+            }}
+          >
             {bots.map(bot => (
               <option key={bot.name} value={bot.name}>
                 {bot.title}
@@ -159,26 +183,44 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
               </p>
             ) : null}
             {items.map(item => (
-              <div key={item.id} className="vault-item">
-                <Icon name={item.kind === 'payment' ? 'file' : item.kind === 'address' ? 'pin' : 'link'} />
-                <div className="vault-item-text">
-                  <span>
-                    <strong>{item.label}</strong>
-                    {item.hasOTP ? <span className="vault-badge">{t('2FA codes')}</span> : null}
-                  </span>
-                  <span className="meta">{itemDetails(item, sources)}</span>
+              <Fragment key={item.id}>
+                <div className="vault-item">
+                  <Icon name={item.kind === 'payment' ? 'file' : item.kind === 'address' ? 'pin' : 'link'} />
+                  <div className="vault-item-text">
+                    <span>
+                      <strong>{item.label}</strong>
+                      {item.hasOTP ? <span className="vault-badge">{t('2FA codes')}</span> : null}
+                    </span>
+                    <span className="meta">{itemDetails(item, sources)}</span>
+                  </div>
+                  {canEdit(item) ? (
+                    <button
+                      className="link"
+                      disabled={busy.has(item.id) || editing?.id === item.id}
+                      aria-label={t('Edit {name}', { name: item.label })}
+                      onClick={() => {
+                        setAdding(false)
+                        setEditing(item)
+                      }}
+                    >
+                      {t('Edit')}
+                    </button>
+                  ) : null}
+                  {item.source === LOCAL ? (
+                    <button
+                      className="link danger"
+                      disabled={busy.has(item.id)}
+                      aria-label={t('Remove {name}', { name: item.label })}
+                      onClick={() => remove(item)}
+                    >
+                      {t('Remove')}
+                    </button>
+                  ) : null}
                 </div>
-                {item.source === LOCAL ? (
-                  <button
-                    className="link danger"
-                    disabled={busy.has(item.id)}
-                    aria-label={t('Remove {name}', { name: item.label })}
-                    onClick={() => remove(item)}
-                  >
-                    {t('Remove')}
-                  </button>
+                {editing?.id === item.id ? (
+                  <ItemForm item={editing} onCancel={() => setEditing(null)} onSave={request => save(editing, request)} />
                 ) : null}
-              </div>
+              </Fragment>
             ))}
           </>
         ) : !loading && error ? null : (
@@ -191,12 +233,16 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
           </button>
         ) : null}
         {items && !adding ? (
-          <button className="secondary" onClick={() => setAdding(true)}>
+          <button className="secondary" onClick={() => {
+              setEditing(null)
+              setAdding(true)
+            }}
+          >
             {t('Add a login, card or address')}
           </button>
         ) : null}
         {adding ? (
-          <AddForm
+          <ItemForm
             onCancel={() => setAdding(false)}
             onSave={async request => {
               await call('vault.add', {
@@ -272,15 +318,12 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
   )
 }
 
-/** The Add form, after the phone's VaultItemAddSheet. Its fields live only here and go once onto the socket. */
-function AddForm({
-  onCancel,
-  onSave
-}: {
-  onCancel: () => void
-  onSave: (request: { kind: string; label: string; origin: string | null; secret: Record<string, string> }) => Promise<void>
-}) {
-  const [draft, setDraft] = useState<VaultDraft>(emptyDraft)
+/**
+ * The Add and Edit forms, after the phone's VaultItemSheet. Their fields live only here and go once
+ * onto the socket. Edit opens on what Hermes describes; a secret field left blank keeps the saved one.
+ */
+function ItemForm({ item, onCancel, onSave }: { item?: VaultItem; onCancel: () => void; onSave: (request: VaultRequest) => Promise<void> }) {
+  const [draft, setDraft] = useState<VaultDraft>(() => (item ? itemDraft(item) : emptyDraft()))
   const [problem, setProblem] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const set = (key: keyof VaultDraft) => (e: { target: { value: string } }) => setDraft(d => ({ ...d, [key]: e.target.value }))
@@ -297,7 +340,7 @@ function AddForm({
     />
   )
   const save = async () => {
-    const outcome = draftRequest(draft)
+    const outcome = draftRequest(draft, !!item)
     if (!outcome.ok) return setProblem(outcome.problem)
     setSaving(true)
     setProblem(null)
@@ -310,25 +353,28 @@ function AddForm({
   }
   return (
     <div className="vault-form">
-      <h3>{t('Add to vault')}</h3>
-      <div className="pset-row">
-        <span>{t('Kind')}</span>
-        <Select
-          className="language-select"
-          value={draft.kind}
-          aria-label={t('Kind')}
-          onChange={picked => setDraft(d => ({ ...d, kind: picked as VaultDraft['kind'] }))}
-        >
-          {KINDS.map(kind => (
-            <option key={kind} value={kind}>
-              {kindTitle(kind)}
-            </option>
-          ))}
-        </Select>
-      </div>
+      <h3>{item ? t('Edit {name}', { name: item.label }) : t('Add to vault')}</h3>
+      {item ? null : (
+        <div className="pset-row">
+          <span>{t('Kind')}</span>
+          <Select
+            className="language-select"
+            value={draft.kind}
+            aria-label={t('Kind')}
+            onChange={picked => setDraft(d => ({ ...d, kind: picked as VaultDraft['kind'] }))}
+          >
+            {KINDS.map(kind => (
+              <option key={kind} value={kind}>
+                {kindTitle(kind)}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
       <span className="meta">{t('Name and site')}</span>
       {field('label', t('Label, like GitHub work account'))}
       {field('origin', draft.kind === 'login' ? t('Site, like github.com') : t('Site (optional)'))}
+      {item ? <span className="meta">{t('Hermes never sends back what it keeps secret, so those fields are empty. Leave one blank to keep what is saved.')}</span> : null}
       {draft.kind === 'login' ? (
         <>
           <span className="meta">{t('Signs in with')}</span>

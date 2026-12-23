@@ -4,7 +4,8 @@
  * ends, on rules only the turn's own process knows: a reply that is only
  * [SILENT], a bot workstream's turn, a Bot Chat's answer to an update that
  * only says a workstream waits on the user, a room lead's routing pick, a
- * script's or Kanban worker's turn. It keeps the decision
+ * member's reply in a room that notifies only of its lead's, a script's or
+ * Kanban worker's turn. It keeps the decision
  * (`/notifications/quiet-turns`, plugin 0.198.1+, quiet_turns.py) before
  * Hermes ends the turn, and a finished turn asks it before notifying.
  */
