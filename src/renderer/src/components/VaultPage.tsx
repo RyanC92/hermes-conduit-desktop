@@ -43,12 +43,43 @@ interface Props {
  * it takes logins from. Write-only: it lists what Hermes describes, never a
  * password, which Hermes doesn't send.
  */
-/** Where the page's last answer is kept: two RPCs, so a name of its own. */
-const vaultKey = (profile?: string) => `rpc:vault:${profile || 'default'}`
-
 export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
   useMouseBack(onBack)
   const [profile, setProfile] = useState(initialProfile)
+  const profileName = bots.find(b => b.name === profile)?.title ?? profile
+
+  return (
+    <div className="pset">
+      <div className="pulse-head">
+        <SettingsBack onBack={onBack} />
+        <h1>{t('Passwords & logins')}</h1>
+        <span className="spacer" />
+        {bots.length > 1 ? (
+          <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={setProfile}>
+            {bots.map(bot => (
+              <option key={bot.name} value={bot.name}>
+                {bot.title}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+      </div>
+      <p className="meta">
+        {t(
+          'For the {name} profile. Ask Hermes to sign in to a site and it asks you for the login once, on the spot, then signs in by itself. Passwords stay encrypted on the Hermes computer and go straight into the page: the model never sees them, and Conduit never shows them.',
+          { name: profileName }
+        )}
+      </p>
+      {/* One bot's vault: another picked starts over, so no open form, nor a change still going, reaches its page. */}
+      <Vault key={profile} profile={profile} />
+    </div>
+  )
+}
+
+/** Where the page's last answer is kept: two RPCs, so a name of its own. */
+const vaultKey = (profile?: string) => `rpc:vault:${profile || 'default'}`
+
+function Vault({ profile }: { profile: string }) {
   const [items, setItems] = useState<VaultItem[] | null>(null)
   const [sources, setSources] = useState<VaultSource[]>([])
   const [loading, setLoading] = useState(false)
@@ -139,39 +170,10 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
     await reload()
   }
 
-  const profileName = bots.find(b => b.name === profile)?.title ?? profile
   const managers = sources.filter(s => s.name !== LOCAL)
 
   return (
-    <div className="pset">
-      <div className="pulse-head">
-        <SettingsBack onBack={onBack} />
-        <h1>{t('Passwords & logins')}</h1>
-        <span className="spacer" />
-        {bots.length > 1 ? (
-          <Select className="language-select" value={profile} aria-label={t('Bot')} onChange={picked => {
-              // A form open for one bot never saves into another's vault, nor sends it a master password.
-              setEditing(null)
-              setAdding(false)
-              setUnlocking(null)
-              setProfile(picked)
-            }}
-          >
-            {bots.map(bot => (
-              <option key={bot.name} value={bot.name}>
-                {bot.title}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-      </div>
-      <p className="meta">
-        {t(
-          'For the {name} profile. Ask Hermes to sign in to a site and it asks you for the login once, on the spot, then signs in by itself. Passwords stay encrypted on the Hermes computer and go straight into the page: the model never sees them, and Conduit never shows them.',
-          { name: profileName }
-        )}
-      </p>
-
+    <>
       <section className="pset-section">
         <h2>{t('Saved')}</h2>
         {noVault && !items ? (
@@ -317,7 +319,7 @@ export function VaultPage({ bots, profile: initialProfile, onBack }: Props) {
           ))}
         </section>
       ) : null}
-    </div>
+    </>
   )
 }
 

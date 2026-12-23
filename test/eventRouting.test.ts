@@ -127,7 +127,7 @@ describe('the link policy every window shares (desktop#268)', () => {
   })
 
   it('names the app it asks about, from an id on Linux too', () => {
-    const named = { 'Obsidian.app': 'Obsidian', 'Todoist.exe': 'Todoist', Things: 'Things', 'org.obsidian.Obsidian.desktop': 'Obsidian', 'firefox.desktop': 'firefox', '': '' }
+    const named = { 'Obsidian.app': 'Obsidian', 'Todoist.exe': 'Todoist', Things: 'Things', 'org.obsidian.Obsidian.desktop': 'Obsidian', 'firefox.desktop': 'firefox', '/usr/share/applications/org.gnome.Maps.desktop': 'Maps', '': '' }
     for (const [name, title] of Object.entries(named)) expect(appTitle(name)).toBe(title)
   })
 
