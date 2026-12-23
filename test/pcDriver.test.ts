@@ -18,6 +18,8 @@ describe('the Mac driver’s service', () => {
     expect(args).toContain(APP)
     expect(args.slice(args.indexOf('--args'))).toEqual(['--args', 'serve', '--socket', '/s.sock', '--pid-file', '/s.sock.pid'])
     expect(args).toContain('CUA_DRIVER_RS_TELEMETRY_ENABLED=0')
+    // The innermost bundle, even with a folder above it named like one.
+    expect(serviceOpenArgs(`/Users/ana/my.app/CuaDriver.app/Contents/MacOS/cua-driver`, '/s.sock')).toContain('/Users/ana/my.app/CuaDriver.app')
   })
 
   it('names its socket by version, within what macOS takes', () => {

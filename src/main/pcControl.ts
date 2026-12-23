@@ -491,6 +491,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   } catch (error) {
     // A driver that died starts again at the next action.
     executor = null
+    // Stopped meanwhile, which can end a start: not a driver failure, and what stopped it already saw to the driver.
+    if (stops !== stopsAtStart) return { ok: false, ...(grant ? { grant } : {}), code: 'stopped' }
     stopDriver()
     return { ok: false, ...(grant ? { grant } : {}), code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
@@ -546,7 +548,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
     if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     ready = true
-    return await runTalk(text, {
+    const run = await runTalk(text, {
       executor,
       session: TALK_SESSION,
       app,
@@ -564,8 +566,11 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
       stillCurrent: current,
       memory: talkMemory
     })
+    if (run.code === NEEDS_PERMISSION) ready = false
+    return run
   } catch (error) {
     executor = null
+    if (!current()) return { ok: false, code: 'stopped', message: t('Stopped.') }
     stopDriver()
     return { ok: false, code: 'driver', message: t('The driver failed: {message}', { message: (error as Error).message }) }
   } finally {

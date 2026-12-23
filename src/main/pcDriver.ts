@@ -154,6 +154,8 @@ export async function deleteDriver(): Promise<void> {
   // The Mac's service is told to stop through its socket, which the folder holds.
   await stopping
   rmSync(join(app.getPath('userData'), 'cua-driver'), { recursive: true, force: true })
+  // The socket's files, when they had to be in the temporary folder.
+  if (process.platform === 'darwin') for (const end of ['', '.pid', '.lock']) rmSync(serviceSocket() + end, { force: true })
 }
 
 /** One tool result, as cua-driver answers over MCP. */
@@ -299,7 +301,7 @@ const answers = (socket: string) =>
 
 /** What opens the Mac's service: the CuaDriver.app around `path`, so macOS asks for, and keeps, its permissions as that app's. */
 export function serviceOpenArgs(path: string, socket: string): string[] {
-  const bundle = path.slice(0, path.indexOf('.app/') + '.app'.length)
+  const bundle = path.slice(0, path.lastIndexOf('.app/') + '.app'.length)
   // An opened app gets none of Conduit's environment, so telemetry is turned off here too.
   return ['-n', '-g', '--env', 'CUA_DRIVER_RS_TELEMETRY_ENABLED=0', bundle, '--args', 'serve', '--socket', socket, '--pid-file', `${socket}.pid`]
 }
@@ -372,6 +374,8 @@ export function driver(): Promise<McpClient> {
         capabilities: {},
         clientInfo: { name: 'conduit-desktop', version: app.getVersion() }
       })
+      // Stopped mid-handshake, before stopDriver could see this one.
+      if (generation !== stops) throw new Error('driver stopped')
     } catch (error) {
       started.kill()
       throw error

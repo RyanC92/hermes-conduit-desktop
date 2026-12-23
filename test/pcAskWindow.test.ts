@@ -763,6 +763,21 @@ describe('the bar for Run on this computer', () => {
     expect(drive.runs).toHaveLength(0)
   })
 
+  it('says stopped, not failed, when the Stop is what ended the driver’s start', async () => {
+    drive.path = '/driver'
+    const died = runPcRequest(request('s45', { needs_ok: false }))
+    await tick()
+    drive.runs.at(-1)!.done(new Error('gone'))
+    await died
+    let fail!: (error: Error) => void
+    vi.mocked(driver).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const run = runPcRequest(request('s46', { needs_ok: false }))
+    await tick()
+    stopControl(false)
+    fail(new Error('driver stopped'))
+    expect(await run).toEqual({ ok: false, code: 'stopped' })
+  })
+
   it('every Stop tells Run on this computer, which ends the bots on the screen lately (issue 1819)', async () => {
     const screenStopped = vi.fn()
     initPcControl({ notify: () => undefined, stopped: () => undefined, screenStopped })
@@ -896,6 +911,15 @@ describe('runTalkClick', () => {
     await tick()
     drive.runs[0]!.done(captured)
     await expect(next).resolves.toMatchObject({ ok: true })
+  })
+
+  it('takes a live run’s bar away when macOS hasn’t let the driver act (issue 2401)', async () => {
+    const run = runTalkClick({ text: 'scroll down', app: 'Fixture', mode: 'live' }, target())
+    await tick()
+    expect(pcControlState().active).not.toBeNull()
+    drive.runs[0]!.done({ ok: false, code: 'needs_permission', message: 'Turn on Cua Driver.' })
+    await expect(run).resolves.toMatchObject({ ok: false, code: 'needs_permission', message: 'Turn on Cua Driver.' })
+    expect(pcControlState().active).toBeNull()
   })
 
   it('is busy while a bot’s ask is open, and runs once the ask is denied', async () => {
