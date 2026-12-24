@@ -10,7 +10,7 @@
  * drag on the music or a press on a sound selects it, and a selection offers
  * Change…, Keep or Other takes.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { EXPORT_STOPPED, STUDIO_FPS, clipFrame, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
@@ -293,16 +293,37 @@ export function Cut({
     return () => removeEventListener('keydown', onKey, true)
   }, [saveMenu])
 
+  // Editing or moving away supersedes the submitted draft, even if the person
+  // returns to the same frame and words before its reply arrives.
+  const adding = useRef<{ frame: number | null; stale: boolean } | null>(null)
+  useLayoutEffect(() => {
+    if (adding.current) adding.current.stale = true
+  }, [v.id, pick, c?.key, c?.file, rng, srcPick, composing, kind, text, to])
+  useLayoutEffect(() => {
+    // A delayed timeupdate can catch up to the frame already submitted.
+    const sent = adding.current
+    if (sent && sent.frame !== null && frame !== sent.frame) sent.stale = true
+  }, [frame])
+
   const add = async (now: boolean, as: ChangeKind = kind) => {
-    if (busy) return
+    // Enter can follow Add before React disables the button.
+    if (adding.current) return
     if (as === 'change' && !text.trim()) return setHint(t('Write what should change'))
     if (now && !to) return setHint(t('No agent to send it to yet'))
     const words = as === kind ? text : ''
+    const at = fr()
+    const sent = { frame: rng || srcPick ? null : at, stale: false }
+    adding.current = sent
     setBusy(true)
     const r = await (srcPick
       ? host().act(v.id, { op: 'change', where: 'source', source: srcPick.file, seconds: [srcPick.a, srcPick.b], scene: srcPick.scene, kind: as, text: words, now, to })
-      : host().act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: fr(), range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind: as, text: words, now, to })
-    ).finally(() => setBusy(false))
+      : host().act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: at, range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind: as, text: words, now, to })
+    ).finally(() => {
+      adding.current = null
+      setBusy(false)
+    })
+    // The playhead can move before the next timeupdate reaches React.
+    if (sent.stale || (sent.frame !== null && fr() !== sent.frame)) return
     if (r.error) return setHint(r.error)
     setText('')
     setHint('')
