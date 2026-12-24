@@ -80796,21 +80796,6 @@
     "zh-Hans": "用于这个机器人",
     "zh-Hant": "用於這個機器人"
   },
-  "You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way.": {
-    "de": "Du sprichst direkt mit jedem Workstream, und Workstreams sagen einander, was wichtig ist, sodass {bot} weniger weitergeben muss. TestFlight-Versionen schalten dies ein. Arbeit, die schon läuft, geht in jedem Fall weiter.",
-    "es": "Hablas directamente con cada flujo de trabajo, y los flujos se cuentan entre sí lo importante, así que {bot} tiene menos que transmitir. Las versiones de TestFlight lo activan. El trabajo que ya está en marcha continúa en cualquier caso.",
-    "fr": "Vous parlez directement à chaque flux de travail, et les flux se transmettent l’essentiel, si bien que {bot} a moins à relayer. Les versions TestFlight l’activent. Le travail déjà en cours se poursuit dans tous les cas.",
-    "id": "Anda berbicara langsung dengan setiap alur kerja, dan alur kerja saling memberi tahu hal yang penting, sehingga {bot} tidak perlu banyak meneruskan. Versi TestFlight mengaktifkannya. Pekerjaan yang sudah berjalan tetap berlanjut.",
-    "it": "Parli direttamente con ogni flusso di lavoro e i flussi si dicono tra loro ciò che conta, così {bot} ha meno da riferire. Le versioni TestFlight lo attivano. Il lavoro già in corso prosegue in ogni caso.",
-    "ja": "各ワークストリームと直接話せます。ワークストリーム同士が大事なことを伝え合うので、{bot}が取り次ぐことが減ります。TestFlight版ではオンになります。実行中の作業は、どちらの場合もそのまま続きます。",
-    "ko": "각 작업 스트림과 직접 대화하고, 작업 스트림끼리 중요한 내용을 서로 알려 주므로 {bot}이(가) 전달할 일이 줄어요. TestFlight 버전에서는 켜져요. 이미 실행 중인 작업은 어느 쪽이든 계속돼요.",
-    "pl": "Rozmawiasz bezpośrednio z każdym wątkiem pracy, a wątki przekazują sobie to, co ważne, więc {bot} ma mniej do przekazywania. Wersje TestFlight to włączają. Praca, która już trwa, toczy się dalej w obu przypadkach.",
-    "pt-BR": "Você fala diretamente com cada fluxo de trabalho, e os fluxos contam uns aos outros o que importa, então {bot} tem menos a repassar. As versões do TestFlight ativam isso. O trabalho em andamento continua de qualquer forma.",
-    "ru": "Вы общаетесь с каждым рабочим потоком напрямую, а потоки сообщают друг другу важное, поэтому {bot} меньше передаёт. Версии TestFlight включают это. Уже идущая работа продолжится в любом случае.",
-    "tr": "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece {bot} daha az şey aktarır. TestFlight sürümleri bunu açar. Zaten süren işler her durumda devam eder.",
-    "zh-Hans": "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 {bot} 需要转达的更少。TestFlight 版本会开启此功能。已在进行的工作无论如何都会继续。",
-    "zh-Hant": "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 {bot} 需要轉達的更少。TestFlight 版本會開啟此功能。已在進行的工作無論如何都會繼續。"
-  },
   "This Hermes is reached without encryption, so the key is sent that way too. Save it only on a network you trust.": {
     "de": "Dieses Hermes wird ohne Verschlüsselung erreicht, also wird auch der Schlüssel so gesendet. Speichere ihn nur in einem Netzwerk, dem du vertraust.",
     "es": "La conexión con este Hermes no está cifrada, así que la clave también se envía sin cifrar. Guárdala solo en una red de confianza.",
@@ -80825,5 +80810,20 @@
     "tr": "Bu Hermes’e şifreleme olmadan bağlanılıyor, bu yüzden anahtar da şifrelenmeden gönderilir. Yalnızca güvendiğin bir ağda kaydet.",
     "zh-Hans": "与此 Hermes 的连接未加密，因此密钥也会以未加密方式发送。请仅在你信任的网络中保存。",
     "zh-Hant": "與此 Hermes 的連線未加密，因此金鑰也會以未加密方式傳送。請只在你信任的網路中儲存。"
+  },
+  "You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds of Conduit on iPhone turn this on. Work that’s already running carries on either way.": {
+    "de": "Du sprichst direkt mit jedem Workstream, und Workstreams sagen einander, was wichtig ist, sodass {bot} weniger weitergeben muss. TestFlight-Versionen von Conduit auf dem iPhone schalten dies ein. Arbeit, die schon läuft, geht in jedem Fall weiter.",
+    "es": "Hablas directamente con cada flujo de trabajo, y los flujos se cuentan entre sí lo importante, así que {bot} tiene menos que transmitir. Las versiones de TestFlight de Conduit en el iPhone lo activan. El trabajo que ya está en marcha continúa en cualquier caso.",
+    "fr": "Vous parlez directement à chaque flux de travail, et les flux se transmettent l’essentiel, si bien que {bot} a moins à relayer. Les versions TestFlight de Conduit sur iPhone l’activent. Le travail déjà en cours se poursuit dans tous les cas.",
+    "id": "Anda berbicara langsung dengan setiap alur kerja, dan alur kerja saling memberi tahu hal yang penting, sehingga {bot} tidak perlu banyak meneruskan. Versi TestFlight Conduit di iPhone mengaktifkannya. Pekerjaan yang sudah berjalan tetap berlanjut.",
+    "it": "Parli direttamente con ogni flusso di lavoro e i flussi si dicono tra loro ciò che conta, così {bot} ha meno da riferire. Le versioni TestFlight di Conduit su iPhone lo attivano. Il lavoro già in corso prosegue in ogni caso.",
+    "ja": "各ワークストリームと直接話せます。ワークストリーム同士が大事なことを伝え合うので、{bot}が取り次ぐことが減ります。iPhoneのTestFlight版Conduitがこれをオンにします。実行中の作業は、どちらの場合もそのまま続きます。",
+    "ko": "각 작업 스트림과 직접 대화하고, 작업 스트림끼리 중요한 내용을 서로 알려 주므로 {bot}이(가) 전달할 일이 줄어요. iPhone의 TestFlight 버전 Conduit이 이 기능을 켜요. 이미 실행 중인 작업은 어느 쪽이든 계속돼요.",
+    "pl": "Rozmawiasz bezpośrednio z każdym wątkiem pracy, a wątki przekazują sobie to, co ważne, więc {bot} ma mniej do przekazywania. Wersje TestFlight aplikacji Conduit na iPhonie to włączają. Praca, która już trwa, toczy się dalej w obu przypadkach.",
+    "pt-BR": "Você fala diretamente com cada fluxo de trabalho, e os fluxos contam uns aos outros o que importa, então {bot} tem menos a repassar. As versões do Conduit no TestFlight para iPhone ativam isso. O trabalho em andamento continua de qualquer forma.",
+    "ru": "Вы общаетесь с каждым рабочим потоком напрямую, а потоки сообщают друг другу важное, поэтому {bot} меньше передаёт. Версии Conduit из TestFlight на iPhone включают это. Уже идущая работа продолжится в любом случае.",
+    "tr": "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece {bot} daha az şey aktarır. Conduit’in iPhone’daki TestFlight sürümleri bunu açar. Zaten süren işler her durumda devam eder.",
+    "zh-Hans": "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 {bot} 需要转达的更少。iPhone 上的 TestFlight 版 Conduit 会开启此功能。已在进行的工作无论如何都会继续。",
+    "zh-Hant": "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 {bot} 需要轉達的更少。iPhone 上的 TestFlight 版 Conduit 會開啟此功能。已在進行的工作無論如何都會繼續。"
   }
 }

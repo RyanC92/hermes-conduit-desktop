@@ -157,6 +157,7 @@ function serve(rows: Record<string, Json>, options: { legacy?: boolean; stale?: 
     const change = body && typeof body === 'object' ? (body as Json) : {}
     if (!state.legacy && !state.stale && 'watch_budget' in change) row.watch_budget = clone(change.watch_budget)
     if ('coordination' in change) row.coordination = change.coordination
+    if ('managed_work' in change) row.managed_work = change.managed_work
     const answer = clone(row)
     if (state.legacy) delete answer.watch_budget
     return answer
@@ -460,5 +461,34 @@ describe('Edit Bot > Work > Coordination watch budget', () => {
     expect(posts()[0]!.body).toEqual({ watch_budget: { reads: 20, wakeups: 8 } })
     expect(beta.watch_budget).toEqual({ reads: 20, wakeups: 8 })
     expect(alpha.watch_budget).toEqual({ reads: 120, wakeups: 48 })
+  })
+})
+
+describe('Edit Bot > Work > New Way of Working', () => {
+  const toggle = () => [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')].find(box => box.closest('label')?.textContent?.includes('Use It for This Bot'))
+
+  it('stays away on a host that doesn’t report it', async () => {
+    serve({ [`${HOST_A}|worker`]: baseSettings() })
+    await render()
+    expect(toggle()).toBeUndefined()
+  })
+
+  it('saves the bot’s own choice, on and off', async () => {
+    const row = baseSettings({ managed_work: 'off' })
+    serve({ [`${HOST_A}|worker`]: row })
+    await render()
+    expect(toggle()!.checked).toBe(false)
+    await click(toggle()!)
+    await click(toggle()!)
+    expect(posts().map(post => post.body)).toEqual([{ managed_work: 'on' }, { managed_work: 'off' }])
+    expect(toggle()!.checked).toBe(false)
+  })
+
+  it('goes back when the save fails', async () => {
+    serve({ [`${HOST_A}|worker`]: baseSettings({ managed_work: 'on' }) }, { failNext: true })
+    await render()
+    await click(toggle()!)
+    expect(posts()).toHaveLength(1)
+    expect(toggle()!.checked).toBe(true)
   })
 })

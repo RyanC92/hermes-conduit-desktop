@@ -283,7 +283,7 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
           </label>
           <p className="meta">
             {t(
-              'You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way.',
+              'You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds of Conduit on iPhone turn this on. Work that’s already running carries on either way.',
               { bot: botName }
             )}
           </p>
