@@ -21389,6 +21389,21 @@
     "zh-Hans": "没有匹配的插件",
     "zh-Hant": "沒有符合的外掛"
   },
+  "No matching shot": {
+    "de": "Keine passende Einstellung",
+    "es": "Ningún plano coincide",
+    "fr": "Aucun plan correspondant",
+    "id": "Tidak ada shot yang cocok",
+    "it": "Nessuna inquadratura corrispondente",
+    "ja": "一致するショットがありません",
+    "ko": "일치하는 샷 없음",
+    "pl": "Brak pasującego ujęcia",
+    "pt-BR": "Nenhum plano correspondente",
+    "ru": "Нет соответствующего кадра",
+    "tr": "Eşleşen çekim yok",
+    "zh-Hans": "没有匹配的镜头",
+    "zh-Hant": "沒有相符的鏡頭"
+  },
   "No matching skills": {
     "de": "Keine passenden Skills",
     "es": "No hay habilidades que coincidan",
