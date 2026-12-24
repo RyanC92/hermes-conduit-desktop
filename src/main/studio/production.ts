@@ -2097,10 +2097,14 @@ export class Production extends EventEmitter {
         continue
       }
       this.bases[p.id] = out[p.id]
-      const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
-      out[p.id] = createHash('sha1').update(`${out[p.id]} made ${what}`).digest('hex').slice(0, 12)
+      out[p.id] = this.madeHash(out[p.id], p, layers)
     }
     return out
+  }
+
+  private madeHash(base: string, p: PlanScene, layers: object[]): string {
+    const what = JSON.stringify([p.in, p.out, (p.ops ?? []).map(op => (op.op === 'layer' ? layers.shift() : op))])
+    return createHash('sha1').update(`${base} made ${what}`).digest('hex').slice(0, 12)
   }
 
   /** The version of a scene's picture: what a render command or a scene page renders (the scene's own, unless Studio makes it). */
@@ -2719,9 +2723,12 @@ export class Production extends EventEmitter {
         }
         const file = join(dir, 'renders', `${item.id}-${item.hash}.mp4`)
         step(0)
-        const made = await this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false)
+        const make = () => this.fullShot(tools, item, item.render, file, fps, step, stopped, enc).catch(() => false as const)
+        let made = await make()
+        // one more go, its files read and checked anew; a file still changing after that leaves the shot to its preview
+        if (made === 'touched' && !stopped()) made = await make()
         if (stopped()) throw new Error('stopped')
-        if (!made) {
+        if (made !== true) {
           // made from its preview, at the Cut's frames: the timing stays exact, only the picture is softer
           await conform(tools, item.file, file, this.s.stage, fps, true, enc)
           fromPreview.push(item.id)
@@ -2828,9 +2835,12 @@ export class Production extends EventEmitter {
 
   /**
    * One shot made again at full size, as its render was: false when it can't be (its files changed since that
-   * render, or it has no source Studio can read at full size), so the export takes its preview instead.
+   * render, or it has no source Studio can read at full size), so the export takes its preview instead. 'touched'
+   * when a file it read was changed meanwhile: the picture can't be trusted, though the file may hold the same bytes
+   * (a chmod, a backup's hard link), so it's worth making once more. Comparing the bytes afterwards isn't enough:
+   * a file swapped and put back would pass, with the other picture already in the shot.
    */
-  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean> {
+  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean, enc: VideoEncoder): Promise<boolean | 'touched'> {
     const sc = this.s.scenes[item.id]
     const plan = this.plan()
     const p = plan.scenes.find(x => x.id === item.id)
@@ -2839,8 +2849,20 @@ export class Production extends EventEmitter {
     if (this.isClip(item.id) && this.clipNow(item.id) !== this.baseOf(item.id)) return false
     const made = composes(p)
     const base = made ? this.bases[item.id] : item.hash
-    if (!base || (made && r.base !== base)) return false
+    // a render records its base only when Studio made it from one: a scene page whose last edit was taken out since
+    // has no source file to give that away
+    if (!base || r.base !== (made ? base : undefined)) return false
     const clip = this.isClip(item.id) ? this.clipFile(item.id) : null
+    // The scan cache can miss a same-size replacement with a preserved mtime. Check the
+    // original clip (including a still) against the reviewed base, even for a composed shot.
+    const clipStamp = clip && this.sourceVersion(clip)?.stamp
+    if (p.file && !clipStamp) return false
+    if (clip) {
+      const sum = await this.sourceDigest(clip, stopped)
+      if (stopped()) return false
+      if (this.sourceVersion(clip)?.stamp !== clipStamp) return 'touched'
+      if (this.clipVersion(sum) !== base) return false
+    }
     const still = !!clip && STILL.test(clip)
     const spec = this.renderOf(item.id)
     const raw = spec ? this.rawFile(item.id, base, spec) : null
@@ -2863,10 +2885,32 @@ export class Production extends EventEmitter {
       frames = res.frames
     }
     if (made) {
+      // A replacement can keep a layer's size and time. Check its bytes against the displayed render,
+      // and don't keep the shot if the file changes while the compositor reads it.
+      const files: Record<string, string> = {}
+      const inputs = new Map<string, { stamp: string; sum: string }>()
+      const layers: object[] = []
+      for (const op of p.ops ?? []) {
+        if (op.op !== 'layer') continue
+        const file = absOf(this.folder, op.file)
+        files[op.id!] = file
+        let input = inputs.get(file)
+        if (!input) {
+          const before = this.sourceVersion(file)
+          if (!before) return false
+          input = { stamp: before.stamp, sum: await this.sourceDigest(file, stopped) }
+          inputs.set(file, input)
+        }
+        layers.push({ ...op, file: input.sum })
+      }
+      const changed = () => [...inputs].some(([file, input]) => this.sourceVersion(file)?.stamp !== input.stamp)
+      // The plan can lose its last layer before the watcher updates the scene hash.
+      if (changed()) return 'touched'
+      if (this.madeHash(base, p, layers) !== item.hash) return false
       const n = await compose(tools, out, {
         base: still ? clip! : baseOut,
         scene: rangeOf(p, spec),
-        files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
+        files,
         stage: this.s.stage,
         fps,
         full: true,
@@ -2875,8 +2919,11 @@ export class Production extends EventEmitter {
         onProgress: x => step(0.5 + x / 2)
       })
       if (n === 'stale') return false
+      if (changed()) return 'touched'
       frames = n
     }
+    // The source may have changed while FFmpeg was reading it.
+    if (clip && this.sourceVersion(clip)?.stamp !== clipStamp) return 'touched'
     // the Cut's timing is the render's: a shot that came out another length can't stand in for it
     return frames === r.frames
   }
@@ -2947,6 +2994,25 @@ export class Production extends EventEmitter {
     this.earlier = kept
   }
 
+  private sourceVersion(file: string) {
+    try {
+      const s = statSync(file, { bigint: true })
+      // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
+      return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
+    } catch {
+      return null
+    }
+  }
+
+  private async sourceDigest(file: string, stopped?: () => boolean) {
+    const hash = createHash('sha1')
+    for await (const chunk of createReadStream(file)) {
+      if (stopped?.()) throw new Error('stopped')
+      hash.update(chunk)
+    }
+    return hash.digest('hex')
+  }
+
   /**
    * What a Cut's sound is, by the content of every file it mixes and every mix setting, never their paths nor the
    * packets an FFmpeg build encoded them into: a moved folder or an upgraded FFmpeg keeps it, a changed or missing
@@ -2957,28 +3023,14 @@ export class Production extends EventEmitter {
     // A video can supply a sound. Stream each distinct file once, without the size/mtime-only scene cache.
     const sums = new Map<string, string>()
     const versions = new Map<string, { same: string; stamp: string }>()
-    const version = (file: string) => {
-      try {
-        const s = statSync(file, { bigint: true })
-        // same file = dev:ino:size; a metadata-only touch (chmod, xattr) moves the stamp without changing the content
-        return s.isFile() ? { same: `${s.dev}:${s.ino}:${s.size}`, stamp: `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` } : null
-      } catch {
-        return null
-      }
-    }
-    const digest = async (file: string) => {
-      const hash = createHash('sha1')
-      for await (const chunk of createReadStream(file)) hash.update(chunk)
-      return hash.digest('hex')
-    }
     for (const file of new Set([music, ...(mix.clips ?? []).map(c => c.file)])) {
       if (file === null) continue
-      const before = version(file)
+      const before = this.sourceVersion(file)
       if (!before) return null
       versions.set(file, before)
       let sum: string
       try {
-        sum = await digest(file)
+        sum = await this.sourceDigest(file)
       } catch {
         // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
         // which a retry can still read. That is not a missing source.
@@ -2988,7 +3040,7 @@ export class Production extends EventEmitter {
     }
     const status = async (): Promise<'same' | 'changed' | 'unavailable' | 'unstable'> => {
       for (const [file, before] of versions) {
-        const current = version(file)
+        const current = this.sourceVersion(file)
         if (!current) return 'unavailable'
         if (current.stamp === before.stamp) continue
         // A same-size replacement can keep the inode and timestamps: compare the bytes before calling it changed, so
@@ -2996,7 +3048,7 @@ export class Production extends EventEmitter {
         if (current.same !== before.same) return 'changed'
         let sum: string
         try {
-          sum = await digest(file)
+          sum = await this.sourceDigest(file)
         } catch {
           // The stat read the file a moment ago, so it is there: a failed read is a lock or a file being written,
           // which a retry can still read. That is not a missing source.

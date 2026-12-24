@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -31,10 +31,12 @@ async function cutWithMusic(p: Production, target = 24) {
   throw Error(`No Working Cut with music at ${target} frames`)
 }
 
-async function fixture(run: (p: Production, folder: string) => Promise<void>) {
+type Page = (out: string) => void
+
+async function fixture(run: (p: Production, folder: string) => Promise<void>, page?: Page) {
   const folder = mkdtempSync(join(tmpdir(), 'studio-export-identity-'))
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=royalblue:s=160x90:r=24:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(folder, 'clip.mp4')])
-  const p = openFilm(folder)
+  const p = openFilm(folder, page)
   try {
     p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'clip.mp4', out_s: 1 }] }, { files: true, by: 'tester' })
     await run(p, folder)
@@ -45,17 +47,222 @@ async function fixture(run: (p: Production, folder: string) => Promise<void>) {
   }
 }
 
-function openFilm(folder: string) {
+/** `page` draws a scene page's six frames; without one, no page ever renders. */
+function openFilm(folder: string, page?: Page) {
   return new Production({
     folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), watch: false,
-    renderer: { render: async () => ({ stale: true }), frames: async () => [] },
+    renderer: {
+      render: async (_url, out) => {
+        if (!page) return { stale: true }
+        page(out)
+        return { frames: 6 }
+      },
+      frames: async () => []
+    },
     reach: { poke: async () => ({ ok: true }), capabilities: () => ({ live: true, why: '' }) }
   })
 }
 
+/** Six frames of one colour, always the same size and time (an MP4 `free` box fills it up). */
+function colorClip(file: string, color: string) {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90:r=24:d=0.25`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file])
+  const data = readFileSync(file)
+  const free = Buffer.alloc(16384 - data.length)
+  free.writeUInt32BE(free.length)
+  free.write('free', 4)
+  writeFileSync(file, Buffer.concat([data, free]))
+  utimesSync(file, 1700000000, 1700000000)
+}
+
+/** The red of every frame, in the middle of the picture. */
+const redsOf = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].filter((_, i) => i % 3 === 0)
+
 const longer = (p: Production) => p.setPlanFrom({ edit: [{ id: 'clip', out_s: 2 }] }, { files: true, by: 'tester' })
 
 describe.skipIf(!ff)('exports the displayed Cut identity', () => {
+  it('keeps the reviewed picture when the last layer is removed before the plan rescan', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const dest = join(folder, 'export.mp4')
+      const plan = join(folder, DATA_DIR, 'cut.json')
+      const reds = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].filter((_, i) => i % 3 === 0)
+      for (const color of ['blue', 'red']) {
+        execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90`, '-frames:v', '1', join(folder, color + '.bmp')])
+      }
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'blue.bmp', out_s: 0.25, ops: [{ op: 'layer', file: 'red.bmp', fit: 'cover' }] }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      const original = readFileSync(plan, 'utf8')
+      const edit = JSON.parse(original)
+      delete edit.scenes[0].ops
+      // A folder edit can land while the picker is open, before the watcher updates scene hashes.
+      const req = await requestCutExport(p, 'working', shown.key, async () => {
+        writeFileSync(plan, JSON.stringify(edit))
+        return dest
+      })
+      const saved = await req!.completion
+      expect(Math.min(...reds(shown.file!))).toBeGreaterThan(200)
+      expect(saved.done).toBe(true)
+      expect(frames(dest)).toBe(6)
+      expect(reds(dest)).toHaveLength(6)
+      expect.soft(Math.min(...reds(dest))).toBeGreaterThan(200)
+      expect.soft(saved.fromPreview).toEqual(['clip'])
+      writeFileSync(plan, original)
+      const retry = await p.exportCut('working', dest, shown.key)
+      expect(retry.done).toBe(true)
+      expect(retry.fromPreview).toBeUndefined()
+      expect(Math.min(...reds(dest))).toBeGreaterThan(200)
+    })
+  }, 45_000)
+
+  it('keeps the displayed layer when another picture replaces it at the same size and time', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const logo = join(folder, 'logo.bmp')
+      const dest = join(folder, 'export.mp4')
+      const paint = (color: string) => {
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90`, '-frames:v', '1', logo])
+        utimesSync(logo, 1700000000, 1700000000)
+      }
+      const center = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])]
+      paint('red')
+      const original = readFileSync(logo)
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'clip.mp4', out_s: 0.25, ops: [{ op: 'layer', file: 'logo.bmp', fit: 'cover' }] }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      expect(center(shown.file!)[0]).toBeGreaterThan(200)
+      paint('lime')
+      expect(statSync(logo).size).toBe(original.length)
+      p.rescan()
+      const saved = await p.exportCut('working', dest, shown.key)
+      expect(saved.done).toBe(true)
+      expect(frames(dest)).toBe(6)
+      expect.soft(center(dest)[0]).toBeGreaterThan(200)
+      expect.soft(saved.fromPreview).toEqual(['clip'])
+      writeFileSync(logo, original)
+      utimesSync(logo, 1700000000, 1700000000)
+      const retry = await p.exportCut('working', dest, shown.key)
+      expect(retry.done).toBe(true)
+      expect(retry.fromPreview).toBeUndefined()
+      expect(center(dest)[0]).toBeGreaterThan(200)
+    })
+  }, 45_000)
+  it('uses the reviewed preview if the base video changes without changing size or time', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const video = join(folder, 'base.mp4')
+      const dest = join(folder, 'export.mp4')
+      const paint = (color: string) => {
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=160x90:r=24:d=0.25`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video])
+        // A valid MP4 free box keeps the file length identical across encoders and colors.
+        const data = readFileSync(video)
+        const free = Buffer.alloc(16384 - data.length)
+        free.writeUInt32BE(free.length)
+        free.write('free', 4)
+        writeFileSync(video, Buffer.concat([data, free]))
+        utimesSync(video, 1700000000, 1700000000)
+      }
+      const reds = (file: string) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'crop=2:2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])].filter((_, i) => i % 3 === 0)
+      paint('red')
+      const original = readFileSync(video)
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'clip', file: 'base.mp4' }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      expect(Math.min(...reds(shown.file!))).toBeGreaterThan(200)
+      paint('lime')
+      expect(statSync(video).size).toBe(original.length)
+      expect(Math.max(...reds(video))).toBeLessThan(30)
+      p.rescan()
+      expect(p.view('', null).cuts.working?.key).toBe(shown.key)
+      const saved = await p.exportCut('working', dest, shown.key)
+      expect(saved.done).toBe(true)
+      expect(reds(dest)).toHaveLength(6)
+      expect.soft(Math.min(...reds(dest))).toBeGreaterThan(200)
+      expect.soft(saved.fromPreview).toEqual(['clip'])
+      writeFileSync(video, original)
+      utimesSync(video, 1700000000, 1700000000)
+      const retry = await p.exportCut('working', dest, shown.key)
+      expect(retry.done).toBe(true)
+      expect(retry.fromPreview).toBeUndefined()
+      expect(Math.min(...reds(dest))).toBeGreaterThan(200)
+    })
+  }, 45_000)
+
+  it('keeps the reviewed picture when a scene page loses its last layer before the plan rescan', async () => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const dest = join(folder, 'export.mp4')
+      const plan = join(folder, DATA_DIR, 'cut.json')
+      mkdirSync(join(folder, 'scenes'))
+      writeFileSync(join(folder, 'scenes', 'page.tsx'), 'export default () => null\n')
+      colorClip(join(folder, 'red.mp4'), 'red')
+      p.setPlanFrom({ rate: 24, scenes: [{ id: 'page', ops: [{ op: 'layer', file: 'red.mp4', fit: 'cover' }] }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      expect(Math.min(...redsOf(shown.file!))).toBeGreaterThan(200)
+      const full = await p.exportCut('working', dest, shown.key)
+      expect(full).toMatchObject({ done: true })
+      expect(full.fromPreview).toBeUndefined()
+      const edit = JSON.parse(readFileSync(plan, 'utf8'))
+      delete edit.scenes[0].ops
+      writeFileSync(plan, JSON.stringify(edit))
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ done: true, fromPreview: ['page'] })
+      expect(redsOf(dest)).toHaveLength(6)
+      expect(Math.min(...redsOf(dest))).toBeGreaterThan(200)
+      // a page with no edits of its own still exports at full quality
+      p.rescan()
+      let plain = await cutOfFrames(p, 6)
+      for (let i = 0; i < 240 && plain.key === shown.key; i++) {
+        await sleep(50)
+        plain = await cutOfFrames(p, 6)
+      }
+      expect(plain.key).not.toBe(shown.key)
+      const own = await p.exportCut('working', dest, plain.key)
+      expect(own).toMatchObject({ done: true })
+      expect(own.fromPreview).toBeUndefined()
+      expect(Math.max(...redsOf(dest))).toBeLessThan(60)
+    }, out => colorClip(out, 'blue'))
+  }, 45_000)
+
+  it.each([
+    ['clip', 'is only touched'], ['clip', 'is swapped and put back'], ['clip', 'keeps changing'],
+    ['layer', 'is only touched'], ['layer', 'is swapped and put back'], ['layer', 'keeps changing']
+  ])('makes a shot again, once, when its %s %s while it is made', async (what, how) => {
+    await fixture(async (p, folder) => {
+      p.setStage({ w: 320, h: 180 })
+      const source = join(folder, 'source.mp4')
+      const dest = join(folder, 'export.mp4')
+      colorClip(source, 'lime')
+      const other = readFileSync(source)
+      colorClip(source, 'red')
+      const own = readFileSync(source)
+      const put = (data: Buffer) => {
+        writeFileSync(source, data)
+        utimesSync(source, 1700000000, 1700000000)
+      }
+      const touch = () => chmodSync(source, (statSync(source).mode & 0o777) === 0o600 ? 0o644 : 0o600)
+      const ops = [{ op: 'layer', file: 'source.mp4', fit: 'cover' }]
+      p.setPlanFrom({ rate: 24, scenes: [what === 'clip' ? { id: 'clip', file: 'source.mp4' } : { id: 'clip', file: 'clip.mp4', out_s: 0.25, ops }] }, { files: true, by: 'tester' })
+      const shown = await cutOfFrames(p, 6)
+      expect(Math.min(...redsOf(shown.file!))).toBeGreaterThan(200)
+      // Each making looks at the source before it reads it, after that, and once FFmpeg is done with it.
+      const internal = p as unknown as { sourceVersion: (file: string) => unknown }
+      const look = internal.sourceVersion.bind(p)
+      let looks = 0
+      internal.sourceVersion = file => {
+        if (file !== source) return look(file)
+        looks++
+        if (how === 'is swapped and put back' && looks === 3) put(own)
+        const seen = look(file)
+        if (how === 'is swapped and put back' && looks === 2) put(other)
+        if ((how === 'is only touched' && looks === 2) || (how === 'keeps changing' && looks % 3 === 2)) touch()
+        return seen
+      }
+      const saved = await p.exportCut('working', dest, shown.key)
+      expect(saved.done).toBe(true)
+      expect(saved.fromPreview).toEqual(how === 'keeps changing' ? ['clip'] : undefined)
+      expect(looks).toBe(6)
+      expect(redsOf(dest)).toHaveLength(6)
+      expect(Math.min(...redsOf(dest))).toBeGreaterThan(200)
+    })
+  }, 45_000)
+
   it.each(['preview save', 'external edit'])('keeps a newer %s made while the full-size shot is rendering', async change => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)
