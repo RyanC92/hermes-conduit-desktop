@@ -40,6 +40,7 @@ const RUNTIME = `function(labels) {
     let index = 0;
     const bar = document.createElement('nav');
     bar.id = 'conduit-slide-controls';
+    bar.tabIndex = -1;
     bar.setAttribute('aria-label', labels[3]);
     const control = (label, symbol) => {
       const button = document.createElement('button');
@@ -77,6 +78,9 @@ const RUNTIME = `function(labels) {
                   PageDown: index + 1, Home: 0, End: slides.length - 1}[event.key];
       if (typeof to !== 'number') return;
       event.preventDefault();
+      // With just the frame focused, Chromium can send the next key back to the
+      // parent. Anchor keyboard navigation outside the slides we hide.
+      if (event.target === document.body) bar.focus({preventScroll: true});
       show(to);
     });
     let touch = null;
