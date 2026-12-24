@@ -51,17 +51,18 @@ export function shownLevels(levels: readonly string[], value: string): readonly 
 
 /**
  * The levels of `levels` a model takes on its provider's route, in their
- * order: the ones it declares, less Off where the route refuses it. All of
- * them where Hermes says nothing narrower, and where it leaves none a setting
- * offers (the phone's ProviderInfo.reasoningLevels).
+ * order: the ones it declares, less Off where the route refuses it. Where it
+ * declares none, or none that a setting offers, the rest of them, never an Off
+ * the route refuses (the phone's ProviderInfo.reasoningLevels).
  */
 export function offeredLevels(levels: readonly string[], row: ModelProviderRow | undefined, model: string | null | undefined): readonly string[] {
   const id = model?.trim() ?? ''
   const all = row?.capabilities ?? {}
   const caps = all[id] ?? Object.entries(all).find(([name]) => name.toLowerCase() === id.toLowerCase())?.[1]
   const efforts = (caps?.reasoning_efforts ?? []).map(effort => effort.toLowerCase())
-  const offered = levels.filter(level => (level !== 'none' || caps?.can_disable_reasoning !== false) && (!efforts.length || efforts.includes(level)))
-  return offered.length ? offered : levels
+  const allowed = caps?.can_disable_reasoning === false ? levels.filter(level => level !== 'none') : levels
+  const declared = allowed.filter(level => efforts.includes(level))
+  return declared.length ? declared : allowed
 }
 
 /**
