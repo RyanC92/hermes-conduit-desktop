@@ -377,6 +377,10 @@ export const isHeldUp = (item: WorkItem) =>
 
 export const isWorking = (item: WorkItem) => (item.status === 'starting' || item.status === 'running') && !isHeldUp(item)
 
+/** Its turn is over and nothing is awaited: its bot still has to read what it left, so it reads neither Waiting nor Needs you. */
+export const isForItsBot = (item: WorkItem) =>
+  item.kind === 'workstream' && !item.closed && item.status === 'waiting' && item.assignmentState === 'blocked'
+
 /** Still the bot's or the user's to finish; a screen ask keeps a done row here until it's answered. */
 export const isActive = (item: WorkItem) =>
   !item.closed && (['starting', 'running', 'needs_you', 'waiting', 'ready', 'interrupted'].includes(item.status) || !!item.screenAsk)
@@ -453,6 +457,7 @@ export function statusText(item: WorkItem): string {
   if (item.closed && ['needs_you', 'interrupted', 'starting', 'running', 'waiting'].includes(item.status)) return t('Resolved')
   if (item.kind === 'workstream' && !item.closed && item.screenAsk) return t('Needs you')
   if (isHeldUp(item)) return statusWord('waiting')
+  if (isForItsBot(item)) return t('Bot will check')
   const other = item.bot || t('Another bot')
   if (item.kind === 'ask_out') {
     if (item.status === 'waiting') return item.delivered ? t('Waiting on {bot}', { bot: other }) : t('Not delivered to {bot} yet', { bot: other })

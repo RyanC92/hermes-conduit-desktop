@@ -80930,5 +80930,20 @@
     "tr": "Gönder. Yönlendirmek, sıraya almak veya yarıda kesmek için basılı tutun",
     "zh-Hans": "发送。按住可选择引导、排队或中断",
     "zh-Hant": "傳送。按住可選擇引導、排隊或中斷"
+  },
+  "Bot will check": {
+    "de": "Bot prüft das noch",
+    "es": "El bot lo revisará",
+    "fr": "Le bot vérifiera",
+    "id": "Bot akan memeriksa",
+    "it": "Il bot controllerà",
+    "ja": "ボットが確認します",
+    "ko": "봇이 확인할 예정",
+    "pl": "Bot to sprawdzi",
+    "pt-BR": "O bot vai verificar",
+    "ru": "Бот проверит",
+    "tr": "Bot kontrol edecek",
+    "zh-Hans": "待机器人检查",
+    "zh-Hant": "待機器人檢查"
   }
 }

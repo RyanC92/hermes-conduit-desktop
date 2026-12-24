@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
+import { workChat } from '../src/renderer/src/state/workSide'
 import { doing, parseItem, parseWork, sections, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
 
 it('shows managed waits without changing work controls or inferring a turn from late snapshots', () => {
@@ -18,10 +19,18 @@ it('names no activity on work put away while it needed the user', () => {
   expect(statusText({ ...item, closed: true })).toBe('Resolved')
 })
 
-it('reads work whose assignment is held up as waiting, never as a question for the user', () => {
-  const item = parseItem({ref:'W1',kind:'workstream',session_id:'s',status:'waiting',assignment_state:'blocked'})!
-  expect(statusText(item)).toBe('Waiting')
+it('says when its bot still has to read what it left, never as waiting or a question for the user', () => {
+  const row = { ref: 'W1', kind: 'workstream', session_id: 's', status: 'waiting', assignment_state: 'blocked' }
+  const item = parseItem(row)!
+  expect(statusText(item)).toBe('Bot will check')
+  expect(workChat(item).note).toBe('Bot will check')
   expect(needsYou(item)).toBe(false)
+  for (const other of [{ assignment_state: '' }, { status: 'running', assignment_state: 'waiting' }, { status: 'running', assignment_state: 'recovering' }])
+    expect(statusText(parseItem({ ...row, ...other })!)).toBe('Waiting')
+  expect(statusText(parseItem({ ...row, status: 'done' })!)).toBe('Done')
+  expect(statusText(parseItem({ ...row, status: 'interrupted' })!)).toBe('Interrupted')
+  expect(statusText({ ...item, closed: true })).toBe('Resolved')
+  expect(statusText(parseItem({ ...row, kind: 'ask_out', bot: 'Nahida' })!)).not.toBe('Bot will check')
 })
 
 const answer = {
