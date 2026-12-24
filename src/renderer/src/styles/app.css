@@ -1234,6 +1234,17 @@ a:hover {
   color: var(--text-3);
 }
 
+/* The thread a sent message leaves the message box on (state/sendMotion.ts), over the chat's pane. */
+.sent-thread {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  fill: var(--accent-fill-2);
+}
+
 /* Composer ----------------------------------------------------------- */
 
 /* The chat's column (Settings › Chat width, state/chatWidth.ts): the transcript, the docks above the

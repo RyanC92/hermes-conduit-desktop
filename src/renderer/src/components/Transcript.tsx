@@ -18,6 +18,7 @@ import type { ExpiredQuestion } from '../state/expiredQuestions'
 import { Icon, type IconName } from './icons'
 import { JumpToLatest } from './JumpToLatest'
 import { atEnd, keepEndInView } from '../state/scrollEnd'
+import { EndFollower } from '../state/sendMotion'
 import { chatPlaces, type ChatPlace } from '../state/chatPlaces'
 import { drawnRowElement, heldStart, nearTop, olderStart, registerRowOpener, rowElement, rowIndex, rowKey, rowWindow, scrollStep, showLatest, startAt } from '../state/rowWindow'
 import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
@@ -1260,6 +1261,12 @@ function sameItemProps(a: ItemProps, b: ItemProps): boolean {
     offered(a.onBranch, b.onBranch)
   )
 }
+/** The newest item's key, past the steps of a turn that has said nothing yet. */
+function newestBeforeSteps(items: TranscriptState['items']): string | undefined {
+  let at = items.length - 1
+  while (at >= 0 && items[at]!.kind === 'tool') at--
+  return items[at]?.key
+}
 const sameTeammates = (a: ItemProps['teammates'], b: ItemProps['teammates']) =>
   a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x.name === b[i]!.name && x.title === b[i]!.title))
 
@@ -1336,6 +1343,8 @@ const Item = memo(function Item({
           {/* The agent's reactions to your message; you react only to replies, as on the phone. */}
           <ReactionChips reactions={item.reactions ?? []} author={author} />
           <span className="time">{item.pending ? t('Sending…') : clock(item.at)}</span>
+          {/* Its actions' room from the start: they come once Hermes has it, and the chat mustn't jump by them then. */}
+          {item.pending && written.trim() ? <div className="message-actions" aria-hidden="true" /> : null}
           {!item.pending && written.trim() ? (
             <MessageActions
               copy={voice ? voice.transcript || written : written}
@@ -2091,6 +2100,18 @@ export function Transcript({
     return () => el.removeEventListener('scroll', onScroll)
   }, [])
 
+  // Keeps the chat at its end, eased for a message sent from here (sendMotion.ts).
+  const follower = useRef<EndFollower | null>(null)
+  useLayoutEffect(() => {
+    if (!scroller.current) return
+    const end = new EndFollower(scroller.current, () => pinned.current)
+    follower.current = end
+    return () => {
+      end.destroy()
+      follower.current = null
+    }
+  }, [])
+
   // A text size change keeps the reader on the reply they were reading (chatScale.ts).
   useEffect(() => (scroller.current ? keepPlaceOnScale(scroller.current) : undefined), [])
 
@@ -2107,6 +2128,7 @@ export function Transcript({
       if (at < 0) return false
       // This jump (a timeline step, a quote, Show in Chat) is the one asked for now: a pin still being read for gives way.
       dropReveals.current()
+      follower.current?.stop()
       // The jump scrolls to the row smoothly: until it lands, a reader who was at the end
       // isn't taken to be there still, which would give the window's rows back mid-jump.
       pinned.current = false
@@ -2116,6 +2138,7 @@ export function Transcript({
     }, () => {
       // Back to the newest rows, as the jump-to-latest button: a jump's hold is over, and replies are followed again.
       dropReveals.current()
+      follower.current?.stop()
       jumpUntil.current = 0
       pinned.current = true
       flushSync(() => setWindowed(windowAt(null)))
@@ -2123,6 +2146,7 @@ export function Transcript({
     }, () => {
       // A jump to a row already drawn (a quote, Show in Chat, a timeline step in the window) gives way too (#648).
       dropReveals.current()
+      follower.current?.stop()
     })
   }, [])
 
@@ -2214,9 +2238,31 @@ export function Transcript({
   }
   const jump = stable.jump
 
+  // A message sent from here takes the reader to it, wherever in the chat they were, as on the phone. Only as it joins the
+  // chat on screen: a chat opened with one still on its way, or its row drawn again, isn't a send.
+  const newest = state.items[state.items.length - 1]
+  const sendingKey = newest?.kind === 'user' && newest.pending ? newest.key : undefined
+  const lastSending = useRef({ chat: chatKey, key: sendingKey })
+  /** The message last sent from here, whose arrival and first signs of an answer the chat eases to. */
+  const sentHere = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
+    const was = lastSending.current
+    lastSending.current = { chat: chatKey, key: sendingKey ?? (was.chat === chatKey ? was.key : undefined) }
     const el = scroller.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
+    if (!el || !sendingKey || was.chat !== chatKey || was.key === sendingKey) return
+    dropReveals.current()
+    restoring.current = null
+    jumpUntil.current = 0
+    pinned.current = true
+    sentHere.current = sendingKey
+    if (start !== null) setWindowed(windowAt(null))
+    // Into a running reply it waits in the queue's dock, or goes in as a correction: no thread for that.
+    follower.current?.sent(() => drawnRowElement(el, sendingKey)?.querySelector<HTMLElement>('.bubble') ?? null, !state.running)
+  }, [chatKey, sendingKey])
+
+  useLayoutEffect(() => {
+    // Until its answer's words start: those are followed as they come.
+    if (pinned.current) follower.current?.follow(newestBeforeSteps(state.items) === sentHere.current && sentHere.current !== undefined)
   }, [state, requests, expired, drawnWindow.start])
 
   // A tab's chat back at its place: once its rows are drawn from the row it was left on, the scroll it had from

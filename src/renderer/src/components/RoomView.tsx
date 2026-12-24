@@ -42,6 +42,7 @@ import { BytesViewer } from "./FileViewer";
 import { t } from "@shared/i18n";
 import { JumpToLatest } from "./JumpToLatest"
 import { atEnd, keepEndInView } from "../state/scrollEnd";
+import { EndFollower } from "../state/sendMotion";
 import { useScrollReach } from "../state/scrollReach";
 import { keepPlaceOnScale } from "../state/chatScale";
 import { Spinner } from "./Spinner";
@@ -337,12 +338,59 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   useEffect(() => (scroller.current ? keepPlaceOnScale(scroller.current) : undefined), []);
   const pane = useRef<HTMLElement>(null);
   const pinned = useRef(true);
+  /** The messages already gone to once: one tried again, or left last as a later one lands, isn't a new send. */
+  const sentBefore = useRef<string[]>([]);
   // A reader at the end stays on the newest messages when the scroller shrinks under them (desktop#1341).
   useEffect(() => (scroller.current ? keepEndInView(scroller.current, () => pinned.current) : undefined), []);
+  // Keeps the room at its end, eased for a message sent from here (sendMotion.ts).
+  const follower = useRef<EndFollower | null>(null);
   useLayoutEffect(() => {
+    if (!scroller.current) return;
+    const end = new EndFollower(scroller.current, () => pinned.current);
+    follower.current = end;
+    return () => {
+      end.destroy();
+      follower.current = null;
+    };
+  }, []);
+  // A message sent from here takes the reader to it, wherever in the room they were, as in a chat and on the phone. Only
+  // as it joins the room on screen: a room opened with one still on its way isn't a send.
+  const sending = (copy ? copied.outbox : pending).at(-1)?.eventId;
+  const lastSending = useRef({ room: room.roomId, id: sending });
+  /** A sent message's name in the room's log, once it's there: a room of yours says as it takes it, a copy by its place. */
+  const landedAs = (id: string) => {
+    if (!copy) return hosted.landedAs(id);
+    const post = copied.posts[id]?.status;
+    return post?.kind === "posted" ? copied.events.find((e) => e.seq === post.seq)?.eventId : undefined;
+  };
+  const landedNow = useRef(landedAs);
+  landedNow.current = landedAs;
+  /** The message last sent from here, whose arrival and first signs of an answer the room eases to. */
+  const sentHere = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const was = lastSending.current;
+    lastSending.current = { room: room.roomId, id: sending };
+    if (was.room !== room.roomId) sentHere.current = undefined;
     const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items, pending, copied.outbox, status.working]);
+    const sent = !!sending && was.room === room.roomId && was.id !== sending && !sentBefore.current.includes(sending);
+    if (sending && !sentBefore.current.includes(sending)) sentBefore.current = [...sentBefore.current.slice(-19), sending];
+    if (el && sent) {
+      pinned.current = true;
+      sentHere.current = sending;
+      // Its row while it sends, then the log's, which takes over where that one was.
+      follower.current?.sent(() => {
+        const landed = landedNow.current(sending);
+        return (
+          el.querySelector<HTMLElement>(`[data-sent="${CSS.escape(sending)}"] .bubble`) ??
+          (landed ? el.querySelector<HTMLElement>(`.user[data-key="${CSS.escape(landed)}"] .bubble`) : null)
+        );
+      });
+    }
+    const mine = sentHere.current;
+    const newest = sending ?? items.at(-1)?.key;
+    const eases = mine !== undefined && (newest === mine || (newest !== undefined && newest === landedNow.current(mine)));
+    if (pinned.current) follower.current?.follow(eases);
+  }, [room.roomId, items, pending, copied.outbox, status.working]);
 
   // A message replying to another: the "Replying to" card, then its own words.
   const [quote, setQuote] = useState<QuoteRequest | null>(null);
@@ -783,6 +831,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
             return (
             <div
               key={p.eventId}
+              data-sent={p.eventId}
               className={`user pending${p.failed ? " failed" : ""}`}
             >
               {p.attachments.length ? (
@@ -815,6 +864,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
               ) : (
                 <span className="time">{t('Sending…')}</span>
               )}
+              {/* Its actions' room from the start, as in a chat (Transcript.tsx). */}
+              {words.trim() ? <div className="message-actions" aria-hidden="true" /> : null}
             </div>
             );
           })}
@@ -822,7 +873,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
             ? copied.outbox.map((o) => {
                 const row = postRow(copied.posts[o.eventId], copied.inFlight.has(o.eventId), copy, canPostInCopy);
                 return (
-                  <div key={o.eventId} className={`user pending${row.state === "sending" ? "" : " failed"}`}>
+                  <div key={o.eventId} data-sent={o.eventId} className={`user pending${row.state === "sending" ? "" : " failed"}`}>
                     <div className="bubble md-bubble">
                       <Markdown text={o.text} />
                     </div>
@@ -864,6 +915,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                         )}
                       </span>
                     )}
+                    <div className="message-actions" aria-hidden="true" />
                   </div>
                 );
               })
