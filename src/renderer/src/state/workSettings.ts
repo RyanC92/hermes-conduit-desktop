@@ -112,6 +112,8 @@ export interface WorkSettings {
   watchBudget?: WatchBudget
   /** Undefined on a host that doesn't take one. */
   decision?: DecisionModel
+  /** Whether the bot runs the new way of working; undefined on a plugin without the choice. */
+  managedWork?: boolean
   maxRunning: number
   maxRunningLimit: number
   afterRestart: 'continue' | 'ask'
@@ -155,6 +157,21 @@ export function decisionEntryProblem(entry: { model: string; endpoint: string })
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return t('The endpoint is a full address, such as https://api.openai.com/v1/decisions.')
   if (url.username || url.password) return t('Put the key in its own field, not in the endpoint.')
   return ''
+}
+
+/** Whether what's sent to this dashboard can be read on the way: plain http, except to this computer or over Tailscale, which encrypts by itself. As the phone's ConnectionURLPolicy.isReadableOnTheWay. */
+export function readableOnTheWay(address: string | undefined): boolean {
+  let url: URL
+  try {
+    url = new URL(address ?? '')
+  } catch {
+    return false
+  }
+  const name = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const [a, b] = /^\d+\.\d+\.\d+\.\d+$/.test(name) ? name.split('.').map(Number) : []
+  const own = name === 'localhost' || name === '127.0.0.1' || name === '::1'
+  const tailscale = name.endsWith('.ts.net') || (a === 100 && b! >= 64 && b! <= 127) || name.startsWith('fd7a:115c:a1e0:')
+  return url.protocol === 'http:' && !own && !tailscale
 }
 
 export function decisionFormatCaption(format: DecisionFormat | undefined): string {
@@ -205,6 +222,7 @@ export function parseWorkSettings(raw: unknown): WorkSettings {
     coordination: ['off', 'ask', 'auto'].includes(coordination) ? (coordination as Coordination) : undefined,
     watchBudget: parseWatchBudget(o.watch_budget) ?? undefined,
     decision: parseDecisionModel(o),
+    managedWork: o.managed_work === 'on' ? true : o.managed_work === 'off' ? false : undefined,
     maxRunning: Math.max(1, int(o.max_running) ?? 3),
     maxRunningLimit: Math.max(1, int(o.max_running_limit) ?? 8),
     afterRestart: o.after_restart === 'ask' ? 'ask' : 'continue',

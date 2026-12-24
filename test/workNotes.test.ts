@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyEvent, attributedItem, attributedItems, emptyTranscript, fromHistory, workstreamBrief, type CoordinatorReceipt } from '../src/renderer/src/state/transcript'
-import { parseItem, isWorking } from '../src/renderer/src/state/work'
+import { parseItem, isWorking, botDoing, doing } from '../src/renderer/src/state/work'
 import { workChat } from '../src/renderer/src/state/workSide'
 import { quotedWords, workResultNote } from '../src/renderer/src/state/workNotes'
 
@@ -108,12 +108,29 @@ describe('what a host leaves unproved', () => {
   })
 })
 
+describe('a brief in the new way of working', () => {
+  it('starts at its own mark, whatever the notes above it say', () => {
+    const raw =
+      "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. This is W1: Lab. Use work_ask(bot,text) only for scoped dependencies; no transcript.\n\nNotes:\n\nTask:\nan old one" +
+      "\n\nThe user's message that asked for this:\n«Fix it»\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: a turn ending is not completion."
+    expect(workstreamBrief(raw)).toMatchObject({ bot: 'Herta', task: 'Inspect the build.', words: 'Fix it' })
+    // An older brief whose task quotes a whole new one keeps its own start.
+    const older =
+      "You're working on a task for Herta, who coordinates the user's work in their Bot Chat. You're W1.\nDo it.\n\nTask:\nExplain this:" +
+      '\n\nOriginal assignment (later direction may amend it):\nInspect.\n\nAssignment runtime: rules.'
+    expect(workstreamBrief(older)?.task.startsWith('Explain this:')).toBe(true)
+  })
+})
+
 describe('work that waits on something', () => {
   const work = (phase: string) => parseItem({ ref: 'W1', kind: 'workstream', status: 'running', session_id: 's', assignment_state: phase, checklist: [{ step: 'Build', state: 'doing' }] })!
   it('isn’t drawn at work on the step it stopped at, and stays under its bot', () => {
     expect([isWorking(work('working')), workChat(work('working')).note]).toEqual([true, 'Step 1 of 1'])
     for (const phase of ['waiting', 'recovering']) {
       expect(isWorking(work(phase))).toBe(false)
+      expect(doing(work(phase))).toBeNull()
+      expect(doing({ ...work(phase), agents: 2 })).toBe('Waiting for 2 background agents')
+      expect(botDoing({ items: [work(phase)] })).toBeNull()
       expect(workChat(work(phase))).toMatchObject({ note: 'Waiting', going: true })
     }
   })

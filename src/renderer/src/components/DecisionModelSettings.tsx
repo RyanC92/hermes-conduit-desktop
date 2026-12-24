@@ -13,6 +13,8 @@ interface Props {
   /** The page's calls, pinned to its dashboard. */
   http: (method: 'GET' | 'POST', path: string, body?: unknown) => Promise<unknown>
   disabled: boolean
+  /** Whether the key would reach this Hermes unencrypted. */
+  keyInTheOpen: boolean
   /** Saves the switch through the page, which shows what the host kept. */
   onSwitch: (on: boolean) => Promise<boolean>
 }
@@ -21,7 +23,7 @@ interface Props {
  * Edit Bot > Work > Coordination: the model that decides which workstreams should hear about a finding. Any model in
  * the picker, or a name, endpoint and key entered by hand. The host keeps the key and never sends it back.
  */
-export function DecisionModelSettings({ bot, decision, providers, http, disabled, onSwitch }: Props) {
+export function DecisionModelSettings({ bot, decision, providers, http, disabled, keyInTheOpen, onSwitch }: Props) {
   const [byHand, setByHand] = useState(false)
   const [model, setModel] = useState('')
   const [endpoint, setEndpoint] = useState('')
@@ -140,6 +142,7 @@ export function DecisionModelSettings({ bot, decision, providers, http, disabled
                   onChange={e => setKey(e.target.value)}
                 />
                 <span className="meta">{t('The key stays on your Hermes computer and isn’t shown again.')}</span>
+                {keyInTheOpen ? <span className="meta">{t('This Hermes is reached without encryption, so the key is sent that way too. Save it only on a network you trust.')}</span> : null}
               </label>
               <div className="local-live-buttons">
                 <button

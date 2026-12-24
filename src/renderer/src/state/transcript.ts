@@ -425,6 +425,9 @@ export function cronReport(raw: string): { job: string; report: string; acted?: 
 const BRIEF_OPENING = "You're working on a task for "
 const BRIEF_TASK = '\n\nTask:\n'
 const MANAGED_TASK = '\n\nOriginal assignment (later direction may amend it):\n'
+/** In the first line of every brief in the new way of working, and how each closes. */
+const MANAGED_OPENING = 'Use work_ask(bot,text) only for scoped dependencies'
+const MANAGED_RULES = '\n\nAssignment runtime: '
 /** Where the plugin's go-ahead rules begin, after the task. */
 const BRIEF_RULES = ["\nBefore a step that can't be undone", "\nHermes' approvals decide which steps"]
 const BRIEF_WORDS = "\n\nThe user's message that "
@@ -435,9 +438,11 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (!text.startsWith(BRIEF_OPENING)) return null
   // The user's words are quoted last, right before the task: their own "Task:" lines stay inside the quote.
   // A quote is read only ahead of the first ordinary mark: one in the task is the task's own text.
-  // Whichever mark comes first: the other one is then the task's own words.
+  // A brief in the new way of working says so in its first line, so a "Task:" in the notes above its task isn't its mark.
+  // Otherwise whichever mark comes first: the other one is then the task's own words.
+  const marks = text.split('\n', 1)[0]!.includes(MANAGED_OPENING) ? [MANAGED_TASK] : [MANAGED_TASK, BRIEF_TASK]
   const earliest = (before: string, from = 0) =>
-    [MANAGED_TASK, BRIEF_TASK]
+    marks
       .map(marker => ({ marker, at: text.indexOf(before + marker, from) }))
       .filter(m => m.at >= 0)
       .sort((a, b) => a.at - b.at)[0]
@@ -453,7 +458,7 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (comma < 0) return null
   const bot = head.slice(0, comma).trim()
   let task = text.slice(mark + marker.length)
-  const rules = [...BRIEF_RULES, '\nDirection order: current user instructions supersede', '\n\nAssignment runtime: '].map(r => task.indexOf(r)).filter(i => i >= 0)
+  const rules = [...BRIEF_RULES, '\nDirection order: current user instructions supersede', MANAGED_RULES].map(r => task.indexOf(r)).filter(i => i >= 0)
   if (rules.length) task = task.slice(0, Math.min(...rules))
   task = task.trim()
   if (!bot || !task) return null

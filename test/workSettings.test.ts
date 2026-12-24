@@ -52,6 +52,10 @@ describe('work settings', () => {
     expect(bare).toMatchObject({ policy: 'lookups', approvals: 'chats', afterRestart: 'continue', model: null, coordination: undefined })
   })
 
+  it('shows the new way of working only where the plugin has the choice', () => {
+    expect(['on', 'off', undefined, 'auto', true].map(managed_work => parseWorkSettings({ managed_work }).managedWork)).toEqual([true, false, undefined, undefined, undefined])
+  })
+
   it("saves the Bot Chat's own model as null", () => {
     expect(modelBody(null)).toBeNull()
     expect(modelBody({ model: 'm' })).toEqual({ model: 'm' })
