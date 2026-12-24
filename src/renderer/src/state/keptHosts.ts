@@ -6,7 +6,7 @@
  * through its connection, which open by switching to it.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { HostSummary, KeptHost, KeptHostState, RpcOutcome } from '../../../shared/ipc'
+import type { HostSummary, KeptHost, KeptHostState, OpenChatRequest, RpcOutcome } from '../../../shared/ipc'
 import { isMissingMethod } from './missingMethod'
 import { t } from '../../../shared/i18n'
 import { badgeLetters } from '../../../shared/hostNames'
@@ -1083,6 +1083,22 @@ export function takeNewChatAfterSwitch(host: string, now = Date.now()): NewChatL
   return chat
 }
 
+/** A notification's chat on a dashboard no longer on screen: the main window opens it once that one is back. */
+let pendingChat: { host: string; chat: OpenChatRequest; at: number } | null = null
+
+export function openChatAfterSwitch(host: string, chat: OpenChatRequest, now = Date.now()): void {
+  pendingChat = { host, chat, at: now }
+}
+
+/** The chat to open on `host`; one whose switch didn't land in `AFTER_SWITCH_MS` is dropped. */
+export function takeChatAfterSwitch(host: string, now = Date.now()): OpenChatRequest | null {
+  if (expired(pendingChat, now)) pendingChat = null
+  if (!pendingChat || pendingChat.host !== host) return null
+  const { chat } = pendingChat
+  pendingChat = null
+  return chat
+}
+
 /**
  * A switch the main window didn't make (its Hermes has a window of its own, which came forward instead) carries
  * nothing: what waited for it is dropped, so a later switch there doesn't open it.
@@ -1093,6 +1109,7 @@ export function forgetAfterSwitch(host: string): void {
   if (pendingProfile?.host === host) pendingProfile = null
   if (pendingEdit?.host === host) pendingEdit = null
   if (pendingNewChat?.host === host) pendingNewChat = null
+  if (pendingChat?.host === host) pendingChat = null
 }
 
 /** The launch list's rows: the combined group, two or more, is one row where its first member stands. */

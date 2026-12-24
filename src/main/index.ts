@@ -107,6 +107,7 @@ import { parseScreenKey, releaseScreen } from '../shared/screenWindows'
 import { ConduitTray } from './tray'
 import { DockPresence } from './dockPresence'
 import { CallNotices, callNoticeFrom } from './callNotice'
+import { PageNotices, pageNoticeFrom } from './pageNotice'
 import { Attention } from './attention'
 import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
@@ -346,6 +347,13 @@ let recordingIn: Electron.WebContents | null = null
 
 /** The Mac's Hide from the Dock (desktop#586): the Dock icon only while a window of Conduit's own is open. */
 const callNotices = new CallNotices(options => (Notification.isSupported() ? new Notification(options) : null))
+/** Every other notification a page shows (pageNotice.ts). */
+const pageNotices = new PageNotices(
+  options => (Notification.isSupported() ? new Notification(options) : null),
+  chat => (chat ? openChatIn(chat) : showWindow())
+)
+/** The pages already watched for their notifications: one pair of listeners per page. */
+const noticePages = new Set<number>()
 /** A notification shown while Conduit isn't in front bounces the Dock or flashes the taskbar button, until Conduit comes forward. */
 const attention = new Attention<BrowserWindow>(() => BrowserWindow.getFocusedWindow() !== null, () => mainWindow)
 /** The window a page's notification is from: a docked chat's page has none of its own, so the main window, which holds it, asks. */
@@ -419,6 +427,24 @@ let shownHost: string | null = null
 function farHost(contentsId: number): string | null {
   const host = dockedChats.has(contentsId) ? dockedHost(contentsId) : windowHosts.get(contentsId)
   return host && host !== shownHost ? host : null
+}
+/**
+ * Opens a chat in the main window, or in the window its Hermes has of its own (Quick Ask's Open in Conduit on it, a
+ * chat window's Open in Main Window, a notification whose page has gone). `from`: the asking page's Hermes.
+ */
+function openChatIn(chat: OpenChatRequest, from: string | null = null): void {
+  const host = (typeof chat.host === 'string' && chat.host) || from
+  const own = host ? dashboardBrowsers.get(host) : undefined
+  if (own && !own.isDestroyed()) {
+    if (own.isMinimized()) own.restore()
+    own.show()
+    own.focus()
+    const { host: _host, ...here } = chat
+    own.webContents.send(IPC.openChat, here)
+    return
+  }
+  showWindow()
+  mainWindow?.webContents.send(IPC.openChat, chat)
 }
 /**
  * A docked chat's dashboard, read from its address as it is now (its first
@@ -1384,6 +1410,27 @@ function registerIpc(): void {
   ipcMain.on(IPC.callNoticeClose, (event, id: unknown) => {
     if (typeof id === 'string') callNotices.close(id, event.sender.id)
   })
+  ipcMain.on(IPC.noticeShow, (event, raw: unknown) => {
+    const notice = pageNoticeFrom(raw)
+    const sender = event.sender
+    if (!notice) return
+    const owner = sender.id
+    const made = pageNotices.show(notice, owner, told => {
+      if (!sender.isDestroyed()) sender.send(IPC.noticeEvent, told)
+    })
+    if (!made || noticePages.has(owner)) return
+    noticePages.add(owner)
+    sender.on('did-start-navigation', navigation => {
+      if (replacesPage(navigation)) pageNotices.leave(owner)
+    })
+    sender.once('destroyed', () => {
+      noticePages.delete(owner)
+      pageNotices.leave(owner)
+    })
+  })
+  ipcMain.on(IPC.noticeClose, (event, id: unknown) => {
+    if (typeof id === 'string') pageNotices.close(id, event.sender.id)
+  })
   ipcMain.on(IPC.language, event => {
     const choice = languageChoice()
     event.returnValue = { choice, resolved: resolvedLanguage(choice) }
@@ -1572,19 +1619,7 @@ function registerIpc(): void {
   ipcMain.on(IPC.openChat, (event, chat: OpenChatRequest) => {
     if (!chat || typeof chat !== 'object') return
     quickAsk.hide()
-    // A chat on a Hermes with a window of its own opens there (Quick Ask's Open in Conduit on it, a chat window's Open in Main Window).
-    const host = (typeof chat?.host === 'string' && chat.host) || farHost(event.sender.id)
-    const own = host ? dashboardBrowsers.get(host) : undefined
-    if (own && !own.isDestroyed()) {
-      if (own.isMinimized()) own.restore()
-      own.show()
-      own.focus()
-      const { host: _host, ...here } = chat
-      own.webContents.send(IPC.openChat, here)
-      return
-    }
-    showWindow()
-    mainWindow?.webContents.send(IPC.openChat, chat)
+    openChatIn(chat, farHost(event.sender.id))
   })
   ipcMain.handle(IPC.openChatWindow, (_event, chat: unknown) => {
     const request = chat as ChatWindowRequest | null

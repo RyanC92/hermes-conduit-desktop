@@ -839,8 +839,13 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       if (!notificationsEnabled() || typeof Notification === 'undefined') return
       // Docked, the chat is watched while its pane is on screen and the main window is in front, wherever its focus is.
       if (docked ? paneShown.current && (await window.conduit.pageWatched()) : document.hasFocus() && !document.hidden) return
-      const n = showSpec(spec)
       const ref = chatRef.current
+      /** The chat for the main window to open: this one docked, or a window of its own closed since. */
+      const opens = () => {
+        const storedId = chatRef.current.storedId ?? (request.fresh ? '' : request.id)
+        return { storedId, profile, title: chatRef.current.title, host, ...(botChat ? { botChat: true } : {}), ...(storedId ? {} : { fresh: true }) }
+      }
+      const n = showSpec(spec, opens())
       trackNotification(n, {
         tag: spec.tag,
         kind: meta.kind,
@@ -851,18 +856,15 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         shownAt: Date.now()
       })
       n.onclick = () => {
-        const live = chatRef.current.liveId
         // In the main window's side panel: the chat comes forward in the main window, as its pane's button does.
         if (embedded) {
           place?.onShow?.()
           return
         }
         // Docked: the main window comes back with this chat docked again, wherever it was since.
-        if (docked) {
-          const storedId = chatRef.current.storedId ?? (request.fresh ? '' : request.id)
-          window.conduit.openChat({ storedId, profile, title: chatRef.current.title, host, ...(botChat ? { botChat: true } : {}), ...(storedId ? {} : { fresh: true }) })
-        }
-        else if (live) void window.conduit.chatWindowOf(live, true)
+        if (docked) window.conduit.openChat(opens())
+        // Its own window, found by its session or, while that's still opening, by the chat it was opened for.
+        else void window.conduit.chatWindowOf(chatRef.current.liveId ?? request.id, true, [chatRef.current.storedId, request.id].filter((id): id is string => !!id))
       }
     },
     [docked, request.id, request.fresh, profile, host, botChat, embedded, place]

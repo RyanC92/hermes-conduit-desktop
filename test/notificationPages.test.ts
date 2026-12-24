@@ -49,6 +49,26 @@ describe('notifications in chat windows and docked chats', () => {
   })
 })
 
+describe('a click on a notification', () => {
+  const app = source('src/renderer/src/App.tsx')
+
+  it('opens the chat by way of the main process, which finds the screen that is there after a dashboard switch', () => {
+    const notify = between(app, 'const listedChats = useRef', 'const turnReplies = useRef(new TurnReplies())')
+    expect(notify).toContain('if (await window.conduit.chatWindowOf(sessionId, true, storedIds)) return')
+    expect(notify).toContain('if (chat) return window.conduit.openChat(chat)')
+    expect(notify).toContain('const n = showSpec(spec, opens())')
+    const asked = between(app, 'openAskedChat.current = ref => {', 'const offMenu = window.conduit.onMenu')
+    expect(asked).toContain('openChatAfterSwitch(host, ref)')
+    expect(asked).toContain('const chat = takeChatAfterSwitch(statusUrlRef.current ?? \'\')')
+    expect(app).toContain('window.conduit.onOpenChat(ref => openAskedChat.current(ref))')
+  })
+
+  it('is heard by the main process alone: no page makes a system notification of its own but Try a test call', () => {
+    const made = ['App.tsx', 'components/ChatScreen.tsx', 'state/notifications.ts', 'state/guestNotify.ts'].flatMap(file => source(`src/renderer/src/${file}`).match(/new Notification\(/g) ?? [])
+    expect(made).toHaveLength(1)
+  })
+})
+
 describe('App read gating and retry', () => {
   const app = source('src/renderer/src/App.tsx')
 

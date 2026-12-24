@@ -803,6 +803,13 @@ export interface ConduitApi {
     /** A button on it, or a click: only the page that showed it hears. */
     onAction(listener: (action: CallNoticeAction) => void): () => void
   }
+  /** Every other system notification a page shows, made by the main process so a click in Windows' Notification Center is heard (main/pageNotice.ts). */
+  notice: {
+    show(notice: PageNotice): void
+    close(id: string): void
+    /** A click on one, or its going away: only the page that showed it hears. */
+    onEvent(listener: (event: PageNoticeEvent) => void): () => void
+  }
   window: {
     minimize(): void
     toggleMaximize(): void
@@ -941,6 +948,9 @@ export const IPC = {
   callNoticeShow: 'conduit:call-notice-show',
   callNoticeClose: 'conduit:call-notice-close',
   callNoticeAction: 'conduit:call-notice-action',
+  noticeShow: 'conduit:notice-show',
+  noticeClose: 'conduit:notice-close',
+  noticeEvent: 'conduit:notice-event',
   requests: 'conduit:requests',
   requestsChanged: 'conduit:requests-changed',
   answerRequest: 'conduit:answer-request',
@@ -1347,6 +1357,24 @@ export interface CallNotice {
   /** The buttons' words. */
   answer: string
   decline: string
+}
+
+/** A page's system notification (main/pageNotice.ts). */
+export interface PageNotice {
+  id: string
+  /** A newer one with the same tag takes its place. */
+  tag: string
+  title: string
+  body: string
+  silent: boolean
+  /** The chat a click opens once the page that showed it has gone. */
+  chat?: OpenChatRequest
+}
+
+/** A click on a page's notification, or its going away. */
+export interface PageNoticeEvent {
+  id: string
+  what: 'click' | 'close'
 }
 
 /** What was done on a call's notification: a button, a click on it (which opens the window on the banner), or it went away unanswered. */

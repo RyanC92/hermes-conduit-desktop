@@ -90,7 +90,7 @@ export function allBots(roster: { bots?: Bot[] | null; hidden?: Bot[] } | null |
 }
 
 /** Whether two profile keys resolve (through the roster) to the same profile. */
-function sameResolvedProfile(a: string | undefined, b: string | undefined, bots: readonly Bot[] | null | undefined): boolean {
+export function sameResolvedProfile(a: string | undefined, b: string | undefined, bots: readonly Bot[] | null | undefined): boolean {
   const left = currentBotProfile(a, bots) ?? a ?? 'default'
   const right = currentBotProfile(b, bots) ?? b ?? 'default'
   return left.toLowerCase() === right.toLowerCase()

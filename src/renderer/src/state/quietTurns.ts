@@ -29,24 +29,35 @@ export const quietTurnsPath = (ids: readonly string[], profile?: string | null) 
   return `${QUIET_TURNS_PATH}?${query.join('&')}`
 }
 
+interface QuietTurn {
+  quiet: boolean
+  ageS: number
+  place?: string
+  sessionId?: string
+}
+
 /**
  * The route's answer: whether the newest decision was quiet, how old it is, and where the chat lives (`place`,
  * plugin 0.211+: its scheduled job, the work a Bot Chat's answer is about, or its project, as the phone's push
- * says it); null when none was kept.
+ * says it) and its stored session; null when none was kept.
  */
-export function parseQuietTurn(body: unknown): { quiet: boolean; ageS: number; place?: string } | null {
+export function parseQuietTurn(body: unknown): QuietTurn | null {
   const turn = body && typeof body === 'object' ? (body as { turn?: unknown }).turn : null
   if (!turn || typeof turn !== 'object') return null
-  const { quiet, age_s: ageS, place } = turn as { quiet?: unknown; age_s?: unknown; place?: unknown }
+  const { quiet, age_s: ageS, place, session_id: sessionId } = turn as { quiet?: unknown; age_s?: unknown; place?: unknown; session_id?: unknown }
   if (typeof quiet !== 'boolean' || typeof ageS !== 'number' || !Number.isFinite(ageS)) return null
   const where = typeof place === 'string' ? place.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
-  return where ? { quiet, ageS, place: where } : { quiet, ageS }
+  return { quiet, ageS, ...(where ? { place: where } : {}), ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) }
 }
 
-/** A finished turn's decision: whether it stays quiet, and the chat's place for its title ('' for none). */
+/**
+ * A finished turn's decision: whether it stays quiet, the chat's place for its title ('' for none), and the chat the
+ * plugin knows it by, with the profile that answered, for a chat this window never opened.
+ */
 export interface TurnDecision {
   quiet: boolean
   place: string
+  chat?: { sessionId: string; profile?: string }
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -83,19 +94,22 @@ export async function turnDecision(
     const answers = await Promise.all(
       names.map(profile =>
         http('GET', quietTurnsPath(ids, profile)).then(
-          body => ({ turn: parseQuietTurn(body), refused: false }),
-          () => ({ turn: null, refused: true })
+          body => ({ turn: parseQuietTurn(body), profile, refused: false }),
+          () => ({ turn: null, profile, refused: true })
         )
       )
     )
     // Every profile refused (an older plugin): nothing to wait for.
     if (answers.every(a => a.refused)) return { quiet: false, place: '' }
     const since = startedAt === null ? UNSEEN_TURN_S : (now() - startedAt) / 1000 + CLOCK_SLACK_S
-    const own = answers
-      .map(a => a.turn)
-      .filter((turn): turn is { quiet: boolean; ageS: number; place?: string } => !!turn && turn.ageS <= since)
+    const own = answers.flatMap(a => (a.turn && a.turn.ageS <= since ? [{ ...a.turn, profile: a.profile }] : []))
     if (!own.length) return null
-    return { quiet: own.some(turn => turn.quiet), place: own.find(turn => turn.place)?.place ?? '' }
+    const named = own.find(turn => turn.sessionId)
+    return {
+      quiet: own.some(turn => turn.quiet),
+      place: own.find(turn => turn.place)?.place ?? '',
+      ...(named?.sessionId ? { chat: { sessionId: named.sessionId, ...(named.profile ? { profile: named.profile } : {}) } } : {})
+    }
   }
   const first = await ask()
   if (first !== null) return first

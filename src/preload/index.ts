@@ -13,6 +13,7 @@ import {
   type MenuAction,
   type CallNoticeAction,
   type OpenChatRequest,
+  type PageNoticeEvent,
   type PairEvent,
   type PhoneSignInEvent,
   type PendingRequest,
@@ -401,6 +402,11 @@ const api: ConduitApi = {
     show: notice => ipcRenderer.send(IPC.callNoticeShow, notice),
     close: id => ipcRenderer.send(IPC.callNoticeClose, id),
     onAction: listener => listen<CallNoticeAction>(IPC.callNoticeAction, listener)
+  },
+  notice: {
+    show: notice => ipcRenderer.send(IPC.noticeShow, notice),
+    close: id => ipcRenderer.send(IPC.noticeClose, id),
+    onEvent: listener => listen<PageNoticeEvent>(IPC.noticeEvent, listener)
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.windowMinimize),

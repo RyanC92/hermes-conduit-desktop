@@ -76,10 +76,11 @@ describe('answering a kept-host ring in the app', () => {
     expect(answerRing.indexOf('openDocked(chat)')).toBeLessThan(answerRing.indexOf('startCallHere(call)'))
     expect(answerRing).not.toContain('host: status.url')
 
-    const ringChat = between(app, 'const answerRingChat = (call: Ring) => {', '// While an update started here has Hermes away')
-    expect(ringChat).toContain("ringChatTarget(call, statusUrl, list.rows ?? [], otherChats ?? [])")
-    expect(ringChat).toContain('openDocked(farChatWindow({ host: target.host, id: target.id, profile: target.profile, title: target.title }))')
-    expect(ringChat).toContain('setSelected({ id: target.id, profile: target.profile, title: target.title })')
+    // A missed call's notification opens its chat on the dashboard it rang on, by way of the main process.
+    const missed = between(app, 'missedChat.current = call => {', '// While an update started here has Hermes away')
+    expect(missed).toContain("ringChatTarget(call, statusUrl, list.rows ?? [], otherChats ?? [])")
+    expect(missed).toContain('{ storedId: target.id, profile: target.profile, title: target.title, host: target.host ?? statusUrl }')
+    expect(app).toContain('const chat = missedChat.current(call)\n        if (chat) window.conduit.openChat(chat)')
   })
 
   it('delivers a docked ring call to the docked page and starts it with the ring’s id, profile and opening', () => {
@@ -97,7 +98,7 @@ describe('answering a kept-host ring in the app', () => {
     const rings = source('src/renderer/src/state/rings.ts')
     expect(rings).toContain('const http = host ? shownHostHttp(host) : gateway.http')
     // Declines and misses still settle through declineRing's host-aware declineOnHost.
-    const decline = between(source('src/renderer/src/App.tsx'), 'const declineRing = (call: Ring, missed: boolean) => {', 'const answerRingChat =')
+    const decline = between(source('src/renderer/src/App.tsx'), 'const declineRing = (call: Ring, missed: boolean) => {', 'missedChat.current = call => {')
     expect(decline).toContain('declineOnHost(call)')
     expect(decline).toContain("declineOnHost(call, 'missed')")
   })

@@ -5,6 +5,7 @@
  * (contract §3; desktop#4140).
  */
 import { scopeMatches, type NotificationScope } from './notificationScope'
+import type { ShownNotification } from './systemNotification'
 
 export type NotificationKind = 'completion' | 'waiting' | 'other'
 
@@ -23,7 +24,7 @@ export interface NotificationMeta {
 }
 
 export interface TrackedNotification extends NotificationMeta {
-  notification: Notification
+  notification: ShownNotification
 }
 
 /** A clear event as the plugin's `/notifications/clears` route reports it. */
@@ -39,7 +40,7 @@ export interface NotificationClearItem {
   thread?: string
 }
 
-const tracked = new Map<Notification, TrackedNotification>()
+const tracked = new Map<ShownNotification, TrackedNotification>()
 /** Request ids/sessions known to be listed while a waiting notification was shown (recent ones only). */
 const waitingSeenRequests = new Set<string>()
 const waitingSeenSessions = new Set<string>()
@@ -60,7 +61,7 @@ function rememberSeen(set: Set<string>, id: string): void {
 /** For tests: the bounded waiting-memory sizes. */
 export const waitingSeenBounds = () => ({ requests: waitingSeenRequests.size, sessions: waitingSeenSessions.size })
 
-export function trackNotification(notification: Notification, meta: NotificationMeta): TrackedNotification {
+export function trackNotification(notification: ShownNotification, meta: NotificationMeta): TrackedNotification {
   const entry: TrackedNotification = {
     ...meta,
     sessionIds: meta.sessionIds ? [...new Set(meta.sessionIds.filter(Boolean))] : undefined,
@@ -75,13 +76,13 @@ export function trackNotification(notification: Notification, meta: Notification
     tracked.delete(notification)
   }
   try {
-    if (typeof notification.addEventListener === 'function') notification.addEventListener('close', forget)
+    notification.addEventListener?.('close', forget)
   } catch {
     // A stub notification without listeners still forgets when closeTrackedNotifications closes it.
   }
   try {
     const before = typeof notification.onclose === 'function' ? notification.onclose : null
-    notification.onclose = function (this: Notification, event: Event) {
+    notification.onclose = function (event: Event) {
       forget()
       if (before) before.call(this, event)
     }

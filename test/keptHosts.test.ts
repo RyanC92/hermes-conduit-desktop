@@ -761,6 +761,19 @@ describe('group chats in a combined group', () => {
   })
 })
 
+describe("a notification's chat on a dashboard switched away from", () => {
+  it('opens once that dashboard is back, there alone, and never on a later visit', async () => {
+    const { AFTER_SWITCH_MS, openChatAfterSwitch, takeChatAfterSwitch } = await import('../src/renderer/src/state/keptHosts')
+    const chat = { storedId: 'bc-herta', profile: 'herta', title: 'Herta', botChat: true }
+    openChatAfterSwitch('https://a.example', chat, 1_000)
+    expect(takeChatAfterSwitch('https://b.example', 1_500)).toBeNull()
+    expect(takeChatAfterSwitch('https://a.example', 2_000)).toEqual(chat)
+    expect(takeChatAfterSwitch('https://a.example', 2_000)).toBeNull()
+    openChatAfterSwitch('https://a.example', chat, 1_000)
+    expect(takeChatAfterSwitch('https://a.example', 1_001 + AFTER_SWITCH_MS)).toBeNull()
+  })
+})
+
 describe('a switch a dashboard window took', () => {
   it('drops what waited for it, so a later switch there opens none of it', async () => {
     const {
@@ -770,12 +783,16 @@ describe('a switch a dashboard window took', () => {
       newChatAfterSwitch,
       takeNewChatAfterSwitch,
       editProfileAfterSwitch,
-      takeEditProfileAfterSwitch
+      takeEditProfileAfterSwitch,
+      openChatAfterSwitch,
+      takeChatAfterSwitch
     } = await import('../src/renderer/src/state/keptHosts')
     newChatAfterSwitch('https://b.example', { text: 'Hi', profile: 'default', sends: false } as never)
     showProfileAfterSwitch({ host: 'https://c.example', bot: { name: 'raiden' } } as never)
     editProfileAfterSwitch({ host: 'https://b.example', bot: { name: 'mira' } } as never)
+    openChatAfterSwitch('https://b.example', { storedId: 's-1', profile: 'mira' })
     forgetAfterSwitch('https://b.example')
+    expect(takeChatAfterSwitch('https://b.example')).toBeNull()
     expect(takeNewChatAfterSwitch('https://b.example')).toBeNull()
     // The Edit Bot asked for on a switch that didn't happen doesn't open the editor on a later one.
     expect(takeEditProfileAfterSwitch('https://b.example', [{ name: 'mira' }] as never)).toBeNull()
