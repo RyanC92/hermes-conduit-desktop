@@ -35,6 +35,14 @@ unchecked.
    Follow-up (an issue here, or the entry whose Desktop app line records the
    gap). A follow-up lands here as its own PR, naming that entry.
 
+CI lists the entries a PR likely touches, picked from its changed paths, in the
+summary of the `Feature map section` check, with their **Must preserve** lines:
+behavior a change broke, or nearly broke, before. It's a hint: it can name an
+entry your change doesn't touch and miss one, and it never fails a PR. With
+hermes-conduit checked out beside this repo, you can see it before you push:
+
+    git diff --no-renames --name-only origin/main... | python3 ../hermes-conduit/scripts/affected-features.py --prefix desktop/
+
 Keep this app compatible with the phone where it's cheap, but a Conduit
 feature is never held or narrowed for it (Eric, 2026-11-11).
 
