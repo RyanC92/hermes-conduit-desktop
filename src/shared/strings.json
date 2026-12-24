@@ -71849,6 +71849,21 @@
     "zh-Hans": "这部影片的文件夹是空的。",
     "zh-Hant": "這部影片的資料夾是空的。"
   },
+  "The film changed on this computer during the move. Try again in a moment.": {
+    "de": "Der Film hat sich während des Verschiebens auf diesem Computer geändert. Versuch es gleich noch einmal.",
+    "es": "La película cambió en este equipo durante el traslado. Vuelve a intentarlo en un momento.",
+    "fr": "Le film a changé sur cet ordinateur pendant le déplacement. Réessaie dans un instant.",
+    "id": "Film berubah di komputer ini selama pemindahan. Coba lagi sebentar lagi.",
+    "it": "Il film è cambiato su questo computer durante lo spostamento. Riprova tra un momento.",
+    "ja": "移動中にこのコンピュータ上の映画が変更されました。少し待ってからもう一度試してください。",
+    "ko": "이동 중에 이 컴퓨터에서 영화가 변경됐어요. 잠시 후 다시 시도해 주세요.",
+    "pl": "Podczas przenoszenia film na tym komputerze uległ zmianie. Spróbuj ponownie za chwilę.",
+    "pt-BR": "O filme mudou neste computador durante a transferência. Tente novamente em instantes.",
+    "ru": "Во время перемещения фильм на этом компьютере изменился. Повторите попытку чуть позже.",
+    "tr": "Taşıma sırasında bu bilgisayardaki film değişti. Birazdan yeniden dene.",
+    "zh-Hans": "移动过程中，这台电脑上的影片发生了变化。请稍后重试。",
+    "zh-Hant": "移動過程中，這部電腦上的影片已變更。請稍後再試。"
+  },
   "Your Hermes host asked for a file that isn’t in this film.": {
     "de": "Dein Hermes-Host hat nach einer Datei gefragt, die nicht zu diesem Film gehört.",
     "es": "Tu host de Hermes pidió un archivo que no está en esta película.",

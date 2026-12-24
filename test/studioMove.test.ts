@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -303,6 +303,85 @@ describe('moving a film', () => {
     // the engine's refusal is said
     state = 'failed'
     await expect(sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })).rejects.toThrow(/couldn’t take/)
+  })
+
+  describe('the outbound file list', () => {
+    it.each(['reused', 'requested', 'added', 'renamed', 'backoff', 'upload retry', 'excluded'])('checks the local files again (%s)', async change => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+      try {
+        const folder = film()
+        const clip = join(folder, 'clip.mov')
+        const cut = join(folder, '.conduit-studio', 'cuts', 'w.mp4')
+        const added = join(folder, 'new.mov')
+        let uploads = 0
+        let finishes = 0
+        let stops = 0
+        let polls = 0
+        const link: MoveLink = {
+          http: async <T,>(method: string, path: string, body?: unknown) => {
+            if (path === BASE + '/studio/moves') {
+              const { files } = body as { files: unknown[] }
+              expect(files).toContainEqual({ path: 'clip.mov', size: 4, sha256: sha('clip') })
+              return { move: '0123456789abcdef0123', need: change === 'reused' ? [] : ['clip.mov'], need_bytes: 4, reused_bytes: 3, free_bytes: 10 ** 10, fits: true } as T
+            }
+            if (path.endsWith('/done')) {
+              finishes++
+              if (change === 'backoff' && finishes === 1) {
+                writeFileSync(added, 'late')
+                throw Object.assign(new Error('busy'), { code: 429 })
+              }
+            }
+            if (method === 'DELETE') {
+              stops++
+              if (change === 'added') throw new Error('stop reply lost')
+            }
+            if (method === 'GET') {
+              polls++
+              return { state: 'adopted' } as T
+            }
+            return { ok: true } as T
+          },
+          studioFile: async () => { throw new Error('unexpected download') },
+          upload: async () => {
+            uploads++
+            if (change === 'upload retry' && uploads === 1) {
+              writeFileSync(clip, 'longer')
+              throw Object.assign(new Error('busy'), { code: 429 })
+            }
+            if (change === 'added') writeFileSync(added, 'late')
+            if (change === 'renamed') renameSync(cut, added)
+            if (change === 'excluded') writeFileSync(join(folder, '.conduit-studio', 'mirror.json'), '{"local":true}')
+            return { ok: true }
+          }
+        }
+        const confirm = async () => {
+          if (change === 'reused' || change === 'requested') {
+            // Same number of bytes, with a distinct write time even on coarse filesystems.
+            writeFileSync(clip, 'edit')
+            utimesSync(clip, 1, 1)
+          }
+          return true
+        }
+        let result: string | undefined
+        void sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Film', folder }, confirm }).then(r => (result = r), (e: Error) => (result = e.message))
+        await tickUntil(() => result !== undefined)
+        if (change === 'excluded') {
+          expect(result).toBe('moved')
+          expect([uploads, finishes, stops, polls]).toEqual([1, 1, 0, 1])
+          return
+        }
+        expect(result).toMatch(/film changed/)
+        const beforeUpload = change === 'reused' || change === 'requested'
+        expect(uploads).toBe(beforeUpload ? 0 : 1)
+        expect(finishes).toBe(change === 'backoff' ? 1 : 0)
+        expect([stops, polls]).toEqual([1, 0])
+        expect(readFileSync(clip, 'utf8')).toBe(beforeUpload ? 'edit' : change === 'upload retry' ? 'longer' : 'clip')
+        if (change === 'added' || change === 'backoff') expect(readFileSync(added, 'utf8')).toBe('late')
+        if (change === 'renamed') expect(readFileSync(added, 'utf8')).toBe('cut')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   it('waits for the engine’s answer when a done’s answer was lost but the host had taken the film', async () => {
