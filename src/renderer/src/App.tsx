@@ -1883,7 +1883,7 @@ function Shell({
   /** The open bot's workstream whose chat this is, on its open list. */
   // An open workstream's checklist is its chat's plan, ahead of Hermes' own todo list there.
   const shownPlan = useMemo(() => chatPlan(openWorkItem, transcriptPlan), [openWorkItem, transcriptPlan])
-  const delegates = useAgents(chat.liveId, connected, running)
+  const delegates = useAgents(chat.liveId, connected, running, selectedProfile)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, selectedProfile, connected, running)
   const [drafting, setDrafting] = useState(false)

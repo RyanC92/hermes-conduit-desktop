@@ -159,25 +159,30 @@ export function isBareHandlerError(e: unknown): boolean {
   return !reason && (code === -32000 || code === -32603)
 }
 
-/** One piece of an agent's stored output: what it said, or a tool it ran with what the tool returned. */
+/**
+ * One piece of an agent's stored output: what it said, or a tool it ran. `preview` is the short preview Hermes
+ * keeps of what the call was given, never what it returned; that is `result`, read apart (`withToolResults`).
+ */
 export type TailEntry =
   | { kind: 'said'; key: string; text: string }
-  | { kind: 'tool'; key: string; name: string; preview?: string }
+  | { kind: 'tool'; key: string; name: string; preview?: string; result?: string }
 
 /** Live output: the text, and from a stored transcript its pieces, so tool calls draw as rows (issue 4544). */
 export interface AgentTail {
   text: string
   truncated: boolean
   entries?: TailEntry[]
+  /** The agent's own stored session, whose messages hold what its tools returned. */
+  childSession?: string
 }
 
-/** The most of a tool's result a row opens to, as the phone keeps. */
+/** The most of a tool's preview or result a row opens to, as the phone keeps. */
 export const TOOL_PREVIEW_CHARS = 2000
 
 /**
  * `session.transcript` with `subagent_id` (newest rows first-page, oldest first within it) as the live tail
  * reads: what the agent said, and each tool it ran on a `›` line, with `entries` keeping each tool's
- * display-safe `context` for its row. When the page reaches the transcript's start (no `next_cursor`), its
+ * `context` for its row: Hermes' preview of the call's arguments (80 characters), not its result. When the page reaches the transcript's start (no `next_cursor`), its
  * first user row is the goal the card already shows; system and compaction rows are bookkeeping. Both are
  * left out. Null when Hermes has none (issue 4360).
  */
@@ -217,15 +222,93 @@ export function storedTranscriptTail(raw: unknown): AgentTail | null {
       )
     }
   })
-  return lines.length ? { text: lines.join('\n\n'), truncated: older, entries } : null
+  const childSession = str(answer.child_session_id)
+  return lines.length ? { text: lines.join('\n\n'), truncated: older, entries, ...(childSession ? { childSession } : {}) } : null
+}
+
+/** How many of the agent's newest messages hold the transcript page's tool results: its 40 rows and the 64 results Hermes may add. */
+const RESULT_ROWS = 120
+
+/** Hermes' stored messages of the agent's own session, each long result cut to what a row shows. */
+export function toolResultsPath(childSession: string, profile?: string | null): string {
+  const scope = profile && profile !== 'default' ? `&profile=${encodeURIComponent(profile)}` : ''
+  return `/api/sessions/${encodeURIComponent(childSession)}/messages?order=latest&limit=${RESULT_ROWS}&include_compacted=true&inline_images=false&tool_preview_chars=${TOOL_PREVIEW_CHARS}${scope}`
+}
+
+/** The call id of a tool row its result can be found by; none when two rows share it. */
+function callId(entry: TailEntry, entries: TailEntry[]): string | null {
+  if (entry.kind !== 'tool' || !entry.key.startsWith('call-')) return null
+  return entries.filter(e => e.key === entry.key).length === 1 ? entry.key.slice('call-'.length) : null
+}
+
+/** Whether the rows name a tool call whose result can be read. */
+export function wantsToolResults(tail: AgentTail | null): tail is AgentTail & { childSession: string } {
+  const entries = tail?.entries ?? []
+  return !!tail?.childSession && entries.some(e => callId(e, entries) !== null)
+}
+
+/** The rows with what each tool returned, from the agent's stored messages by call id. */
+export function withToolResults(tail: AgentTail, answers: Map<string, string>): AgentTail {
+  const entries = tail.entries ?? []
+  return {
+    ...tail,
+    entries: entries.map(entry => {
+      const id = callId(entry, entries)
+      const result = id !== null && entry.kind === 'tool' ? readableResult(entry.name, answers.get(id)) : undefined
+      return result ? { ...entry, result } : entry
+    })
+  }
+}
+
+/** The part of a bundled tool's JSON result a person reads, by tool, as the phone's list. */
+const RESULT_BODY: Record<string, string[]> = {
+  terminal: ['output', 'output_preview'],
+  process_manage: ['output', 'output_preview'],
+  process: ['output', 'output_preview'],
+  execute_code: ['output', 'output_preview'],
+  read_file: ['content'],
+  patch: ['diff'],
+  vision_analyze: ['analysis']
 }
 
 /**
- * The entries to draw as rows, or null for plain text: when no tool brought back a result there is nothing to
- * open, and the text says the same (issue 4544).
+ * A stored tool result as a row shows it: out of the wrapper Hermes puts around web content, a bundled tool's
+ * output with its error and a failing exit code, other JSON indented, and anything else as it came. Undefined
+ * when there's nothing to show.
+ */
+export function readableResult(name: string, stored: string | undefined): string | undefined {
+  let text = (stored ?? '').trim()
+  // `agent/tool_dispatch_helpers.py` wraps it: a header, a notice paragraph, the result, a closing line (gone
+  // when Hermes cut a long result).
+  while (text.startsWith('<untrusted_tool_result source="')) {
+    const body = text.indexOf('\n\n')
+    if (body < 0) break
+    text = text.slice(body).trim().replace(/<\/untrusted_tool_result>$/, '').trim()
+  }
+  if (/^[[{]/.test(text)) {
+    try {
+      const json = JSON.parse(text) as Row
+      const said = (key: string) => (typeof json[key] === 'string' ? (json[key] as string).replace(/^\n+|\n+$/g, '') : '')
+      const body = (RESULT_BODY[name.trim().toLowerCase()] ?? []).map(said).find(part => part.trim())
+      const error = said('error')
+      const code = json.exit_code
+      text =
+        body || error
+          ? [typeof code === 'number' && code !== 0 ? `exit_code: ${code}` : '', error, body].filter(Boolean).join('\n')
+          : JSON.stringify(json, null, 2)
+    } catch {
+      // Cut JSON, or text that only starts like it: as it came.
+    }
+  }
+  return text ? Array.from(text).slice(0, TOOL_PREVIEW_CHARS).join('') : undefined
+}
+
+/**
+ * The entries to draw as rows, or null for plain text: when no tool has a preview or a result there is nothing
+ * to open, and the text says the same (issue 4544).
  */
 export function tailRows(tail: AgentTail | null): TailEntry[] | null {
   const entries = tail?.entries
   if (!entries?.length) return null
-  return entries.some(e => e.kind === 'tool' && e.preview) ? entries : null
+  return entries.some(e => e.kind === 'tool' && (e.preview || e.result)) ? entries : null
 }

@@ -348,7 +348,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     [waiting.rows, profile, chat.storedId, request.id, chat.liveId]
   )
   const commands = useCommands(profile, connected, chatOpening)
-  const delegates = useAgents(chat.liveId, connected, running)
+  const delegates = useAgents(chat.liveId, connected, running, profile)
   const chatTasks = useChatTasks(chat.storedId ?? chat.liveId, profile, connected, running)
   const replySpeeds = useReplySpeeds(chat.storedId ?? chat.liveId, profile, connected, running)
   const mentionBots = useMemo(() => mentionCandidates(orderedBots(roster.bots ?? [], savedOrder), '', profile ?? 'default'), [roster.bots, savedOrder, profile])

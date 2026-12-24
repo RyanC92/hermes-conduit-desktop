@@ -10592,6 +10592,10 @@ div.agent-tool {
   overflow-wrap: anywhere;
   font-size: 11px;
 }
+/* What the call was given, over what it returned. */
+.agent-tool-given {
+  color: var(--text-3);
+}
 .agent-steer {
   display: flex;
   gap: 6px;

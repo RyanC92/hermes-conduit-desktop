@@ -116,7 +116,7 @@ export function tailRowKey(entry: TailEntry): string {
 
 /**
  * An agent's stored output with each tool call as a compact row, as the chat draws its own steps: the tool's
- * done title and the first line of its result, opening to the tool's name and the whole result (issue 4544).
+ * done title and what it was given, opening to the tool's name, that in full and what it returned (issue 4544).
  */
 export function TailRows({ entries, older }: { entries: TailEntry[]; older: boolean }) {
   return (
@@ -125,7 +125,7 @@ export function TailRows({ entries, older }: { entries: TailEntry[]; older: bool
       {entries.map(entry => {
         if (entry.kind === 'said') return <p key={tailRowKey(entry)} className="agent-said">{entry.text}</p>
         const title = toolTitle(entry.name, true)
-        if (!entry.preview) {
+        if (!entry.preview && !entry.result) {
           return (
             <div key={tailRowKey(entry)} className="agent-tool">
               <span className="agent-tool-title">{title}</span>
@@ -136,10 +136,11 @@ export function TailRows({ entries, older }: { entries: TailEntry[]; older: bool
           <details key={tailRowKey(entry)} className="agent-tool">
             <summary>
               <span className="agent-tool-title">{title}</span>
-              <span className="agent-tool-about">{entry.preview.trim().split('\n')[0]}</span>
+              {entry.preview ? <span className="agent-tool-about">{entry.preview.trim().split('\n')[0]}</span> : null}
             </summary>
             <div className="agent-tool-name">{entry.name}</div>
-            <pre className="agent-tool-result">{entry.preview}</pre>
+            {entry.preview ? <pre className={entry.result ? 'agent-tool-result agent-tool-given' : 'agent-tool-result'}>{entry.preview}</pre> : null}
+            {entry.result ? <pre className="agent-tool-result">{entry.result}</pre> : null}
           </details>
         )
       })}

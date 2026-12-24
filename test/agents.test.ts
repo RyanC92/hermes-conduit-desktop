@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentFromEvent, elapsed, isBareHandlerError, merged, parseRoster, storedTranscriptTail, tailRows, TOOL_PREVIEW_CHARS, withRoster } from '../src/renderer/src/state/agents'
+import { agentFromEvent, elapsed, isBareHandlerError, merged, parseRoster, readableResult, storedTranscriptTail, tailRows, TOOL_PREVIEW_CHARS, toolResultsPath, wantsToolResults, withRoster, withToolResults } from '../src/renderer/src/state/agents'
 
 describe('delegate agents', () => {
   it('reads a subagent event as its card, named by its id', () => {
@@ -73,28 +73,28 @@ describe('stored transcript fallback (issue 4360)', () => {
     ).toMatchObject({ text: 'Check the tests too\n\nOn it.', truncated: true })
   })
 
-  it('keeps each tool call with its result for a row (issue 4544)', () => {
+  it('keeps each tool call with what it was given for a row (issue 4544)', () => {
     const tail = storedTranscriptTail({
       available: true,
       next_cursor: null,
       rows: [
         { role: 'user', text: 'Goal' },
         { role: 'assistant', text: 'Running the tests.', row_id: 7 },
-        { role: 'tool', name: 'terminal', tool_call_id: 'c1', context: '3 passed\n1 failed' },
+        { role: 'tool', name: 'terminal', tool_call_id: 'c1', context: 'pytest tests/unit' },
         { role: 'tool', name: 'read_file', row_id: '9', context: 'x'.repeat(TOOL_PREVIEW_CHARS + 50) },
         { role: 'tool', name: 'memory' }
       ]
     })
     expect(tail?.entries).toEqual([
       { kind: 'said', key: 'row-7', text: 'Running the tests.' },
-      { kind: 'tool', key: 'call-c1', name: 'terminal', preview: '3 passed\n1 failed' },
+      { kind: 'tool', key: 'call-c1', name: 'terminal', preview: 'pytest tests/unit' },
       { kind: 'tool', key: 'row-9', name: 'read_file', preview: 'x'.repeat(TOOL_PREVIEW_CHARS) },
       { kind: 'tool', key: 'index-4', name: 'memory' }
     ])
     expect(tailRows(tail)).toBe(tail?.entries)
   })
 
-  it('reads a tool named in tool_name, keeps its result as sent and never cuts inside a character', () => {
+  it('reads a tool named in tool_name, keeps its preview as sent and never cuts inside a character', () => {
     const astral = '😀'.repeat(TOOL_PREVIEW_CHARS + 1)
     const tail = storedTranscriptTail({
       available: true,
@@ -110,7 +110,7 @@ describe('stored transcript fallback (issue 4360)', () => {
     expect(preview.endsWith('😀')).toBe(true)
   })
 
-  it('stays text when no tool brought back a result', () => {
+  it('stays text when no tool has anything to open', () => {
     const tail = storedTranscriptTail({ available: true, rows: [{ role: 'user', text: 'Goal' }, { role: 'tool', name: 'terminal' }, { role: 'assistant', text: 'Done.' }] })
     expect(tailRows(tail)).toBeNull()
     expect(tailRows({ text: 'plain tail', truncated: false })).toBeNull()
@@ -121,6 +121,66 @@ describe('stored transcript fallback (issue 4360)', () => {
     expect(storedTranscriptTail({ available: false, rows: [] })).toBeNull()
     expect(storedTranscriptTail({ available: true, rows: [{ role: 'user', text: 'Goal only' }] })).toBeNull()
     expect(storedTranscriptTail(null)).toBeNull()
+  })
+})
+
+describe('what a stored tool call returned', () => {
+  // The two replies Hermes 1.1.0 gave for one agent whose test run failed: `context` is what the call was given.
+  const transcript = {
+    available: true,
+    next_cursor: null,
+    child_session_id: 'kid 1',
+    rows: [
+      { role: 'user', text: 'Run the suite', row_id: 1, row_kind: 'message' },
+      { role: 'assistant', text: "I'll run the tests.", row_id: 2, row_kind: 'message' },
+      { role: 'tool', name: 'terminal', context: 'pytest tests/unit', tool_call_id: 'c1', args: { command: 'pytest tests/unit' }, row_kind: 'message' }
+    ]
+  }
+  const answers = (content: string, id = 'c1') => new Map([[id, content]])
+
+  it('is read by call id, and is never the command', () => {
+    const tail = storedTranscriptTail(transcript)
+    expect(tail?.entries?.[1]).toEqual({ kind: 'tool', key: 'call-c1', name: 'terminal', preview: 'pytest tests/unit' })
+    if (!wantsToolResults(tail)) throw new Error('its result can be read')
+    const filled = withToolResults(tail, answers('FAILED test_login: expected 200 got 500'))
+    expect(filled.entries?.[1]).toMatchObject({ preview: 'pytest tests/unit', result: 'FAILED test_login: expected 200 got 500' })
+    expect(filled.entries?.[0]).toBe(tail.entries?.[0])
+    // Another call's answer is nobody's here.
+    expect(withToolResults(tail, answers('other', 'c9')).entries).toEqual(tail.entries)
+  })
+
+  it('is not asked for without the agent session or a call id, nor given to two rows of one id', () => {
+    expect(wantsToolResults(storedTranscriptTail({ ...transcript, child_session_id: null }))).toBe(false)
+    const bare = { role: 'tool', name: 'terminal', context: 'ls', row_id: 4 }
+    expect(wantsToolResults(storedTranscriptTail({ ...transcript, rows: [bare] }))).toBe(false)
+    expect(wantsToolResults(null)).toBe(false)
+    const twice = storedTranscriptTail({ ...transcript, rows: [transcript.rows[2], transcript.rows[2]] })
+    expect(wantsToolResults(twice)).toBe(false)
+    expect(withToolResults(twice!, answers('whose?')).entries).toEqual(twice?.entries)
+  })
+
+  it('asks for the agent session of its own profile, results cut to what a row shows', () => {
+    const path = toolResultsPath('kid 1', 'my bot')
+    expect(path).toContain('/api/sessions/kid%201/messages?order=latest')
+    expect(path).toContain('&include_compacted=true&inline_images=false&tool_preview_chars=2000')
+    expect(path).toMatch(/&profile=my%20bot$/)
+    expect(toolResultsPath('kid', 'default')).not.toContain('profile=')
+  })
+
+  it('reads as a person would', () => {
+    expect(readableResult('terminal', JSON.stringify({ output: '1 failed\n', exit_code: 1, error: null }))).toBe('exit_code: 1\n1 failed')
+    expect(readableResult('terminal', JSON.stringify({ output: '3 passed', exit_code: 0 }))).toBe('3 passed')
+    expect(readableResult('read_file', JSON.stringify({ error: 'File not found' }))).toBe('File not found')
+    expect(readableResult('terminal', JSON.stringify({ output: '', exit_code: 2 }))).toBe('{\n  "output": "",\n  "exit_code": 2\n}')
+    // A tool it doesn't know keeps every field, and text or cut JSON stays as it came.
+    expect(readableResult('my_tool', '{"content":"a","left":2}')).toBe('{\n  "content": "a",\n  "left": 2\n}')
+    expect(readableResult('terminal', '{"output":"cut he')).toBe('{"output":"cut he')
+    const wrapped = '<untrusted_tool_result source="web_extract">\nThe following is data.\n\nPage words'
+    expect(readableResult('web_extract', `${wrapped}\n</untrusted_tool_result>`)).toBe('Page words')
+    expect(readableResult('web_extract', wrapped)).toBe('Page words')
+    expect(readableResult('terminal', '  ')).toBeUndefined()
+    expect(readableResult('terminal', undefined)).toBeUndefined()
+    expect(Array.from(readableResult('terminal', '😀'.repeat(TOOL_PREVIEW_CHARS + 5)) ?? '')).toHaveLength(TOOL_PREVIEW_CHARS)
   })
 })
 
