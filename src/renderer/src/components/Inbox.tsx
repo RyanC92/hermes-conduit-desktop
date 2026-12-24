@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { InboxItem } from '../state/inbox'
+import { inboxPreview } from '../state/inboxPreview'
 import { feedRowKey, feedSections, folderKey, matchingFeeds, orderedFeeds, type FeedFolder, type FeedRow, type FeedStore } from '../state/feeds'
 import { FeedReports, FeedSettingsSheet, NewFeedSheet, type FeedScope, type FeedsHandle } from './Feeds'
 import { Icon } from './icons'
@@ -139,7 +140,7 @@ export function Inbox({
                       {item.running ? <span className="inbox-running-badge">{t('Running')}</span> : null}
                       <span className="inbox-row-time">{formatRelativeTime(item.deliveredAt, now)}</span>
                     </span>
-                    <span className="inbox-row-preview">{item.preview || t('No preview')}</span>
+                    <span className="inbox-row-preview">{inboxPreview(item.preview) || t('No preview')}</span>
                   </span>
                 </button>
                 <button
