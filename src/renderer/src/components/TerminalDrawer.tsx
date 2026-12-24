@@ -457,6 +457,7 @@ export function TerminalView({
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
   onLive: (live: boolean) => void
 }) {
+  const [connection, setConnection] = useState<'connecting' | 'live' | 'disconnected' | 'ended'>('connecting')
   const paneAway = useContext(PaneAway)
   // A background tab keeps reading, but must not resize the host to xterm's
   // default grid or to the layout it had before another viewer took over.
@@ -477,6 +478,7 @@ export function TerminalView({
     const term = new Terminal({
       allowTransparency: true,
       cursorBlink: true,
+      disableStdin: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'Menlo, Consolas, monospace',
       fontSize: 12.5,
       scrollback: 5000,
@@ -506,11 +508,25 @@ export function TerminalView({
     let disposed = false
     /** A liveOpen is awaited now: one open at a time. */
     let opening = false
+    // liveOpen returns a socket ID before the WebSocket is writable. Main drops
+    // earlier frames, so keep xterm read-only and never queue input for a retry.
+    let writable = false
+    const status = (next: typeof connection) => {
+      writable = next === 'live'
+      if (term.options) term.options.disableStdin = !writable
+      if (term.textarea) term.textarea.readOnly = !writable
+      setConnection(next)
+    }
     const send = (data: string) => {
-      if (socket) window.conduit.liveSend(socket, data)
+      if (!disposed && writable && socket) window.conduit.liveSend(socket, data)
     }
     const open = async () => {
-      if (opening) return
+      if (opening || disposed || socket || exited) return
+      status('connecting')
+      await attach()
+      if (!disposed && !socket && !exited) status('disconnected')
+    }
+    const attach = async () => {
       opening = true
       early = new Map()
       dropped = new Set()
@@ -564,9 +580,10 @@ export function TerminalView({
     }
     view.current = { term, fitVisible }
     const handle = (event: LiveSocketEvent) => {
-      if (event.id !== socket) return
+      if (disposed || event.id !== socket || (exited && event.type === 'open')) return
       if (event.type === 'open') {
         attempt = 0
+        status('live')
         callbacks.current.onLive(true)
         resizeReady = true
         if (grid.current?.size && !exited) send(grid.current.size)
@@ -578,12 +595,14 @@ export function TerminalView({
           if (fresh) term.write(fresh)
         } else if (frame.type === 'exit') {
           exited = true
+          status('ended')
           callbacks.current.onLive(false)
           term.write(`\r\n\x1b[2m${t('[The shell ended with code {code}]', { code: frame.code ?? 0 })}\x1b[0m\r\n`)
           callbacks.current.onEnded(frame.code)
         }
       } else if (event.type === 'close') {
         socket = null
+        if (!exited) status('disconnected')
         callbacks.current.onLive(false)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
         if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
@@ -676,5 +695,17 @@ export function TerminalView({
 
   return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
     style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
-    ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus} />
+    ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus}>
+    {!row.exited && (connection === 'connecting' || (connection === 'disconnected' && !onDisconnected)) && (
+      <div className="terminal-connection">
+        <span role="status">{connection === 'connecting' ? t('Connecting…') : t('Terminal disconnected.')}</span>
+        {connection === 'disconnected' && (
+          <button className="secondary small" onClick={() => {
+            reopen.current?.()
+            view.current?.term.focus()
+          }}>{t('Reconnect')}</button>
+        )}
+      </div>
+    )}
+  </div>
 }
