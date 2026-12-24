@@ -77,6 +77,8 @@ export function TerminalDrawer({
   botTurn: number
 }) {
   const [listed, setListed] = useState<Listed>(shells ? 'loading' : { available: false, reason: null, terminals: [] })
+  // The Workbench transcript can cover the selected shell without replacing it in Code.
+  const [botSelected, setBotSelected] = useState(false)
   const [active, setActive] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -136,7 +138,7 @@ export function TerminalDrawer({
     void read()
   }, [read, shells])
   useEffect(() => {
-    if (botTurn) setActive(BOT_TAB)
+    if (botTurn) setBotSelected(true)
   }, [botTurn])
   // A failed read is tried again while the drawer is up, so it comes back by itself.
   const retrying = readFailed !== null || (listed !== 'loading' && 'error' in listed && listed.retry)
@@ -195,6 +197,7 @@ export function TerminalDrawer({
       if (axis && beside) setGroups(groups => joined(groups, beside, axis, row.id))
       setZoomed(false)
       setActive(row.id)
+      setBotSelected(false)
       if (folded) onFold()
     } catch (e) {
       setFailed(message(e))
@@ -273,14 +276,14 @@ export function TerminalDrawer({
     (order.includes(a.id) ? order.indexOf(a.id) : Infinity) - (order.includes(b.id) ? order.indexOf(b.id) : Infinity)) : all
   const previous = active && splits.find(group => leaves(group).includes(active))
   const sibling = previous && leaves(previous).find(id => all.some(row => row.id === id))
-  const shownId = (!code && active === BOT_TAB) || terminals.some(r => r.id === active)
-    ? active : (sibling || terminals.at(-1)?.id || (code ? null : BOT_TAB))
+  const shellId = terminals.some(r => r.id === active) ? active : (sibling || terminals.at(-1)?.id || null)
+  const shownId = !code && (botSelected || !shellId) ? BOT_TAB : shellId
   useEffect(() => {
-    if (active !== BOT_TAB && active && shownId !== active && listed !== 'loading' && !('error' in listed)) {
-      setActive(shownId)
+    if (active && shellId !== active && listed !== 'loading' && !('error' in listed)) {
+      setActive(shellId)
       setZoomed(false)
     }
-  }, [active, shownId, listed])
+  }, [active, shellId, listed])
   const available = listed !== 'loading' && !('error' in listed) && listed.available
   const onBot = shownId === BOT_TAB
   const shownRef = useRef(shownId)
@@ -291,6 +294,7 @@ export function TerminalDrawer({
   const pick = (id: string) => {
     if (!panes.includes(id)) setZoomed(false)
     setActive(id)
+    if (id !== shownId) setBotSelected(false)
   }
   const detach = (id: string) => {
     setGroups(existing => existing.map(item => prunePane(item, leaves(item).filter(leaf => leaf !== id)))
@@ -316,7 +320,8 @@ export function TerminalDrawer({
             : { title: row.title, icon: <Icon name="terminal" />, ended: row.exited, hint: row.exited ? t('Ended') : undefined }
         }
         onPick={row => {
-          setActive(row === BOT_TAB ? BOT_TAB : row.id)
+          setBotSelected(row === BOT_TAB)
+          if (row !== BOT_TAB) setActive(row.id)
           if (folded) onFold()
         }}
         onClose={row => {
