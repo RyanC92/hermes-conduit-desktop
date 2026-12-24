@@ -250,6 +250,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [more, setMore] = useState(false)
   // the side panel folds away so the footage gets the width; the choice stays
   const [sideOpen, setSideOpen] = useState(() => localStorage.getItem(SIDE) !== '0')
+  // once shown, the panel stays mounted while folded, so the Room's chat is there, not loaded again, when it opens
+  const [sideSeen, setSideSeen] = useState(sideOpen)
+  if (sideOpen && !sideSeen) setSideSeen(true)
   // the width the person dragged the side panel to (a full chat needs room); none: the usual width
   const [sideW, setSideW] = useState<number | null>(() => Number(localStorage.getItem(SIDE_W)) || null)
   const widen = (w: number | null) => {
@@ -535,7 +538,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} onWidth={widen} shownKey={shownCut?.key} /> : <span />}
+        {sideSeen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} onWidth={widen} shownKey={shownCut?.key} away={!sideOpen} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
       {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}

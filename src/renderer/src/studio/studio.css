@@ -1581,12 +1581,31 @@ body.sizing-side .studio main {
 body.sizing-side .film-chat {
   pointer-events: none;
 }
+/* the tabs' panels: the one shown fills the panel; the Room kept behind Your changes sits in the same box, undrawn */
+.side-panes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 /* the Room on a bot with a film chat: the agents above, the chat (Conduit's own page) filling the rest */
 .side-room {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+/* kept while Your changes shows, as the main window keeps Chats behind another section: laid out, not painted */
+.side-room.away,
+.side.away {
+  content-visibility: hidden;
+  pointer-events: none;
+}
+.side-room.away {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
 }
 .room-agents {
   flex: none;
