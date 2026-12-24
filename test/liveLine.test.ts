@@ -87,6 +87,19 @@ describe('the setting', () => {
     act(() => root!.render(createElement(LiveActivitySetting as never, { cardsStayOpen: true } as never)))
     expect(radios().every(r => r.disabled)).toBe(true)
   })
+
+  it('is there while the profile config can\'t load', async () => {
+    const { ConfigPage } = (await import(/* @vite-ignore */ '../src/renderer/src/components/ConfigPage.tsx' as string)) as { ConfigPage: Parameters<typeof createElement>[0] }
+    const { gateway } = (await import(/* @vite-ignore */ '../src/renderer/src/gateway' as string)) as { gateway: { http: () => Promise<unknown> } }
+    const http = vi.spyOn(gateway, 'http').mockRejectedValue(new Error('offline'))
+    const after = vi.fn((_config: unknown) => createElement('i', { className: 'mine' }))
+    mount(createElement(ConfigPage as never, { title: 'Chat', subtitle: '', sections: () => [], after, bots: [], profile: 'default', onBack: () => {} } as never))
+    await act(async () => {})
+    expect(container.querySelector('.error-text')!.textContent).toContain('offline')
+    expect(container.querySelector('.mine')).not.toBeNull()
+    expect(after).toHaveBeenLastCalledWith(null)
+    http.mockRestore()
+  })
 })
 
 describe('what the row says', () => {
@@ -96,6 +109,7 @@ describe('what the row says', () => {
     expect(liveLine([{ kind: 'thinking', key: 'k', text: 'Hm', streaming: true, at: 1 }] as never)).toMatchObject({ kind: 'thinking', label: 'Thinking…', count: 1 })
     expect(liveLine([{ ...run, status: 'done' }] as never)!.label).toBe('Working…')
     expect(liveLine([{ ...run, notRun: true }] as never)!.notRun).toBe(true)
+    expect(liveLine([{ ...run, key: 'refused', notRun: true }, run] as never)!.notRun, 'a later step went fine').toBe(false)
     expect(liveLine([] as never)).toBeNull()
     expect(['read_file', 'patch', 'web_search', 'browser_navigate', 'delegate_task', 'nope'].map(name => stepKind({ ...run, name } as never))).toEqual(['read', 'edit', 'search', 'web', 'agent', 'other'])
   })

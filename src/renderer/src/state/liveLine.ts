@@ -75,7 +75,7 @@ export interface LiveLine {
   detail?: string
   /** Steps so far. */
   count: number
-  /** A step Hermes asked to run on this computer and was refused: a failure the cards would have shown. */
+  /** The newest step is one Hermes asked to run on this computer and was refused: a failure the cards would have shown. */
   notRun: boolean
 }
 
@@ -89,6 +89,6 @@ export function liveLine(items: readonly WorkItem[]): LiveLine | null {
     label: liveDoing(items) ?? t('Working…'),
     ...(latest.kind === 'tool' && latest.status === 'running' && (latest.summary || latest.context) ? { detail: latest.summary || latest.context } : {}),
     count: steps.length,
-    notRun: steps.some(step => step.kind === 'tool' && step.notRun)
+    notRun: latest.kind === 'tool' && !!latest.notRun
   }
 }

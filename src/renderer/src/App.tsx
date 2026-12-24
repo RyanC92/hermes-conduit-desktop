@@ -6636,7 +6636,7 @@ function Settings({
           title={t('Chat')}
           subtitle={SETTINGS_PAGES.chat.detail()}
           sections={chatSections}
-          after={config => <LiveActivitySetting cardsStayOpen={toolCardsOpen(config) === 'always'} />}
+          after={config => <LiveActivitySetting cardsStayOpen={!!config && toolCardsOpen(config) === 'always'} />}
           bots={bots}
           profile={profile}
           onBack={() => setPage('main')}

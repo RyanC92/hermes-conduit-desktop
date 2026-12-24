@@ -37,8 +37,8 @@ interface Props {
   bots: { name: string; title: string }[]
   profile: string
   onBack: () => void
-  /** A section kept on this computer, right under the profile's, read from the config as it stands. */
-  after?: (config: Record<string, unknown>) => React.ReactNode
+  /** A section kept on this computer, right under the profile's, read from the config as it stands (null until it loads, or when it can't). */
+  after?: (config: Record<string, unknown> | null) => React.ReactNode
   /** Sections kept on this computer, under the profile's. */
   children?: React.ReactNode
 }
@@ -146,7 +146,7 @@ export function ConfigPage({ title, subtitle, sections, after, bots, profile: in
           )
         })
       )}
-      {config ? after?.(config) : null}
+      {after?.(config)}
       {children}
     </div>
   )

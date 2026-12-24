@@ -1640,7 +1640,8 @@ export function StepRun({
     if (takeFocus.current) (headRef.current ?? loneRef.current)?.focus({ preventScroll: true })
     takeFocus.current = false
   }, [peeked])
-  useEffect(() => {
+  // Before the paint, so the status line it replaces never shows beside it.
+  useLayoutEffect(() => {
     onLine?.(drawsLine)
     return () => onLine?.(false)
   }, [drawsLine, onLine])
