@@ -172,9 +172,20 @@ describe('what a stored tool call returned', () => {
     expect(readableResult('terminal', JSON.stringify({ output: '3 passed', exit_code: 0 }))).toBe('3 passed')
     expect(readableResult('read_file', JSON.stringify({ error: 'File not found' }))).toBe('File not found')
     expect(readableResult('terminal', JSON.stringify({ output: '', exit_code: 2 }))).toBe('{\n  "output": "",\n  "exit_code": 2\n}')
-    // A tool it doesn't know keeps every field, and text or cut JSON stays as it came.
+    // Hermes cuts a long `process_manage` result mid-string, sometimes inside an escape.
+    const long = JSON.stringify({ session_id: 'p1', output: 'one\n"two" \\ three' })
+    for (let end = long.indexOf('one') + 3; end < long.length - 2; end++) {
+      const shown = readableResult('process_manage', long.slice(0, end)) ?? ''
+      expect('one\n"two" \\ three'.startsWith(shown) && shown.startsWith('one')).toBe(true)
+    }
+    expect(readableResult('process_manage', '{"processes":[{"output_preview":"one pro')).toBe('{"processes":[{"output_preview":"one pro')
+    // Another tool's error leaves its data in place, and indenting never cuts what fitted.
+    expect(readableResult('my_tool', '{"error":"Partial success","records":[1]}')).toContain('records')
+    const zeroes = JSON.stringify(Array(500).fill(0))
+    expect(readableResult('my_tool', zeroes)).toBe(zeroes)
+    // A tool it doesn't know keeps every field, and cut JSON of one stays as it came.
     expect(readableResult('my_tool', '{"content":"a","left":2}')).toBe('{\n  "content": "a",\n  "left": 2\n}')
-    expect(readableResult('terminal', '{"output":"cut he')).toBe('{"output":"cut he')
+    expect(readableResult('my_tool', '{"output":"cut he')).toBe('{"output":"cut he')
     const wrapped = '<untrusted_tool_result source="web_extract">\nThe following is data.\n\nPage words'
     expect(readableResult('web_extract', `${wrapped}\n</untrusted_tool_result>`)).toBe('Page words')
     expect(readableResult('web_extract', wrapped)).toBe('Page words')

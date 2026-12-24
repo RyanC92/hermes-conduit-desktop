@@ -272,9 +272,26 @@ const RESULT_BODY: Record<string, string[]> = {
 }
 
 /**
+ * A stored result as JSON. `cut`: Hermes cuts a long one of some tools (`process_manage`) mid-string, so its last
+ * string is closed where the cut fell, a few characters earlier when that split an escape.
+ */
+function resultJson(text: string, cut: boolean): Row | undefined {
+  const parsed = (words: string): Row | undefined => {
+    try {
+      return JSON.parse(words) as Row
+    } catch {
+      return undefined
+    }
+  }
+  let json = parsed(text)
+  for (let dropped = 0; cut && !json && dropped <= 12; dropped++) json = parsed(`${text.slice(0, text.length - dropped)}"}`)
+  return json
+}
+
+/**
  * A stored tool result as a row shows it: out of the wrapper Hermes puts around web content, a bundled tool's
- * output with its error and a failing exit code, other JSON indented, and anything else as it came. Undefined
- * when there's nothing to show.
+ * output with its error and a failing exit code, other JSON indented while that fits, and anything else as it came.
+ * Undefined when there's nothing to show.
  */
 export function readableResult(name: string, stored: string | undefined): string | undefined {
   let text = (stored ?? '').trim()
@@ -286,18 +303,17 @@ export function readableResult(name: string, stored: string | undefined): string
     text = text.slice(body).trim().replace(/<\/untrusted_tool_result>$/, '').trim()
   }
   if (/^[[{]/.test(text)) {
-    try {
-      const json = JSON.parse(text) as Row
+    const keys = RESULT_BODY[name.trim().toLowerCase()]
+    const json = resultJson(text, !!keys)
+    if (json) {
       const said = (key: string) => (typeof json[key] === 'string' ? (json[key] as string).replace(/^\n+|\n+$/g, '') : '')
-      const body = (RESULT_BODY[name.trim().toLowerCase()] ?? []).map(said).find(part => part.trim())
+      const body = (keys ?? []).map(said).find(part => part.trim())
       const error = said('error')
       const code = json.exit_code
-      text =
-        body || error
-          ? [typeof code === 'number' && code !== 0 ? `exit_code: ${code}` : '', error, body].filter(Boolean).join('\n')
-          : JSON.stringify(json, null, 2)
-    } catch {
-      // Cut JSON, or text that only starts like it: as it came.
+      const pretty = JSON.stringify(json, null, 2)
+      // Another tool's error can come with data, so its result stays whole.
+      if (keys && (body || error)) text = [typeof code === 'number' && code !== 0 ? `exit_code: ${code}` : '', error, body].filter(Boolean).join('\n')
+      else if (Array.from(pretty).length <= TOOL_PREVIEW_CHARS) text = pretty
     }
   }
   return text ? Array.from(text).slice(0, TOOL_PREVIEW_CHARS).join('') : undefined
