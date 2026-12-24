@@ -5,7 +5,7 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, studioStillUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, studioStillUrl, type FrameMark, type MarkTool, type Need, type ShelfApproval, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
@@ -62,12 +62,16 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
     for (const id of [...drafts.current.keys()]) if (!v.shelf.some(e => e.id === id)) drafts.current.delete(id)
   }, [v.shelf, drafts])
   const [filter, setFilter] = useState<Filter>('all')
-  const [pick, setPick] = useState<string | null>(null)
+  const [pick, setPick] = useState<ShelfApproval | 'missing' | null>(null)
   const [error, setError] = useState('')
   // the version shown and where: from the Room (focus), or a mark of a note on another version of this slot
   const [look, setLook] = useState<ShelfFocus | null>(null)
   useEffect(() => {
-    if (focus) (setPick(focus.id), setFilter('all'), setLook(focus))
+    if (!focus) return
+    const matches = v.shelf.filter(e => e.id === focus.id)
+    setPick(matches.length === 1 ? matches[0] : 'missing')
+    setFilter('all')
+    setLook(matches.length === 1 ? focus : null)
   }, [focus])
   const lead = (all: ShelfItem[]) => all.find(e => e.approved) ?? all[0]
   // technical inputs (sources, overlays, sounds) aren't review requests: they stay under All, not Waiting
@@ -76,15 +80,19 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
     const s = shelfState(lead(all))
     return filter === 'all' || (filter === 'waiting' ? needsReview(all) : filter === 'approved' ? s === 'approved' : s === 'declined')
   })
-  const said = v.shelf.filter(e => shelfState(e) === 'said')
-  // one approval a slot: Confirm all approves the newest said version of each
-  const saidSlots = new Set(said.map(e => e.slot)).size
-  const saidBy = [...new Set(said.map(e => e.by))]
-  const current = v.shelf.find(e => e.id === pick) ?? (shown[0] ? lead(shown[0]) : undefined)
+  // A refresh can take the picked slot out of this filter. Don't leave its actions
+  // behind or put another version under the pointer until the person picks again.
+  const current = pick === 'missing' ? undefined : pick
+    ? shown.find(all => all[0].slot === pick.slot)?.find(e => e.id === pick.id && e.version === pick.version)
+    : shown[0] && lead(shown[0])
+  const said = shown.map(lead).filter(e => shelfState(e) === 'said' && e.bytes > 0 && studioFileUrl(v, e.file)
+    && (current?.slot !== e.slot || current.id === e.id))
+  const targets = said.map(({ id, slot, version }) => ({ id, slot, version })).sort((a, b) => a.slot.localeCompare(b.slot))
   // the version first shown counts as picked, so a clip playing there stays put when an agent puts something newer up
   useEffect(() => {
-    if (current && current.id !== pick) setPick(current.id)
-  }, [current?.id])
+    // A Room jump may already have picked a version in the same commit.
+    if (current && !pick) setPick(previous => previous ?? current)
+  }, [current, pick])
   const counts = {
     all: slots.length,
     waiting: slots.filter(needsReview).length,
@@ -120,13 +128,8 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
 
   return (
     <section className="studio-view shelf-view">
-      {said.length && !v.home ? (
-        <div className="said-banner" role="status">
-          <span className="grow">{t('{who} says you approved {n} of these in chat.', { who: saidBy.join(', '), n: saidSlots })}</span>
-          <button className="on" onClick={() => void host().act(v.id, { op: 'confirm-said' })}>
-            {t('Confirm all {n}', { n: saidSlots })}
-          </button>
-        </div>
+      {said.length && !v.home && pick !== 'missing' ? (
+        <ConfirmSaid key={JSON.stringify([v.id, targets])} production={v.id} targets={targets} who={[...new Set(said.map(e => e.by))].join(', ')} />
       ) : null}
       {head}
       {needs.length ? <NeedList v={v} needs={needs} /> : null}
@@ -145,7 +148,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
               const e = lead(all)
               const on = current?.slot === e.slot
               return (
-                <button key={e.slot} className={'shelf-card' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setPick(e.id)}>
+                <button key={e.slot} className={'shelf-card' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setPick(e)}>
                   <Thumb v={v} e={e} />
                   <span className="grow">
                     <b>{e.title}</b>
@@ -159,7 +162,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
           </div>
         </div>
         {current ? <Review
-            key={current.id}
+            key={JSON.stringify([v.id, current.slot, current.version, current.id])}
             v={v}
             e={current}
             all={slots.find(s => s[0].slot === current.slot) ?? [current]}
@@ -167,11 +170,37 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
             draft={drafts.current.get(current.id)}
             onDraft={d => void (d ? drafts.current.set(current.id, d) : drafts.current.delete(current.id))}
             onPick={setPick}
-            onLook={f => (setPick(f.id), setLook(f))}
+            onLook={f => {
+              const item = v.shelf.find(e => e.slot === current.slot && e.id === f.id)
+              if (item) (setPick(item), setLook(f))
+            }}
             onStage={onStage}
           /> : null}
       </div>
     </section>
+  )
+}
+
+// Keep a delayed receipt with the button for the exact set that was clicked.
+function ConfirmSaid({ production, targets, who }: { production: string; targets: ShelfApproval[]; who: string }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const confirm = async () => {
+    if (busy) return
+    setBusy(true)
+    setFailed(false)
+    const r = await host().act(production, { op: 'confirm-said', targets }).catch(() => null)
+    setBusy(false)
+    setFailed(r?.ok !== targets.length)
+  }
+  return (
+    <div className="said-banner" role="status">
+      <span className="grow">{t('{who} says you approved {n} of these in chat.', { who, n: targets.length })}</span>
+      {failed ? <span className="stale">{t('Try again')}</span> : null}
+      <button className="on" disabled={busy} onClick={() => void confirm()}>
+        {t('Confirm all {n}', { n: targets.length })}
+      </button>
+    </div>
   )
 }
 
@@ -296,7 +325,7 @@ function Review({
   start: ShelfFocus | null
   draft: Draft | undefined
   onDraft: (d: Draft | null) => void
-  onPick: (id: string) => void
+  onPick: (item: ShelfApproval) => void
   onLook: (f: ShelfFocus) => void
   onStage: (scene: string) => void
 }) {
@@ -574,7 +603,7 @@ function Review({
       {all.length > 1 ? (
         <div className="versions" role="group" aria-label={t('Versions')}>
           {all.map(x => (
-            <button key={x.id} aria-pressed={x.id === e.id} className={'version' + (x.id === e.id ? ' on' : '')} onClick={() => onPick(x.id)} title={`v${x.version} · ${stateWord(x)}`}>
+            <button key={x.id} aria-pressed={x.id === e.id} className={'version' + (x.id === e.id ? ' on' : '')} onClick={() => onPick(x)} title={`v${x.version} · ${stateWord(x)}`}>
               <Thumb v={v} e={x} />
               <span className={`dot st-${shelfState(x)}`} />
               <span className="small">{`v${x.version}`}</span>
@@ -657,7 +686,11 @@ function Review({
         </div>
       ) : (
         <div className="review-actions">
-          <button className="on gold" disabled={e.approved} onClick={() => void host().act(v.id, { op: 'approve-asset', id: e.id })}>
+          <button
+            className="on gold"
+            disabled={e.approved || !url || !e.bytes || (!!v.home && v.shelf.some(x => x.id === e.id && x.slot !== e.slot))}
+            onClick={() => void host().act(v.id, { op: 'approve-asset', id: e.id, ...(v.home ? {} : { slot: e.slot, version: e.version }) })}
+          >
             <Ic n="check" s={14} />
             {e.approved ? t('Approved') : shelfState(e) === 'said' ? t('Confirm approval') : t('Approve')}
           </button>

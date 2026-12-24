@@ -98,13 +98,110 @@ describe('the Shelf, drawn', () => {
     ])
     expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
     await act(async () => button('Confirm all 1').click())
-    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said' })
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said', targets: [{ id: 'card', slot: 'Card', version: 1 }] })
     // two said versions of one slot are one approval
     draw(view([...shelf, item({ id: 'card0', slot: 'Card', version: 0, saidApproved: true, created: 5 })]))
     expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
     draw(view(shelf))
     act(() => button('Approved', element.querySelector('.shelf-filter')!).click())
     expect(cards()).toEqual([['Sky', 'Approved']])
+  })
+
+  it('never offers a hidden chat approval when a filter is empty or excludes that card', () => {
+    draw(view(shelf))
+    act(() => button('Approved', element.querySelector('.shelf-filter')!).click())
+    expect(element.querySelector('.said-banner')).toBeNull()
+    draw(view([shelf[2]]))
+    expect(cards()).toEqual([])
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+  })
+
+  it('closes a review that leaves Waiting without replacing the action under the pointer', () => {
+    const second = item({ id: 'sea', slot: 'Sea', version: 1 })
+    draw(view([shelf[2], second]))
+    act(() => button('Waiting', element.querySelector('.shelf-filter')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Card')
+    draw(view([{ ...shelf[2], approved: true }, second]))
+    expect(cards()).toEqual([['Sea', 'Waiting for you']])
+    expect(element.querySelector('.review')).toBeNull()
+    act(() => button('Sea', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Sea')
+    draw(view([]))
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+  })
+
+  it('confirms only the versions shown on eligible cards', async () => {
+    const newer = item({ id: 'look2', slot: 'Look', version: 2 })
+    const older = item({ id: 'look1', slot: 'Look', version: 1, saidApproved: true })
+    const source = item({ id: 'plate', slot: 'Plate', version: 1, role: 'source', saidApproved: true })
+    draw(view([newer, older, source, shelf[2]]))
+    act(() => button('Waiting', element.querySelector('.shelf-filter')!).click())
+    expect(cards().map(row => row[0])).toEqual(['Card', 'Look'])
+    await act(async () => button('Confirm all 1').click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said', targets: [{ id: 'card', slot: 'Card', version: 1 }] })
+  })
+
+  it('keeps an explicit version through reordering and excludes a different version from Confirm all', () => {
+    const newer = item({ id: 'card2', slot: 'Card', version: 2, saidApproved: true })
+    draw(view([shelf[2]]))
+    draw(view([newer, shelf[2]]))
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v1')
+    expect(element.querySelector('.said-banner')).toBeNull()
+    act(() => button('Card', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v2')
+    expect(element.querySelector('.said-banner')).not.toBeNull()
+    draw(view([shelf[2]]))
+    expect(element.querySelector('.review')).toBeNull()
+  })
+
+  it('approves the selected local card when another slot uses the same file', async () => {
+    const sky = item({ id: 'same', slot: 'Sky', version: 3 })
+    const sea = item({ id: 'same', slot: 'Sea', version: 1 })
+    draw(view([sky, sea]))
+    act(() => button('Sea', element.querySelector('.shelf-cards')!).click())
+    await act(async () => button('Approve', element.querySelector('.review-actions')!).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'approve-asset', id: 'same', slot: 'Sea', version: 1 })
+    draw({ ...view([sky, sea]), home: { host: 'fixture', name: 'Fixture' } })
+    expect(button('Approve', element.querySelector('.review-actions')!).disabled).toBe(true)
+  })
+
+  it('keeps a Room jump to a specific version ahead of the initial default card', async () => {
+    draw(view(shelf), { id: 'sky2', seq: 1 })
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Sky')
+    await act(async () => button('Approve', element.querySelector('.review-actions')!).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'approve-asset', id: 'sky2', slot: 'Sky', version: 2 })
+  })
+
+  it('does not offer a substitute approval for a missing or ambiguous Room jump', () => {
+    draw(view(shelf), { id: 'gone', seq: 1 })
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+    draw(view([...shelf, { ...shelf[2], slot: 'Other' }]), { id: 'card', seq: 2 })
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+    act(() => button('Card', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Card')
+  })
+
+  it('blocks an empty or unaddressable version in both approval controls', () => {
+    for (const missing of [{ bytes: 0 }, { file: '' }]) {
+      draw(view([{ ...shelf[2], ...missing }]))
+      expect(element.querySelector('.said-banner')).toBeNull()
+      expect(button('Confirm approval').disabled).toBe(true)
+    }
+  })
+
+  it('keeps a delayed confirmation response with its original visible cards', async () => {
+    let finish!: (r: { ok: number }) => void
+    act$.mockImplementationOnce(() => new Promise(r => { finish = r }))
+    draw(view([shelf[2]]))
+    act(() => button('Confirm all 1').click())
+    expect(button('Confirm all 1').disabled).toBe(true)
+    act(() => button('Confirm all 1').click())
+    expect(act$).toHaveBeenCalledTimes(1)
+    draw(view([item({ id: 'sea', slot: 'Sea', version: 1, saidApproved: true })]))
+    await act(async () => finish({ ok: 0 }))
+    expect(element.querySelector('.said-banner .stale')).toBeNull()
+    expect(button('Confirm all 1').disabled).toBe(false)
+    expect(act$).toHaveBeenCalledTimes(1)
   })
 
   it('draws a clip’s card as Studio’s still of it, never a player, and keeps the clip shown when an agent puts up a newer one', () => {

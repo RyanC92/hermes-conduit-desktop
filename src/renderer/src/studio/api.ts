@@ -1,5 +1,5 @@
 /** What the Studio window's preload offers (src/preload/studio.ts), and small helpers its parts share. */
-import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionCard, StudioView, Track } from '@shared/studio'
+import type { ChangeKind, CutState, FrameMark, Pass, Plan, ProductionCard, ShelfApproval, StudioView, Track } from '@shared/studio'
 import type { BrowserPlace } from '@shared/sharedBrowser'
 
 export type Act =
@@ -13,7 +13,7 @@ export type Act =
   | { op: 'approve-scene'; id: string; hash: string }
   | { op: 'approve-cut'; key?: string }
   | { op: 'save-pass'; name: string }
-  | { op: 'approve-asset'; id: string }
+  | { op: 'approve-asset'; id: string; slot?: string; version?: number }
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
   | { op: 'answer'; note: string; text: string }
@@ -21,7 +21,7 @@ export type Act =
   | { op: 'try-suggestion'; note: string }
   | { op: 'keep-suggestion'; note: string }
   | { op: 'dismiss-suggestion'; note: string; why?: string }
-  | { op: 'confirm-said' }
+  | { op: 'confirm-said'; targets: ShelfApproval[] }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
