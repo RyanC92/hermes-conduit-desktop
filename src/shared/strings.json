@@ -71984,6 +71984,21 @@
     "zh-Hans": "该文件超过 {size}。",
     "zh-Hant": "該檔案超過 {size}。"
   },
+  "The copy is in {folder}. Studio couldn’t confirm whether your Hermes host released the film. Check before trying again.": {
+    "de": "Die Kopie liegt in {folder}. Studio konnte nicht bestätigen, ob dein Hermes-Host den Film freigegeben hat. Prüfe das vor einem erneuten Versuch.",
+    "es": "La copia está en {folder}. Studio no pudo confirmar si tu host de Hermes liberó la película. Compruébalo antes de volver a intentarlo.",
+    "fr": "La copie se trouve dans {folder}. Studio n’a pas pu confirmer si ton hôte Hermes avait libéré le film. Vérifie avant de réessayer.",
+    "id": "Salinan ada di {folder}. Studio tidak dapat memastikan apakah host Hermes kamu sudah melepas film ini. Periksa sebelum mencoba lagi.",
+    "it": "La copia si trova in {folder}. Studio non ha potuto confermare se il tuo host Hermes ha rilasciato il film. Verifica prima di riprovare.",
+    "ja": "コピーは {folder} にあります。Hermes ホストが映画の管理を終了したかどうかを Studio で確認できませんでした。再試行する前に確認してください。",
+    "ko": "사본은 {folder}에 있습니다. Hermes 호스트가 영화 관리를 종료했는지 Studio에서 확인할 수 없습니다. 다시 시도하기 전에 확인하세요.",
+    "pl": "Kopia znajduje się w folderze {folder}. Studio nie mogło potwierdzić, czy host Hermes zwolnił film. Sprawdź to przed ponowną próbą.",
+    "pt-BR": "A cópia está em {folder}. O Studio não conseguiu confirmar se o host do Hermes liberou o filme. Verifique antes de tentar novamente.",
+    "ru": "Копия находится в папке {folder}. Studio не удалось подтвердить, что хост Hermes освободил фильм. Проверьте это перед повторной попыткой.",
+    "tr": "Kopya {folder} klasöründe. Studio, Hermes sunucunuzun filmi serbest bırakıp bırakmadığını doğrulayamadı. Yeniden denemeden önce kontrol edin.",
+    "zh-Hans": "副本位于 {folder}。Studio 无法确认 Hermes 主机是否已移交影片。请先检查，再重试。",
+    "zh-Hant": "副本位於 {folder}。Studio 無法確認 Hermes 主機是否已移交影片。請先檢查，再重試。"
+  },
   "The film changed on your Hermes host while it was coming here. Try again in a moment.": {
     "de": "Der Film hat sich auf deinem Hermes-Host geändert, während er hierher kam. Versuch es gleich noch einmal.",
     "es": "La película cambió en tu host de Hermes mientras llegaba aquí. Vuelve a intentarlo en un momento.",
