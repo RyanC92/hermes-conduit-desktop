@@ -92,6 +92,7 @@ export function chatPictures(items: readonly TranscriptItem[]): ChatPicture[] {
     else if (item.kind === 'tool' && item.picture && !isWebPicture(item.picture) && !lookFailed(item.result))
       pictures.push({ kind: 'host', path: item.picture, name: baseName(item.picture) })
     else if (item.kind === 'handoff') pictures.push(...replyPictures(cronReportMediaTags(item.body)))
+    else if (item.kind === 'result') pictures.push(...replyPictures(item.body))
   }
   return pictures
 }

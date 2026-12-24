@@ -319,7 +319,7 @@ export const WORKSTREAMS: Record<string, Record<string, unknown>[]> = {
       ],
       step: 'Searching stays in Baixa and Alfama',
       actions: ['send', 'stop'],
-      manage: ['pin', 'resolve'],
+      manage: ['pin'],
       updated_at: 0
     }
   ]

@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { noteDashboardProfiles, setDashboardProfilesHost } from '../src/renderer/src/state/dashboardProfile'
 import { doing, parseItem, parseWork, sections, statusText, workPath, needsYou, sameWork, workTone, manageTitle, handOverCaption, workMenuItems, parseQuestions, questionButtons, questionHeadline, answerRequest, goingAheadText, answersInWords, canDismiss, canAnswerInOwnWords, readWork, forgetHeldSessions, HELD_SESSIONS_MAX } from '../src/renderer/src/state/work'
 
+it('shows managed waits without changing work controls or inferring a turn from late snapshots', () => {
+  for (const phase of ['waiting', 'working', 'recovering', 'waiting']) {
+    const item = parseItem({ ref: 'W1', kind: 'workstream', status: 'running', assignment_state: phase, actions: ['send', 'stop'] })!
+    expect(statusText(item)).toBe(phase === 'working' ? 'Working' : 'Waiting')
+    expect(item.actions).toEqual(['send', 'stop'])
+    expect(statusText({ ...item, closed: true })).toBe('Resolved')
+  }
+})
+
+it('names no activity on work put away while it needed the user', () => {
+  const item = parseItem({ ref: 'W1', kind: 'workstream', status: 'needs_you', checklist: [{ step: 'Ask which region', state: 'doing' }] })!
+  expect(doing(item)).toBe('Ask which region')
+  expect(doing({ ...item, closed: true })).toBeNull()
+  expect(statusText({ ...item, closed: true })).toBe('Resolved')
+})
+
+it('reads work whose assignment is held up as waiting, never as a question for the user', () => {
+  const item = parseItem({ref:'W1',kind:'workstream',session_id:'s',status:'waiting',assignment_state:'blocked'})!
+  expect(statusText(item)).toBe('Waiting')
+  expect(needsYou(item)).toBe(false)
+})
+
 const answer = {
   policy: 'on',
   counts: { working: 2, needs_you: 1, ready: 0 },
@@ -241,7 +263,7 @@ describe('workMenuItems', () => {
     ])
   })
 
-  it('lists Pin and Resolve for an answered ask card', () => {
+  it('lists Pin and Mark as resolved for an answered ask card', () => {
     const item = parseItem({
       ref: 'A94',
       kind: 'ask_in',
@@ -251,7 +273,7 @@ describe('workMenuItems', () => {
     })!
     expect(workMenuItems(item, 'Infra')).toEqual([
       { kind: 'manage', action: 'pin', label: 'Pin' },
-      { kind: 'manage', action: 'resolve', label: 'Resolve' }
+      { kind: 'manage', action: 'resolve', label: 'Mark as resolved' }
     ])
   })
 

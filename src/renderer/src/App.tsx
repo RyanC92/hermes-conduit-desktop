@@ -5218,6 +5218,7 @@ function Shell({
                   <ConnectionActionsContext.Provider value={connectionActions}>
                     <LiveTranscript
                       store={transcriptStore}
+                      coordinatorRows={workItem?.coordinatorRows}
                       chatId={selected.id || undefined}
                       keepsPlace={keepsPlace}
                       loading={loading}

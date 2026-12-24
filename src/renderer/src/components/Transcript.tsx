@@ -9,7 +9,7 @@ import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem } from '../state/transcript'
+import { attributedItems, type CoordinatorReceipt, editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -1135,16 +1135,42 @@ export function HandoffNoteCard({ note, at }: { note: HandoffItem; at?: number }
   )
 }
 
+/** A result this long starts folded; a shorter one is read where it lands. */
+const RESULT_FOLDS_AT = 1500
+
+/** A finished workstream's result in its Bot Chat, after the phone's WorkResultCard: which one, what it found, and its chat a click away. */
+export function WorkResultCard({ note, at, rowKey }: { note: WorkResultItem; at?: number; rowKey?: string }) {
+  const long = note.body.length > RESULT_FOLDS_AT
+  const [open, setOpen] = useState(!long)
+  return (
+    <div className="cron-report" data-key={rowKey}>
+      <div className="cron-report-head">
+        <Icon name="check" />
+        <strong>{t('{ref} finished', { ref: note.ref })}</strong>
+        {note.title ? <span className="meta work-result-title">{note.title}</span> : null}
+        <span className="spacer" />
+        {long ? (
+          <button className="link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+            {open ? t('Show less') : t('Show all')}
+          </button>
+        ) : null}
+      </div>
+      <div className="cron-report-body" data-quote-source={open ? rowKey : undefined}>{open ? <Reply text={note.body} /> : <FoldedMarkdown text={note.body} lines={6} />}</div>
+      {at ? <span className="meta">{clock(at)}</span> : null}
+    </div>
+  )
+}
+
 /**
  * A workstream's brief from the bot coordinating it, or what the bot passed on after it (`followUp`), after the
  * phone's WorkstreamBriefCard: the task folded to a few lines, Show all opens it.
  */
-export function BriefCard({ bot, task, words, followUp, at }: { bot: string; task: string; words?: string; followUp?: boolean; at?: number }) {
+export function BriefCard({ bot, task, words, followUp, answer, at }: { bot: string; task: string; words?: string; followUp?: boolean; answer?: boolean; at?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="cron-report brief-card">
       <div className="cron-report-head">
-        <strong className="brief-from">{followUp ? t('{bot} passes on', { bot }) : t('Brief from {bot}', { bot })}</strong>
+        <strong className="brief-from">{answer ? t('{bot} answered', { bot }) : followUp ? t('{bot} passes on', { bot }) : t('Brief from {bot}', { bot })}</strong>
         <span className="spacer" />
         <button className="link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           {open ? t('Show less') : t('Show all')}
@@ -1483,7 +1509,7 @@ const Item = memo(function Item({
     case 'event':
       return <ConnectorEventCard event={item} at={item.at} />
     case 'brief':
-      return <BriefCard bot={item.bot} task={item.task} words={item.words} followUp={item.followUp} at={item.at} />
+      return <BriefCard bot={item.bot} task={item.task} words={item.words} followUp={item.followUp} answer={item.answer} at={item.at} />
     case 'review':
       return (
         <details className="review-card" data-key={item.key}>
@@ -1503,6 +1529,8 @@ const Item = memo(function Item({
           <ReviewChangesWhenOpen body={item.body} at={item.at} />
         </details>
       )
+    case 'result':
+      return <WorkResultCard note={item} at={item.at} rowKey={item.key} />
     case 'handoff':
       return <HandoffNoteCard note={item} at={item.at} />
     case 'notice':
@@ -1759,6 +1787,7 @@ function quoteSources(items: readonly TranscriptItem[], before?: string) {
     if (item.key === before) break
     if (item.kind === 'assistant' && !item.streaming) sources.push({ key: item.key, text: item.text })
     if (item.kind === 'cron') sources.push({ key: item.key, text: cronReportMediaTags(item.report), passageOnly: true })
+    if (item.kind === 'result') sources.push({ key: item.key, text: item.body, passageOnly: true })
   }
   return sources
 }
@@ -1776,8 +1805,10 @@ const JUMP_MS = 1500
  * The open chat's transcript, from its store: only this runs as a reply
  * streams, not the window around it (desktop#212).
  */
-export function LiveTranscript({ store, ...props }: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore }) {
-  return <Transcript state={useTranscript(store)} {...props} />
+export function LiveTranscript({ store, coordinatorRows, ...props }: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[] }) {
+  const state = useTranscript(store)
+  const items = useMemo(() => attributedItems(state.items, coordinatorRows), [state.items, coordinatorRows])
+  return <Transcript state={items === state.items ? state : { ...state, items }} {...props} />
 }
 
 export function Transcript({
@@ -2402,7 +2433,7 @@ export function Transcript({
   const onContextMenu = (e: React.MouseEvent) => {
     const selected = replySelection()
     const item = selected && state.items.find(i => i.key === selected.key)
-    if (selected && item && (item.kind === 'cron' || (item.kind === 'assistant' && !item.streaming))) {
+    if (selected && item && (item.kind === 'cron' || item.kind === 'result' || (item.kind === 'assistant' && !item.streaming))) {
       e.preventDefault()
       setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}) })
       return

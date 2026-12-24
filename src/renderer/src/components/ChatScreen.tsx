@@ -1280,6 +1280,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           <WorkLinks.Provider value={workLinkActions}>
             <ConnectionActionsContext.Provider value={connectionActions}>
               <LiveTranscript
+                coordinatorRows={workItem?.coordinatorRows}
                 store={transcriptStore}
                 chatId={request.id || undefined}
                 loading={loading}

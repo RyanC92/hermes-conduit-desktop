@@ -30,6 +30,7 @@ import {
   type WorkManage,
   type WorkSnapshot
 } from '../state/work'
+import { CoordinationList } from './CoordinationList'
 import { Markdown } from './Markdown'
 import { Icon } from './icons'
 import { timeLabel } from '../state/chats'
@@ -50,7 +51,7 @@ interface Props {
   snapshot: WorkSnapshot | null
   error: string | null
   onReload: () => void
-  /** A question answered here: Needs you reads its list again, so its row goes now. */
+  /** A question answered here, or work put away or reopened: Needs you reads its list again, so its row goes now. */
   onAnswered?: () => void
   onOpenChat: (item: WorkItem) => void
   /** Reads a row's chat ahead as the pointer or focus reaches it, so opening it draws it at once (desktop#612). */
@@ -134,7 +135,9 @@ function WorkCard({
   const opensChat = item.kind === 'workstream' && !!item.sessionId
   const hasMenu = workMenuItems(item, botName).length > 0
   const handOver = item.manage.find(manage => manage === 'leave_alone' || manage === 'coordinate')
-  const rowManage = item.manage.filter(manage => manage !== handOver)
+  // Putting it away (or taking it back) shows on every card that allows it, opened or not: one tap, no status to pick.
+  const file = item.manage.find(manage => manage === 'resolve' || manage === 'reopen')
+  const rowManage = item.manage.filter(manage => manage !== handOver && manage !== file)
   const tone = workTone(item)
   // The mark follows the status, as the phone's BotWorkLook.symbol: a stopped card is grey with a stop mark, not a check.
   const mark =
@@ -331,6 +334,12 @@ function WorkCard({
           ) : null}
         </div>
       ) : null}
+      {file ? (
+        <button className="secondary work-file" disabled={busy} onClick={() => void act(file)}>
+          <Icon name={file === 'resolve' ? 'check' : 'undo'} />
+          {manageTitle(file, botName)}
+        </button>
+      ) : null}
       {problem ? <div className="error-text" role="alert">{problem}</div> : null}
     </div>
   )
@@ -498,6 +507,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
   const [allRecent, setAllRecent] = useState(false)
   const [resolved, setResolved] = useState<WorkItem[] | null>(null)
   const [resolvedError, setResolvedError] = useState<string | null>(null)
+  const [coordinating, setCoordinating] = useState(false)
   const panelRef = useRef<HTMLElement>(null)
   const movingFocus = useRef<string | null>(null)
   // Pinning moves the focused card between sections, replacing its DOM button.
@@ -586,6 +596,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     try {
       await gateway.http('POST', workPath(`${WORK}/${encodeURIComponent(ref)}/${action}`, profile), body)
       changed()
+      // One that needed the user isn't waiting on them any more, or is again.
+      if (action === 'resolve' || action === 'reopen') onAnswered?.()
       return true
     } catch (e) {
       refuse(ref, e, stamp)
@@ -678,7 +690,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     <aside ref={panelRef} className="ws-panel work-panel" style={hidden ? { display: 'none' } : undefined} aria-hidden={hidden || undefined} aria-label={t('{bot}’s work', { bot: botName })}>
       {tabs}
       <div className="ws-head">
-        {resolved ? (
+        {resolved || coordinating ? (
           <button
             className="staged-remove"
             aria-label={t('Back')}
@@ -686,12 +698,13 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
             onClick={() => {
               setMenu(null)
               setResolved(null)
+              setCoordinating(false)
             }}
           >
             <Icon name="back" />
           </button>
         ) : null}
-        <span className="ws-title">{resolved ? t('Resolved') : t('{bot}’s work', { bot: botName })}</span>
+        <span className="ws-title">{resolved ? t('Resolved') : coordinating ? t('Coordination') : t('{bot}’s work', { bot: botName })}</span>
         <span className="spacer" />
         <button className="staged-remove" aria-label={t('Refresh')} title={t('Refresh')} onClick={changed}>
           ↻
@@ -706,6 +719,8 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
             {resolvedError ? <p className="error-text">{resolvedError}</p> : null}
             {resolved.length ? resolved.map(card) : <p className="meta">{t('Nothing resolved yet.')}</p>}
           </>
+        ) : coordinating && snapshot ? (
+          <CoordinationList items={snapshot.coordination} botName={botName} />
         ) : !snapshot ? (
           error ? (
             <div className="work-empty">
@@ -784,6 +799,19 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                   </button>
                 ) : null}
               </section>
+            ) : null}
+            {snapshot.coordination.length ? (
+              <button
+                className="pset-link"
+                onClick={() => {
+                  setMenu(null)
+                  setCoordinating(true)
+                }}
+              >
+                <span>{t('Coordination')}</span>
+                <span className="meta">{snapshot.coordination.length}</span>
+                <Icon name="chevron" />
+              </button>
             ) : null}
             {snapshot.resolvedCount > 0 ? (
               <button className="pset-link" onClick={() => void showResolved()}>

@@ -4,6 +4,7 @@
  * profile, followed by ref (W1, W2). The plugin's /workstreams routes list
  * them and take the user's own actions, which skip the Bot Chat's model.
  */
+import { parseCoordination, type CoordinationItem } from './coordination'
 import { t } from '../../../shared/i18n'
 import { dashboardProfilePath } from './dashboardProfile'
 import { reasoningLabel, reasoningWord } from './models'
@@ -37,6 +38,8 @@ export interface WorkItem {
   ref: string
   kind: WorkKind
   status: string
+  assignmentState?: string
+  coordinatorRows?: import('./transcript').CoordinatorReceipt[]
   title: string
   goal: string
   sessionId: string
@@ -87,6 +90,8 @@ export interface WorkSnapshot {
   /** What the bot asked the user and waits on past its turn (work_propose, and clarify questions kept after
    *  they ran out): its Bot Chat's, and its other chats'. */
   questions: WorkQuestion[]
+  /** What the bot did over the last day to keep the work in step. */
+  coordination: CoordinationItem[]
 }
 
 /** An open question the bot asked, as the plugin's question_card draws it (notifier 0.189.0). */
@@ -136,14 +141,29 @@ function modelLabel(value: unknown): string {
   return model ? (effort ? `${model} · ${effort}` : model) : ''
 }
 
+/** Which of the chat's rows Conduit wrote, as the host proved them: the coordinator's, and (a newer host's `note_rows`) other bots' answers and other workstreams' facts. */
+function noteReceipts(...lists: unknown[]): { coordinatorRows?: import('./transcript').CoordinatorReceipt[] } {
+  const kinds = [['start', 'send'], ['answer', 'peer']]
+  // One entry that can't be read proves nothing, and takes no other's proof with it.
+  const rows = lists.flatMap((list, n) =>
+    (Array.isArray(list) ? list : []).filter(
+      (x): x is import('./transcript').CoordinatorReceipt =>
+        !!x && Number.isSafeInteger(x.row_id) && x.row_id > 0 && Number.isSafeInteger(x.bytes) && x.bytes > 0 && kinds[n]!.includes(x.kind)
+    )
+  )
+  return rows.length ? { coordinatorRows: rows } : {}
+}
+
 export function parseItem(row: Row): WorkItem | null {
   const ref = str(row.ref).trim()
   if (!ref) return null
   const approval = row.approval && typeof row.approval === 'object' ? (row.approval as Row) : null
   return {
     ref,
+    ...(row.kind === 'workstream' ? noteReceipts(row.coordinator_rows, row.note_rows) : {}),
     kind: KINDS.includes(row.kind as WorkKind) ? (row.kind as WorkKind) : 'workstream',
     status: str(row.status),
+    ...(row.kind === 'workstream' && str(row.assignment_state) ? { assignmentState: str(row.assignment_state) } : {}),
     title: str(row.title).trim(),
     goal: str(row.goal).trim(),
     sessionId: str(row.session_id),
@@ -346,11 +366,16 @@ export function parseWork(raw: unknown): WorkSnapshot {
     background: Math.max(0, num(counts.background)),
     resolvedCount: num(o.resolved_count),
     sessionIds: (Array.isArray(o.workstream_sessions) ? o.workstream_sessions : []).filter((id): id is string => typeof id === 'string' && !!id),
-    questions: parseQuestions(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined)
+    questions: parseQuestions(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined),
+    coordination: parseCoordination(o.coordination && typeof o.coordination === 'object' ? (o.coordination as Row).items : undefined)
   }
 }
 
-export const isWorking = (item: WorkItem) => item.status === 'starting' || item.status === 'running'
+/** Its turn ended and it waits on something, such as a build or another bot's answer: the plugin keeps it running, and it reads Waiting. */
+export const isHeldUp = (item: WorkItem) =>
+  item.kind === 'workstream' && item.status === 'running' && (item.assignmentState === 'waiting' || item.assignmentState === 'recovering')
+
+export const isWorking = (item: WorkItem) => (item.status === 'starting' || item.status === 'running') && !isHeldUp(item)
 
 /** Still the bot's or the user's to finish; a screen ask keeps a done row here until it's answered. */
 export const isActive = (item: WorkItem) =>
@@ -381,8 +406,11 @@ export function shownTitle(item: WorkItem): string {
 
 /** What it's doing now: waiting for agents it started, else its checklist's step in progress, else the tool step it's on. */
 export function doing(item: WorkItem): string | null {
-  if (!isWorking(item) && item.status !== 'needs_you') return null
-  if (isWorking(item) && item.agents > 0) return t('Waiting for {count} background agents', { count: item.agents })
+  // Put away while it said it needed the user: nothing is going on in it.
+  if (item.closed || (!isWorking(item) && !isHeldUp(item) && item.status !== 'needs_you')) return null
+  if ((isWorking(item) || isHeldUp(item)) && item.agents > 0) return t('Waiting for {count} background agents', { count: item.agents })
+  // The step it stopped at isn't under way: it reads Waiting.
+  if (isHeldUp(item)) return null
   return item.checklist.find(step => step.state === 'doing')?.text ?? (item.step || null)
 }
 
@@ -424,6 +452,7 @@ export function statusWord(status: string): string {
 export function statusText(item: WorkItem): string {
   if (item.closed && ['needs_you', 'interrupted', 'starting', 'running', 'waiting'].includes(item.status)) return t('Resolved')
   if (item.kind === 'workstream' && !item.closed && item.screenAsk) return t('Needs you')
+  if (isHeldUp(item)) return statusWord('waiting')
   const other = item.bot || t('Another bot')
   if (item.kind === 'ask_out') {
     if (item.status === 'waiting') return item.delivered ? t('Waiting on {bot}', { bot: other }) : t('Not delivered to {bot} yet', { bot: other })
@@ -470,7 +499,7 @@ export function manageTitle(manage: WorkManage, botName: string): string {
     case 'unpin':
       return t('Unpin')
     case 'resolve':
-      return t('Resolve')
+      return t('Mark as resolved')
     case 'leave_alone':
       return t('Keep {bot} out of this', { bot: botName })
     case 'coordinate':

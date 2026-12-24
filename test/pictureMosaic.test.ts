@@ -250,12 +250,15 @@ describe("the chat's pictures, oldest first", () => {
           body: 'Look:\n\n![handoff chart](https://x.test/h.png)\n\n@image:/tmp/hand-off.png',
           isReceipt: false
         },
+        { kind: 'result', key: 'r1', ref: 'W1', body: 'Done:\n\n![result chart](https://x.test/r.png)\n\nMEDIA:/tmp/result.png' },
         { kind: 'cron', key: 'c1', report: '@image:/tmp/report.png' }
       ])
     ).toEqual([
       { kind: 'host', path: '/tmp/first.png', name: 'first.png' },
       { kind: 'here', src: 'https://x.test/h.png', name: 'handoff chart' },
       { kind: 'host', path: '/tmp/hand-off.png', name: 'hand-off.png' },
+      { kind: 'here', src: 'https://x.test/r.png', name: 'result chart' },
+      { kind: 'host', path: '/tmp/result.png', name: 'result.png' },
       { kind: 'host', path: '/tmp/report.png', name: 'report.png' }
     ])
   })

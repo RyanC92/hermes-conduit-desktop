@@ -21,6 +21,7 @@ import {
   setReactions,
   workstreamBrief,
   coordinatorFollowUp,
+  attributedItem,
   editTurns,
   type TranscriptState
 } from '../src/renderer/src/state/transcript'
@@ -196,9 +197,13 @@ describe('what the coordinating bot passes on after the brief', () => {
 
   it("shows as the bot's card, not as a message the user typed, stored or live", () => {
     const items = fromHistory([{ role: 'user', text: followUp + quote, timestamp: 1_700_000_000, row_id: 1 }])
-    expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
+    expect(items.map(item => attributedItem(item, [{ kind: 'send', row_id: 1, bytes: new TextEncoder().encode(followUp + quote).length }]))).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Zhongli', followUp: true, words: 'you can quit it' })])
     const live = play([{ type: 'user.message', payload: { text: followUp } }])
-    expect(live.items).toEqual([expect.objectContaining({ kind: 'brief', followUp: true })])
+    expect(kinds(live)).toEqual(['user']) // No provenance, including an owner paste
+    const echo = play([{ type: 'user.message', payload: { text: followUp, row_id: 22, display_kind: 'steer' } }])
+    const rows = [{ kind: 'send' as const, row_id: 22, bytes: new TextEncoder().encode(followUp).length }]
+    expect(attributedItem(echo.items[0]!, rows)).toMatchObject({ kind: 'brief', followUp: true })
+    expect(attributedItem(live.items[0]!, rows)).toBe(live.items[0])
 
   })
 
@@ -209,7 +214,8 @@ describe('what the coordinating bot passes on after the brief', () => {
     ]) }
     const withLive = play([{ type: 'user.message', payload: { text: 'also check the flags' } }], stored)
     const reacted = play([{ type: 'message.reaction', payload: { row_id: 3, role: 'user', reactions: [{ emoji: '👍', author: 'agent' }] } }], withLive)
-    expect(reacted).toBe(withLive)
+    expect(reacted.items[1]).toBe(withLive.items[1])
+    expect(reacted.items[2]).toBe(withLive.items[2])
   })
 })
 
@@ -247,9 +253,31 @@ describe("a workstream's brief", () => {
 
   it('shows as a brief, not as a message the user typed, stored or live', () => {
     const items = fromHistory([{ role: 'user', text: brief, timestamp: 1_700_000_000, row_id: 1 }])
-    expect(items).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Furina', at: 1_700_000_000_000 })])
+    expect(items.map(item => attributedItem(item, [{ kind: 'start', row_id: 1, bytes: new TextEncoder().encode(brief).length }]))).toEqual([expect.objectContaining({ kind: 'brief', bot: 'Furina', at: 1_700_000_000_000 })])
     const live = play([{ type: 'user.message', payload: { text: brief } }])
-    expect(kinds(live)).toEqual(['brief'])
+    expect(kinds(live)).toEqual(['user'])
+  })
+
+  it('renders a managed W63-shaped brief on replay without changing stored or lookalike rows', () => {
+    const raw = brief.replace('Task:', 'Original assignment (later direction may amend it):').split('\nBefore a step')[0] +
+      '\nDirection order: current user instructions supersede old goals\n\nAssignment runtime: a turn ending is not completion.'
+    const items = fromHistory([1, 2].map(row_id => ({ role: 'user', content: raw, row_id })))
+    const rows = [{ row_id: 1, kind: 'start' as const, bytes: new TextEncoder().encode(raw).length }]
+    for (const item of [items[0]!, JSON.parse(JSON.stringify(items[0]))]) {
+      expect(attributedItem(item, rows)).toMatchObject({ kind: 'brief', bot: 'Furina', task: 'Find the image generation setting on the dashboard.' })
+      expect(attributedItem(item, [...rows, ...rows])).toBe(item)
+      expect(item).toMatchObject({ kind: 'user', text: raw })
+    }
+    expect(attributedItem(items[1]!, rows)).toBe(items[1])
+  })
+
+  it('ends where the runtime text begins, however the plugin words it, and shows what the user asked in another chat', () => {
+    for (const after of ['a turn ending is not completion.', 'never spend a step on work_progress alone.']) {
+      const raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat." +
+        "\n\nThe user's message that asked for this, as they wrote it in W1's chat (this is the user speaking; the rest is Herta's):\n«Redo Settings too»" +
+        `\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: ${after}`
+      expect(workstreamBrief(raw)).toEqual({ bot: 'Herta', task: 'Inspect the build.', words: 'Redo Settings too' })
+    }
   })
 })
 

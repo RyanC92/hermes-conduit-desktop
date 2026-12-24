@@ -7,7 +7,7 @@
 import { t } from '../../../shared/i18n'
 import type { ContentHit } from './contentSearch'
 import { searchFold } from './searchFold'
-import { isWorking, needsYou, shownTitle, statusText, statusWord, workTone, type WorkItem, type WorkTone } from './work'
+import { isHeldUp, isWorking, needsYou, shownTitle, statusText, statusWord, workTone, type WorkItem, type WorkTone } from './work'
 
 /** A workstream as the Bots list and the searches draw it. */
 export interface WorkChat {
@@ -32,7 +32,7 @@ export const SIDE_MOST = 5
 export const SIDE_RECENT_MS = 24 * 60 * 60 * 1000
 
 export function workChat(item: WorkItem): WorkChat {
-  const going = needsYou(item) || isWorking(item) || item.status === 'waiting'
+  const going = needsYou(item) || isWorking(item) || isHeldUp(item) || item.status === 'waiting'
   const step = item.checklist.findIndex(one => one.state === 'doing')
   return {
     ref: item.ref,

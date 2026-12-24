@@ -4,6 +4,7 @@ import { gateway, shownHostHttp } from '../gateway'
 import { SummaryHost } from '../state/useStepSummaries'
 import { REASONING_LEVELS, type ModelProviderRow } from '../state/models'
 import { ModelChooser } from './ModelChooser'
+import { DecisionModelSettings } from './DecisionModelSettings'
 import { WORK, workPath } from '../state/work'
 import {
   WATCH_BUDGET_LIMITS,
@@ -283,6 +284,16 @@ function WorkSettingsForm({ bot, botName, providers, host: pageHost }: Props) {
             </Select>
           </div>
           <p className="meta">{coordinationCaption(settings.coordination, botName)}</p>
+          {settings.coordination === 'auto' && settings.decision ? (
+            <DecisionModelSettings
+              bot={bot}
+              decision={settings.decision}
+              providers={providers}
+              http={http}
+              disabled={saving}
+              onSwitch={next => save({ impact_route: next ? 'on' : 'off' }, { decision: { ...settings.decision!, on: next } })}
+            />
+          ) : null}
           {settings.coordination !== 'off' && watchBudget ? (
             <>
               <div className="pset-row">

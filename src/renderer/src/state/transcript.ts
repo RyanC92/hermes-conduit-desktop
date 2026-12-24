@@ -19,6 +19,7 @@ import { shownToolName } from './liveDoing'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
 import { handoffNote, type HandoffNote } from './handoffNotes'
+import { askAnswer, peerFact, quotedWords, steerWords, withoutNewerRule, withoutTracking, workResultNote, type WorkResultNote } from './workNotes'
 import { isAutomated, type QueuedPrompt } from './chatQueue'
 import { inboundDMRow } from './inboundDMAuthor'
 
@@ -26,6 +27,8 @@ export interface UserItem {
   kind: 'user'
   key: string
   text: string
+  /** The row's exact words where the bubble shows fewer, kept only for one Conduit may have written: its proof counts them. */
+  carrier?: string
   /** A clip marker survived without a playable file. It still isn't a typed-only turn. */
   clipRemnant?: true
   /** Files and links the message named on its first lines. */
@@ -331,6 +334,13 @@ export interface HandoffItem extends HandoffNote {
   at?: number
 }
 
+/** A finished workstream's result, posted in its Bot Chat: not something the user or the bot wrote. */
+export interface WorkResultItem extends WorkResultNote {
+  kind: 'result'
+  key: string
+  at?: number
+}
+
 /** A workstream's first message, the brief its coordinating bot wrote (the plugin's WORKER_PROMPT): not something the user typed. */
 export interface BriefItem {
   kind: 'brief'
@@ -343,6 +353,8 @@ export interface BriefItem {
   words?: string
   /** What the bot passed on after the brief (the plugin's FOLLOW_UP), drawn as its note rather than the brief. */
   followUp?: true
+  /** Another bot's answer to what this work asked it; `bot` is the one that answered. */
+  answer?: true
   at?: number
 }
 
@@ -375,6 +387,7 @@ export type TranscriptItem =
   | CronReportItem
   | ConnectorEventItem
   | HandoffItem
+  | WorkResultItem
   | BriefItem
   | DelegationItem
   | CallItem
@@ -411,6 +424,7 @@ export function cronReport(raw: string): { job: string; report: string; acted?: 
 
 const BRIEF_OPENING = "You're working on a task for "
 const BRIEF_TASK = '\n\nTask:\n'
+const MANAGED_TASK = '\n\nOriginal assignment (later direction may amend it):\n'
 /** Where the plugin's go-ahead rules begin, after the task. */
 const BRIEF_RULES = ["\nBefore a step that can't be undone", "\nHermes' approvals decide which steps"]
 const BRIEF_WORDS = "\n\nThe user's message that "
@@ -421,17 +435,25 @@ export function workstreamBrief(raw: string): { bot: string; task: string; words
   if (!text.startsWith(BRIEF_OPENING)) return null
   // The user's words are quoted last, right before the task: their own "Task:" lines stay inside the quote.
   // A quote is read only ahead of the first ordinary mark: one in the task is the task's own text.
-  const first = text.indexOf(BRIEF_TASK)
-  if (first < 0) return null
+  // Whichever mark comes first: the other one is then the task's own words.
+  const earliest = (before: string, from = 0) =>
+    [MANAGED_TASK, BRIEF_TASK]
+      .map(marker => ({ marker, at: text.indexOf(before + marker, from) }))
+      .filter(m => m.at >= 0)
+      .sort((a, b) => a.at - b.at)[0]
+  const plain = earliest('')
+  if (!plain) return null
+  const first = plain.at
   const quoted = text.indexOf(BRIEF_WORDS)
-  const afterQuote = quoted >= 0 && quoted < first ? text.indexOf('»' + BRIEF_TASK, quoted) : -1
-  const mark = afterQuote >= 0 ? afterQuote + 1 : first
+  const afterQuote = quoted >= 0 && quoted < first ? earliest('»', quoted) : undefined
+  const mark = afterQuote ? afterQuote.at + 1 : first
+  const { marker } = afterQuote ?? plain
   const head = text.slice(BRIEF_OPENING.length, mark)
   const comma = head.indexOf(', who coordinates')
   if (comma < 0) return null
   const bot = head.slice(0, comma).trim()
-  let task = text.slice(mark + BRIEF_TASK.length)
-  const rules = BRIEF_RULES.map(r => task.indexOf(r)).filter(i => i >= 0)
+  let task = text.slice(mark + marker.length)
+  const rules = [...BRIEF_RULES, '\nDirection order: current user instructions supersede', '\n\nAssignment runtime: '].map(r => task.indexOf(r)).filter(i => i >= 0)
   if (rules.length) task = task.slice(0, Math.min(...rules))
   task = task.trim()
   if (!bot || !task) return null
@@ -460,16 +482,16 @@ export function coordinatorFollowUp(raw: string): { bot: string; task: string; w
   const head = text.slice(0, end)
   if (!head.endsWith(FOLLOW_UP_HEAD)) return null
   const bot = head.slice(0, -FOLLOW_UP_HEAD.length).trim()
-  let task = text.slice(end + 1).trimEnd()
+  let task = withoutNewerRule(text.slice(end + 1)).trimEnd()
   let words: string | undefined
   // The plugin quotes the user's message last, in «»: one earlier in the text is the bot's own.
   const quoted = task.lastIndexOf(BRIEF_WORDS)
   const open = quoted >= 0 ? task.indexOf('«', quoted) : -1
   if (open >= 0 && task.endsWith('»')) {
-    words = task.slice(open + 1, -1).trim() || undefined
+    words = quotedWords(task.slice(open + 1, -1)) || undefined
     task = task.slice(0, quoted)
   }
-  task = task.trim()
+  task = withoutTracking(task).trim()
   if (!bot || !task) return null
   return words ? { bot, task, words } : { bot, task }
 }
@@ -500,11 +522,58 @@ function userRow(key: string, raw: string, at?: number, typed?: string, stored =
   if (cron) return { kind: 'cron', key, ...cron, at }
   const event = connectorEvent(raw.trim())
   if (event) return { kind: 'event', key, ...event, at }
-  const brief = workstreamBrief(raw)
-  if (brief) return { kind: 'brief', key, ...brief, at }
-  const followUp = coordinatorFollowUp(raw)
-  if (followUp) return { kind: 'brief', key, ...followUp, followUp: true, at }
   return userItem(key, raw, at, typed, stored)
+}
+
+export type CoordinatorReceipt = { row_id: number; bytes: number; kind: 'start' | 'send' | 'answer' | 'peer' }
+
+// Presentation only. Keep the user carrier intact for queue reconciliation, history and retry.
+export function attributedItem(item: TranscriptItem, rows?: CoordinatorReceipt[]): TranscriptItem {
+  const card = provenItem(item, rows ?? [])
+  // A host that proves any of its coordinator's rows is believed about the rest; other bots' answers alone say nothing of them.
+  return card !== item || rows?.some(r => r.kind === 'start' || r.kind === 'send') ? card : wordedItem(item)
+}
+
+function provenItem(item: TranscriptItem, rows: CoordinatorReceipt[]): TranscriptItem {
+  if (item.kind !== 'user' || !item.rowId || item.pending || (item.attachments?.length && item.carrier === undefined)) return item
+  const carrier = item.carrier ?? item.text
+  const matches = rows.filter(r => r.row_id === item.rowId)
+  if (matches.length !== 1 || matches[0]!.bytes !== new TextEncoder().encode(carrier).length) return item
+  const { kind } = matches[0]!
+  const brief = kind === 'start' ? workstreamBrief(carrier) : kind === 'send' ? coordinatorFollowUp(carrier) : kind === 'answer' ? askAnswer(carrier) : peerFact(carrier)
+  const mark = kind === 'start' ? {} : kind === 'answer' ? { answer: true as const } : { followUp: true as const }
+  return brief ? { kind: 'brief', key: item.key, ...brief, ...mark, at: item.at } : item
+}
+
+const worded = new WeakMap<TranscriptItem, TranscriptItem>()
+
+/** A host that proves none of its rows (a plugin before `coordinator_rows`): a brief or what its bot passed on is known by its words. The same item gives the same card, so its row isn't drawn again. */
+function wordedItem(item: TranscriptItem): TranscriptItem {
+  if (item.kind !== 'user') return item
+  const known = worded.get(item)
+  if (known) return known
+  const carrier = item.carrier ?? item.text
+  const brief = workstreamBrief(carrier)
+  const followUp = brief ? null : coordinatorFollowUp(carrier)
+  const card: TranscriptItem = brief
+    ? { kind: 'brief', key: item.key, ...brief, at: item.at }
+    : followUp
+      ? { kind: 'brief', key: item.key, ...followUp, followUp: true, at: item.at }
+      : item
+  worded.set(item, card)
+  return card
+}
+
+/** A chat's rows as drawn; the same list when none is a card. */
+export function attributedItems(items: TranscriptItem[], rows?: CoordinatorReceipt[]): TranscriptItem[] {
+  const drawn = items.map(item => attributedItem(item, rows))
+  return drawn.every((item, n) => item === items[n]) ? items : drawn
+}
+
+/** The exact words of a row Conduit may have written, when the bubble would show fewer. */
+function carrierOf(raw: string, shown: string): { carrier?: string } {
+  const text = raw.trim()
+  return text !== shown && (workstreamBrief(text) || coordinatorFollowUp(text) || askAnswer(text) || peerFact(text)) ? { carrier: text } : {}
 }
 
 const REVIEW_PREFIX = '💾 self-improvement review:'
@@ -768,6 +837,11 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         items.push({ kind: 'handoff', key, ...handoff, at })
         continue
       }
+      const result = row.display_kind === 'internal_notification' ? workResultNote(projected ?? raw, metadataOf(row.display_metadata)) : null
+      if (result) {
+        items.push({ kind: 'result', key, ...result, at })
+        continue
+      }
       const title = timelineNotice(row.display_kind, raw, row.display_metadata, projected)!
       const entries = row.display_kind === 'async_delegation_complete' && projected === null ? delegationReport(raw) : null
       items.push(entries ? { kind: 'delegation', key, title, entries, at } : { kind: 'notice', key, text: title, tone: 'info' })
@@ -777,7 +851,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
     const key = row.row_id != null ? `row-${row.row_id}` : nextKey('h')
     switch (row.role) {
       case 'user': {
-        const own = withoutCompaction(rowText(row), flaggedSummary(row))
+        const stored = withoutCompaction(rowText(row), flaggedSummary(row))
+        const own = stored !== null && row.display_kind === 'steer' ? steerWords(stored) : stored
         const meta = metadataOf(row.display_metadata)
         const asked = meta?.typed_ask
         const typed = typeof asked === 'string' && asked.trim() ? asked : undefined
@@ -787,6 +862,7 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
           const reactions = reactionsFrom(meta?.reactions)
           items.push({
             ...item,
+            ...carrierOf(own!, item.text),
             ...(row.display_kind === 'steer' ? { steer: true as const } : {}),
             // A client's own submission, or a row the gateway brought in: what lets a DM's
             // inbound rows take their writer's name and nothing else (inboundDMAuthor.ts).
@@ -1225,9 +1301,15 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
     }
     case 'user.message': {
       // Sent from another client of this chat (the phone).
-      const item = userRow(nextKey('u'), str(payload.text) ?? '', Date.now())
+      const kind = str(payload.display_kind)
+      const said = kind === 'steer' ? steerWords(str(payload.text) ?? '') : (str(payload.text) ?? '')
+      const result = kind === 'internal_notification' ? workResultNote(said, metadataOf(payload.display_metadata)) : null
+      if (result) return { ...state, items: [...seal(state.items), { kind: 'result', key: nextKey('w'), ...result, at: Date.now() }] }
+      const item = userRow(nextKey('u'), said, Date.now())
       if (!item) return state
-      const steer = item.kind === 'user' && str(payload.display_kind) === 'steer'
+      if (item.kind === 'user') Object.assign(item, carrierOf(said, item.text))
+      if (item.kind === 'user' && typeof payload.row_id === 'number' && Number.isSafeInteger(payload.row_id)) item.rowId = payload.row_id
+      const steer = item.kind === 'user' && kind === 'steer'
       return { ...state, items: [...seal(state.items), steer ? { ...item, steer: true } : item] }
     }
     case 'review.summary': {
