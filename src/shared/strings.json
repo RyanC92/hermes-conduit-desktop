@@ -21389,6 +21389,21 @@
     "zh-Hans": "没有匹配的插件",
     "zh-Hant": "沒有符合的外掛"
   },
+  "No matching shot": {
+    "de": "Keine passende Einstellung",
+    "es": "Ningún plano coincide",
+    "fr": "Aucun plan correspondant",
+    "id": "Tidak ada shot yang cocok",
+    "it": "Nessuna inquadratura corrispondente",
+    "ja": "一致するショットがありません",
+    "ko": "일치하는 샷 없음",
+    "pl": "Brak pasującego ujęcia",
+    "pt-BR": "Nenhum plano correspondente",
+    "ru": "Нет соответствующего кадра",
+    "tr": "Eşleşen çekim yok",
+    "zh-Hans": "没有匹配的镜头",
+    "zh-Hant": "沒有相符的鏡頭"
+  },
   "No matching skills": {
     "de": "Keine passenden Skills",
     "es": "No hay habilidades que coincidan",
@@ -71849,6 +71864,21 @@
     "zh-Hans": "这部影片的文件夹是空的。",
     "zh-Hant": "這部影片的資料夾是空的。"
   },
+  "The film changed on this computer during the move. Try again in a moment.": {
+    "de": "Der Film hat sich während des Verschiebens auf diesem Computer geändert. Versuch es gleich noch einmal.",
+    "es": "La película cambió en este equipo durante el traslado. Vuelve a intentarlo en un momento.",
+    "fr": "Le film a changé sur cet ordinateur pendant le déplacement. Réessaie dans un instant.",
+    "id": "Film berubah di komputer ini selama pemindahan. Coba lagi sebentar lagi.",
+    "it": "Il film è cambiato su questo computer durante lo spostamento. Riprova tra un momento.",
+    "ja": "移動中にこのコンピュータ上の映画が変更されました。少し待ってからもう一度試してください。",
+    "ko": "이동 중에 이 컴퓨터에서 영화가 변경됐어요. 잠시 후 다시 시도해 주세요.",
+    "pl": "Podczas przenoszenia film na tym komputerze uległ zmianie. Spróbuj ponownie za chwilę.",
+    "pt-BR": "O filme mudou neste computador durante a transferência. Tente novamente em instantes.",
+    "ru": "Во время перемещения фильм на этом компьютере изменился. Повторите попытку чуть позже.",
+    "tr": "Taşıma sırasında bu bilgisayardaki film değişti. Birazdan yeniden dene.",
+    "zh-Hans": "移动过程中，这台电脑上的影片发生了变化。请稍后重试。",
+    "zh-Hant": "移動過程中，這部電腦上的影片已變更。請稍後再試。"
+  },
   "Your Hermes host asked for a file that isn’t in this film.": {
     "de": "Dein Hermes-Host hat nach einer Datei gefragt, die nicht zu diesem Film gehört.",
     "es": "Tu host de Hermes pidió un archivo que no está en esta película.",
@@ -71983,6 +72013,21 @@
     "tr": "Bu dosya {size} boyutundan büyük.",
     "zh-Hans": "该文件超过 {size}。",
     "zh-Hant": "該檔案超過 {size}。"
+  },
+  "The copy is in {folder}. Studio couldn’t confirm whether your Hermes host released the film. Check before trying again.": {
+    "de": "Die Kopie liegt in {folder}. Studio konnte nicht bestätigen, ob dein Hermes-Host den Film freigegeben hat. Prüfe das vor einem erneuten Versuch.",
+    "es": "La copia está en {folder}. Studio no pudo confirmar si tu host de Hermes liberó la película. Compruébalo antes de volver a intentarlo.",
+    "fr": "La copie se trouve dans {folder}. Studio n’a pas pu confirmer si ton hôte Hermes avait libéré le film. Vérifie avant de réessayer.",
+    "id": "Salinan ada di {folder}. Studio tidak dapat memastikan apakah host Hermes kamu sudah melepas film ini. Periksa sebelum mencoba lagi.",
+    "it": "La copia si trova in {folder}. Studio non ha potuto confermare se il tuo host Hermes ha rilasciato il film. Verifica prima di riprovare.",
+    "ja": "コピーは {folder} にあります。Hermes ホストが映画の管理を終了したかどうかを Studio で確認できませんでした。再試行する前に確認してください。",
+    "ko": "사본은 {folder}에 있습니다. Hermes 호스트가 영화 관리를 종료했는지 Studio에서 확인할 수 없습니다. 다시 시도하기 전에 확인하세요.",
+    "pl": "Kopia znajduje się w folderze {folder}. Studio nie mogło potwierdzić, czy host Hermes zwolnił film. Sprawdź to przed ponowną próbą.",
+    "pt-BR": "A cópia está em {folder}. O Studio não conseguiu confirmar se o host do Hermes liberou o filme. Verifique antes de tentar novamente.",
+    "ru": "Копия находится в папке {folder}. Studio не удалось подтвердить, что хост Hermes освободил фильм. Проверьте это перед повторной попыткой.",
+    "tr": "Kopya {folder} klasöründe. Studio, Hermes sunucunuzun filmi serbest bırakıp bırakmadığını doğrulayamadı. Yeniden denemeden önce kontrol edin.",
+    "zh-Hans": "副本位于 {folder}。Studio 无法确认 Hermes 主机是否已移交影片。请先检查，再重试。",
+    "zh-Hant": "副本位於 {folder}。Studio 無法確認 Hermes 主機是否已移交影片。請先檢查，再重試。"
   },
   "The film changed on your Hermes host while it was coming here. Try again in a moment.": {
     "de": "Der Film hat sich auf deinem Hermes-Host geändert, während er hierher kam. Versuch es gleich noch einmal.",

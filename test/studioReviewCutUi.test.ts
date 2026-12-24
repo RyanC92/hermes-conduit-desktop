@@ -183,3 +183,93 @@ it('fits the initial film to its actual dimensions after StrictMode replays moun
   const box = div.querySelector<HTMLElement>('.film-box')!
   expect(parseFloat(box.style.width) / parseFloat(box.style.height)).toBeCloseTo(720 / 1280)
 })
+
+const cutNotes = async () => {
+  await draw()
+  click(tab('Cut'))
+  await tick()
+  ready()
+  const pending: { request: Record<string, unknown>; reply: (result: { error?: string }) => void }[] = []
+  const bridge = (window as unknown as { studio: { act: (id: string, a: Record<string, unknown>) => Promise<{ error?: string }> } }).studio
+  const original = bridge.act
+  bridge.act = (id, a) => a.op === 'change' ? new Promise(reply => pending.push({ request: a, reply })) : original(id, a)
+  const input = () => div.querySelector<HTMLInputElement>('.compose input')
+  const add = () => [...div.querySelectorAll<HTMLButtonElement>('.compose button')].find(b => b.textContent === 'Add')!
+  const label = () => div.querySelector('.compose .what')?.textContent
+  const write = (words: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), words)
+    input()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const seek = (frame: number) => act(() => {
+    video().currentTime = frame / 24
+    video().dispatchEvent(new Event('timeupdate'))
+  })
+  seek(6)
+  click(div.querySelector<HTMLButtonElement>('button[title="n"]')!)
+  write('first')
+  return { pending, input, add, label, write, seek }
+}
+
+it.each(['success', 'failure'])('keeps the draft through a late Cut note %s on a different frame, even with identical words', async outcome => {
+  const { pending, input, add, label, seek } = await cutNotes()
+  click(add())
+  expect(pending[0].request).toMatchObject({ where: 'cut', cut: 'working', cutKey: 'working', frame: 6, text: 'first' })
+  seek(24)
+  expect(label()).toContain('frame 24')
+  await act(async () => pending[0].reply(outcome === 'success' ? {} : { error: 'old failure' }))
+  expect(input()?.value).toBe('first')
+  // the draft stays as it is, but a note that wasn't sent says so
+  expect(label()).toContain(outcome === 'success' ? 'frame 24' : 'old failure')
+  click(add())
+  expect(pending[1].request).toMatchObject({ frame: 24, text: 'first' })
+  await act(async () => pending[1].reply({}))
+  expect(input()).toBeNull()
+})
+
+it('keeps an edited Cut note after a late success on the same frame', async () => {
+  const { pending, input, add, write } = await cutNotes()
+  click(add())
+  write('newer')
+  await act(async () => pending[0].reply({}))
+  expect(input()?.value).toBe('newer')
+  expect(add().disabled).toBe(false)
+})
+
+it('submits a Cut note once on rapid Add and Enter and allows a retry on the same target', async () => {
+  const { pending, input, add, label } = await cutNotes()
+  act(() => {
+    add().click()
+    input()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  expect(pending).toHaveLength(1)
+  expect(add().disabled).toBe(true)
+  await act(async () => pending[0].reply({ error: 'try again' }))
+  expect(label()).toBe('try again')
+  expect(input()?.value).toBe('first')
+  click(add())
+  expect(pending).toHaveLength(2)
+  expect(pending[1].request).toEqual(pending[0].request)
+  await act(async () => pending[1].reply({}))
+  expect(input()).toBeNull()
+})
+
+it('protects a Cut note after a seek away and back before the reply', async () => {
+  const { pending, input, add, seek } = await cutNotes()
+  click(add())
+  seek(24)
+  seek(6)
+  await act(async () => pending[0].reply({}))
+  expect(input()?.value).toBe('first')
+})
+
+it.each(['before', 'after'])('checks the Cut note playhead when timeupdate trails a seek %s Add', async timing => {
+  const { pending, input, add, seek } = await cutNotes()
+  if (timing === 'before') video().currentTime = 1
+  click(add())
+  expect(pending[0].request.frame).toBe(timing === 'before' ? 24 : 6)
+  if (timing === 'before') seek(24)
+  else video().currentTime = 1
+  await act(async () => pending[0].reply({}))
+  if (timing === 'before') expect(input()).toBeNull()
+  else expect(input()?.value).toBe('first')
+})

@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
-import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   PAGE_STARTERS,
@@ -72,6 +72,7 @@ import {
   type Segment,
   type Render,
   slotVersion,
+  type ShelfApproval,
   type ShelfItem,
   type Need,
   EDITORIAL_ROLES,
@@ -99,6 +100,7 @@ import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, conformVideo, contactSheet, decodeMono, drawOver, encoderChanged, fallBackToCpu, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, videoEncoder, type Mix, type SoundClip, type Tools } from './media'
+import { cutDestination, saveCutCopy } from './saveCutCopy'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
 /** The most of a file the beat finder reads at once (seconds): a song whole, a long clip in stretches. */
@@ -2648,7 +2650,11 @@ export class Production extends EventEmitter {
    * Cut is. A shot whose files changed since the Cut was made can't be made again as it was: it comes from its
    * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
-  async exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+  exportCut(kind: 'working' | 'approved', dest: string, key?: string): Promise<ExportState> {
+    return this.exportAttempt(kind, dest, key)
+  }
+
+  private async exportAttempt(kind: 'working' | 'approved', dest: string, key?: string, destination?: ReturnType<typeof cutDestination>): Promise<ExportState> {
     // one at a time: a second never takes the place of the one under way
     if (this.exportBusy()) throw new Error(t('An export is already under way.'))
     const failed = (error: string) => {
@@ -2666,21 +2672,26 @@ export class Production extends EventEmitter {
     const cut = this.exportSelection(kind, key)!
     const fps = cut.fps ?? STUDIO_FPS
     const out = this.cutShots(cut, key !== undefined)!
-    const dir = join(this.data, 'export')
+    const root = join(this.data, 'export')
+    let dir: string | undefined
     // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
-    const rel = relative(fold(dir), fold(resolve(dest)))
+    const rel = relative(fold(root), fold(resolve(dest)))
     if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
     const state: ExportState = (this.exporting = { cut: kind, attempt: ++this.exportTries, progress: 0 })
     this.exportStop = false
-    const stopped = () => this.exportStop || this.closed
+    const stopped = () => this.exportStop || this.closed || this.exporting !== state
     const fromPreview: string[] = []
     let retryEncoding = false
     this.push()
     try {
-      // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
-      rmSync(dir, { recursive: true, force: true })
-      mkdirSync(join(dir, 'renders'), { recursive: true })
+      // An automatic encoder retry still belongs to the original Save dialog.
+      destination ??= cutDestination(dest)
+      // A film can reopen while the previous export winds down. Each attempt owns only its own files.
+      mkdirSync(root, { recursive: true })
+      if (!lstatSync(root).isDirectory()) throw new Error('Studio needs an export folder.')
+      dir = mkdtempSync(join(root, 'run-'))
+      mkdirSync(join(dir, 'renders'))
       // Verify before spending time on full-size shots. Keep watching the same source generations through the mix.
       const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
       const mix = cut.mix ?? this.mixOf(this.plan(), out)
@@ -2728,15 +2739,16 @@ export class Production extends EventEmitter {
       await checkSources()
       const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix, undefined, enc)
       if (stopped()) throw new Error('stopped')
-      if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
-      await checkSources()
-      copyFileSync(a.file, dest)
+      await saveCutCopy(a.file, destination, async () => {
+        await checkSources()
+        if (key !== undefined && (!cut.file || !existsSync(cut.file))) throw unavailable()
+      }, stopped)
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
     } catch (e) {
       const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
-      if (!this.exportStop) this.log(`Export failed: ${why}`)
+      if (this.exporting === state && !this.exportStop) this.log(`Export failed: ${why}`)
       // a hardware encode that failed gets one more run on CPU, with Studio's status line saying why
       // only a run that used the hardware encoder is the hardware encoder's fault: a CPU run that failed says so,
       // and an error that named no encoder (a source, layer or concat FFmpeg could not read) is not blamed on it
@@ -2753,11 +2765,17 @@ export class Production extends EventEmitter {
     } finally {
       // whichever way it ended, it isn't stopping any more
       delete state.stopping
-      this.exportStop = false
-      rmSync(dir, { recursive: true, force: true })
-      this.push()
+      if (dir) {
+        // A busy scratch file cannot turn a completed save into a failure or prevent an encoder retry.
+        try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+        try { rmdirSync(root) } catch { /* another attempt may still be using it */ }
+      }
+      if (this.exporting === state) {
+        this.exportStop = false
+        this.push()
+      }
     }
-    return retryEncoding ? this.exportCut(kind, dest, key) : state
+    return retryEncoding ? this.exportAttempt(kind, dest, key, destination) : state
   }
 
   private exportBusy(): boolean {
@@ -3902,9 +3920,15 @@ export class Production extends EventEmitter {
 
   // ---- shelf
 
-  approveAsset(id: string): void {
-    const e = this.s.shelf.find(x => x.id === id)
-    if (!e) return
+  approveAsset(id: string, slot?: string, version?: number): void {
+    // Older callers name only the file ID. The Shelf names the exact version, even
+    // when the same file also appears in another slot.
+    const byId = slot === undefined && version === undefined
+    const e = this.s.shelf.find(x => x.id === id && (byId || (x.slot === slot && x.version === version && x.bytes > 0)))
+    if (e) this.approveVersion(e)
+  }
+
+  private approveVersion(e: ShelfItem): void {
     // one approved version a slot: what an agent said about another one no longer stands either
     for (const x of this.s.shelf) if (x.slot === e.slot) Object.assign(x, { approved: false, saidApproved: false })
     Object.assign(e, { approved: true, declined: false, saidApproved: false, decided: this.now() })
@@ -3912,13 +3936,24 @@ export class Production extends EventEmitter {
     this.push()
   }
 
-  /** Every version an agent said was approved in its chat, approved here at once: the person confirms what they already said. */
-  confirmSaid(): number {
-    // a slot has one approved version: the newest one said approved
-    const said = new Map<string, ShelfItem>()
-    for (const e of this.s.shelf) if (e.saidApproved && !e.approved && !e.declined && (said.get(e.slot)?.version ?? 0) < e.version) said.set(e.slot, e)
-    for (const e of said.values()) this.approveAsset(e.id)
-    return said.size
+  /** Confirm only the version on each submitted card. Check the whole batch before changing any slot. */
+  confirmSaid(targets: ShelfApproval[]): number {
+    if (!Array.isArray(targets) || !targets.length) return 0
+    const slots = new Map<string, ShelfItem[]>()
+    for (const e of this.s.shelf) {
+      if (!slots.has(e.slot)) slots.set(e.slot, [])
+      slots.get(e.slot)!.push(e)
+    }
+    const batch: ShelfItem[] = []
+    for (const target of targets) {
+      const e = slotVersion(slots.get(target?.slot) ?? [])
+      if (!e || e.id !== target.id || e.version !== target.version || !e.saidApproved || e.approved || e.declined || !e.bytes) return 0
+      batch.push(e)
+      slots.delete(e.slot)
+    }
+    // IDs derive from file content. The same bytes can appear in more than one slot.
+    for (const e of batch) this.approveVersion(e)
+    return batch.length
   }
 
   /**

@@ -9,7 +9,6 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
-import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
@@ -31,6 +30,7 @@ import { sizeWords } from './hermes'
 import { Films } from './films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
 import { requestCutExport } from './exportSelection'
+import { saveCutCopy } from './saveCutCopy'
 import { LooksCache, type HostLooks } from './looks'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
@@ -522,7 +522,7 @@ async function act(id: string, a: Act): Promise<unknown> {
         filters: [{ name: t('Video'), extensions: ['mp4'] }]
       })
       if (r.canceled || !r.filePath) return null
-      await copyFile(from, r.filePath)
+      await saveCutCopy(from, r.filePath)
       return { saved: r.filePath }
     }
     case 'add-clips': {
@@ -585,7 +585,7 @@ async function hostAct(hosted: HostFilms, id: string, a: Act): Promise<unknown> 
         filters: [{ name: t('Video'), extensions: ['mp4'] }]
       })
       if (r.canceled || !r.filePath) return null
-      await copyFile(from, r.filePath)
+      await saveCutCopy(from, r.filePath)
       return { saved: r.filePath }
     }
     case 'add-own': {

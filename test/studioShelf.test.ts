@@ -98,13 +98,110 @@ describe('the Shelf, drawn', () => {
     ])
     expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
     await act(async () => button('Confirm all 1').click())
-    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said' })
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said', targets: [{ id: 'card', slot: 'Card', version: 1 }] })
     // two said versions of one slot are one approval
     draw(view([...shelf, item({ id: 'card0', slot: 'Card', version: 0, saidApproved: true, created: 5 })]))
     expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
     draw(view(shelf))
     act(() => button('Approved', element.querySelector('.shelf-filter')!).click())
     expect(cards()).toEqual([['Sky', 'Approved']])
+  })
+
+  it('never offers a hidden chat approval when a filter is empty or excludes that card', () => {
+    draw(view(shelf))
+    act(() => button('Approved', element.querySelector('.shelf-filter')!).click())
+    expect(element.querySelector('.said-banner')).toBeNull()
+    draw(view([shelf[2]]))
+    expect(cards()).toEqual([])
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+  })
+
+  it('closes a review that leaves Waiting without replacing the action under the pointer', () => {
+    const second = item({ id: 'sea', slot: 'Sea', version: 1 })
+    draw(view([shelf[2], second]))
+    act(() => button('Waiting', element.querySelector('.shelf-filter')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Card')
+    draw(view([{ ...shelf[2], approved: true }, second]))
+    expect(cards()).toEqual([['Sea', 'Waiting for you']])
+    expect(element.querySelector('.review')).toBeNull()
+    act(() => button('Sea', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Sea')
+    draw(view([]))
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+  })
+
+  it('confirms only the versions shown on eligible cards', async () => {
+    const newer = item({ id: 'look2', slot: 'Look', version: 2 })
+    const older = item({ id: 'look1', slot: 'Look', version: 1, saidApproved: true })
+    const source = item({ id: 'plate', slot: 'Plate', version: 1, role: 'source', saidApproved: true })
+    draw(view([newer, older, source, shelf[2]]))
+    act(() => button('Waiting', element.querySelector('.shelf-filter')!).click())
+    expect(cards().map(row => row[0])).toEqual(['Card', 'Look'])
+    await act(async () => button('Confirm all 1').click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said', targets: [{ id: 'card', slot: 'Card', version: 1 }] })
+  })
+
+  it('keeps an explicit version through reordering and excludes a different version from Confirm all', () => {
+    const newer = item({ id: 'card2', slot: 'Card', version: 2, saidApproved: true })
+    draw(view([shelf[2]]))
+    draw(view([newer, shelf[2]]))
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v1')
+    expect(element.querySelector('.said-banner')).toBeNull()
+    act(() => button('Card', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('v2')
+    expect(element.querySelector('.said-banner')).not.toBeNull()
+    draw(view([shelf[2]]))
+    expect(element.querySelector('.review')).toBeNull()
+  })
+
+  it('approves the selected local card when another slot uses the same file', async () => {
+    const sky = item({ id: 'same', slot: 'Sky', version: 3 })
+    const sea = item({ id: 'same', slot: 'Sea', version: 1 })
+    draw(view([sky, sea]))
+    act(() => button('Sea', element.querySelector('.shelf-cards')!).click())
+    await act(async () => button('Approve', element.querySelector('.review-actions')!).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'approve-asset', id: 'same', slot: 'Sea', version: 1 })
+    draw({ ...view([sky, sea]), home: { host: 'fixture', name: 'Fixture' } })
+    expect(button('Approve', element.querySelector('.review-actions')!).disabled).toBe(true)
+  })
+
+  it('keeps a Room jump to a specific version ahead of the initial default card', async () => {
+    draw(view(shelf), { id: 'sky2', seq: 1 })
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Sky')
+    await act(async () => button('Approve', element.querySelector('.review-actions')!).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'approve-asset', id: 'sky2', slot: 'Sky', version: 2 })
+  })
+
+  it('does not offer a substitute approval for a missing or ambiguous Room jump', () => {
+    draw(view(shelf), { id: 'gone', seq: 1 })
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+    draw(view([...shelf, { ...shelf[2], slot: 'Other' }]), { id: 'card', seq: 2 })
+    expect(element.querySelector('.review, .said-banner')).toBeNull()
+    act(() => button('Card', element.querySelector('.shelf-cards')!).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('Card')
+  })
+
+  it('blocks an empty or unaddressable version in both approval controls', () => {
+    for (const missing of [{ bytes: 0 }, { file: '' }]) {
+      draw(view([{ ...shelf[2], ...missing }]))
+      expect(element.querySelector('.said-banner')).toBeNull()
+      expect(button('Confirm approval').disabled).toBe(true)
+    }
+  })
+
+  it('keeps a delayed confirmation response with its original visible cards', async () => {
+    let finish!: (r: { ok: number }) => void
+    act$.mockImplementationOnce(() => new Promise(r => { finish = r }))
+    draw(view([shelf[2]]))
+    act(() => button('Confirm all 1').click())
+    expect(button('Confirm all 1').disabled).toBe(true)
+    act(() => button('Confirm all 1').click())
+    expect(act$).toHaveBeenCalledTimes(1)
+    draw(view([item({ id: 'sea', slot: 'Sea', version: 1, saidApproved: true })]))
+    await act(async () => finish({ ok: 0 }))
+    expect(element.querySelector('.said-banner .stale')).toBeNull()
+    expect(button('Confirm all 1').disabled).toBe(false)
+    expect(act$).toHaveBeenCalledTimes(1)
   })
 
   it('draws a clip’s card as Studio’s still of it, never a player, and keeps the clip shown when an agent puts up a newer one', () => {
@@ -426,6 +523,66 @@ describe('the Shelf, drawn', () => {
     ready()
     expect([...element.querySelectorAll('.review .ask .mark-list .mark-num')].map(x => x.textContent)).toEqual(['1', '2'])
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
+  })
+
+  it.each(['draft', 'sent', 'pending', 'failed', 'success', 'removed', 'returned'])('keeps a late Shelf reply with its own send (%s)', async next => {
+    const hero = item({ id: 'hero', slot: 'Hero', version: 1, created: 2 })
+    const sky = item({ id: 'sky', slot: 'Sky', version: 1, created: 1 })
+    const v = view([hero, sky])
+    const pick = (slot: string) => act(() => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!.click())
+    const editor = () => element.querySelector<HTMLTextAreaElement>('.review .ask textarea')
+    const write = (text: string) => {
+      act(() => button('Ask for changes').click())
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), text)
+        editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    const send = () => {
+      let reply!: (r: Record<string, unknown>) => void
+      act$.mockImplementationOnce(() => new Promise(r => (reply = r)))
+      act(() => button('Send to').click())
+      return async (result: Record<string, unknown>) => act(async () => reply(result))
+    }
+    draw(v)
+    pick('Hero')
+    write('original')
+    const first = send()
+    pick('Sky')
+    if (next === 'removed') {
+      draw(view([sky]))
+      await first({ error: 'old failure' })
+      expect(drafts.current.has(hero.id)).toBe(false)
+      return
+    }
+    pick('Hero')
+    expect(editor()).toBeNull()
+    if (next === 'returned') {
+      await first({ error: 'old failure' })
+      expect(editor()?.value).toBe('original')
+      expect(element.querySelector('.review .ask .stale')?.textContent).toBe('old failure')
+      return
+    }
+    write('newer')
+    const second = next === 'draft' || next === 'success' ? null : send()
+    if (next === 'sent') await second!({ ok: {} })
+    if (next === 'failed') await second!({ error: 'new failure' })
+    await first(next === 'success' ? { ok: {} } : { error: 'old failure' })
+    pick('Sky')
+    pick('Hero')
+    if (next === 'pending') {
+      expect(editor()).toBeNull()
+      await second!({ error: 'new failure' })
+    }
+    if (next === 'pending' || next === 'failed') {
+      expect(element.querySelector('.review .ask .stale')?.textContent).toBe('new failure')
+    } else {
+      expect(element.querySelector('.review .ask .stale')).toBeNull()
+    }
+    expect(editor()?.value).toBe(next === 'sent' ? undefined : 'newer')
+    expect(act$.mock.calls.map(([film, a]) => [film, a.asset, a.text])).toEqual(
+      (second ? ['original', 'newer'] : ['original']).map(text => ['p1', hero.id, text])
+    )
   })
 
   it('never brings back a note already sent when another version was picked while it went', async () => {

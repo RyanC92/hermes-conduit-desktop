@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { moveRecords } from '../src/main/studio/move'
 import { DATA_DIR, Production } from '../src/main/studio/production'
+import { saveCutCopy } from '../src/main/studio/saveCutCopy'
 import { requestCutExport } from '../src/main/studio/exportSelection'
 import type { ExportState } from '../src/shared/studio'
 
@@ -55,6 +56,64 @@ function openFilm(folder: string) {
 const longer = (p: Production) => p.setPlanFrom({ edit: [{ id: 'clip', out_s: 2 }] }, { files: true, by: 'tester' })
 
 describe.skipIf(!ff)('exports the displayed Cut identity', () => {
+  it.each(['preview save', 'external edit'])('keeps a newer %s made while the full-size shot is rendering', async change => {
+    await fixture(async (p, folder) => {
+      const shown = await cutOfFrames(p, 24)
+      const dest = join(folder, 'destination.mp4')
+      if (change === 'external edit') cpSync(join(folder, 'clip.mp4'), dest)
+      const internal = p as unknown as { fullShot: () => Promise<boolean> }
+      const fullShot = internal.fullShot
+      const newer = readFileSync(shown.file!)
+      internal.fullShot = async () => {
+        if (change === 'preview save') await saveCutCopy(shown.file!, dest)
+        else writeFileSync(dest, newer)
+        return false
+      }
+      const older = await p.exportCut('working', dest, shown.key)
+      internal.fullShot = fullShot
+      expect(older.error).toMatch(/destination changed/)
+      expect(older.done).toBeFalsy()
+      expect(readFileSync(dest).equals(newer)).toBe(true)
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ done: true, file: dest })
+      expect(frames(dest)).toBe(24)
+    })
+  }, 45_000)
+
+  it('honours Stop while the last sound check is pending and allows a new export', async () => {
+    await fixture(async (p, folder) => {
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=1', join(folder, 'song.wav')])
+      p.setPlanFrom({ music: 'song.wav' }, { files: true, by: 'tester' })
+      const shown = await cutWithMusic(p)
+      const dest = join(folder, 'existing.mp4')
+      cpSync(join(folder, 'clip.mp4'), dest)
+      const original = readFileSync(dest)
+      const neighbor = join(p.data, 'export', 'run-neighbor', 'other.mp4')
+      cpSync(dest, neighbor)
+      const internal = p as unknown as { audioIdentity: (...args: unknown[]) => Promise<{ status: () => Promise<string> }> }
+      const identify = internal.audioIdentity.bind(p)
+      let checks = 0
+      internal.audioIdentity = async (...args) => {
+        const audio = await identify(...args)
+        const status = audio.status
+        audio.status = async () => {
+          const result = await status()
+          if (++checks === 2) p.cancelExport()
+          return result
+        }
+        return audio
+      }
+      const stopped = await p.exportCut('working', dest, shown.key)
+      expect(checks).toBe(2)
+      expect(existsSync(neighbor)).toBe(true)
+      expect.soft(stopped).toMatchObject({ error: 'Stopped' })
+      expect.soft(stopped.done).toBeFalsy()
+      expect.soft(readFileSync(dest).equals(original)).toBe(true)
+      expect(await p.exportCut('working', dest, shown.key)).toMatchObject({ done: true, file: dest })
+      expect(frames(dest)).toBe(24)
+      expect(readFileSync(neighbor).equals(original)).toBe(true)
+    })
+  }, 45_000)
+
   it('renders the held earlier Working Cut, not the latest hidden behind Load', async () => {
     await fixture(async (p, folder) => {
       const shown = await cutOfFrames(p, 24)
@@ -68,6 +127,18 @@ describe.skipIf(!ff)('exports the displayed Cut identity', () => {
       expect(await exportCut('working', dest, shown.key)).toMatchObject({ done: true })
       expect(frames(dest)).toBe(24)
       expect(p.view('', null).cuts.working?.key).toBe(newest.key)
+    })
+  }, 45_000)
+
+  it('keeps the render identity when a clip in-point is trimmed and restored', async () => {
+    await fixture(async p => {
+      const old = await cutOfFrames(p, 24)
+      p.setPlanFrom({ edit: [{ id: 'clip', in_s: 0.5 }] }, { files: true, by: 'tester' })
+      const trimmed = await cutOfFrames(p, 12)
+      expect(trimmed.key).not.toBe(old.key)
+      expect(trimmed.items[0]).toMatchObject({ hash: old.items[0].hash, version: old.items[0].version, in: 12, out: 24 })
+      p.setPlanFrom({ edit: [{ id: 'clip', in_s: null }] }, { files: true, by: 'tester' })
+      expect((await cutOfFrames(p, 24)).items[0]).toEqual(old.items[0])
     })
   }, 45_000)
 

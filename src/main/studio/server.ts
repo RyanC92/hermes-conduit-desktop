@@ -398,7 +398,7 @@ export const STUDIO_TOOLS = [
       type: 'object',
       properties: {
         source: { type: 'string', description: 'the source as studio_sources names it (its file, or a shelf slot)' },
-        segments: { type: 'array', items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, text: { type: 'string' }, speaker: { type: 'string' } }, required: ['start', 'end', 'text'] } }
+        segments: { type: 'array', minItems: 1, items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, text: { type: 'string' }, speaker: { type: 'string' } }, required: ['start', 'end', 'text'] } }
       },
       required: ['source']
     }

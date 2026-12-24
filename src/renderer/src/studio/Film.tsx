@@ -5,7 +5,7 @@
  * swaps in under the person: it waits behind "Show it", which keeps their place by shot.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { STUDIO_FPS, cutFileUrl, itemAt, liveAgent, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, clipFrame, cutFileUrl, itemAt, liveAgent, type ChangeKind, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Compose } from './Compose'
@@ -70,7 +70,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
   useEffect(() => {
     const el = video.current
     if (!el || !src) return
-    const keep = goTo.current ?? Math.round(el.currentTime * fps)
+    const keep = goTo.current ?? clipFrame(el.currentTime, fps)
     const playOn = !el.paused
     goTo.current = null
     // StrictMode replays setup after cleanup. Reattach the listener without reloading the video.
@@ -91,7 +91,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src])
 
-  const fr = () => Math.round((video.current?.currentTime ?? 0) * fps + 1e-3)
+  const fr = () => clipFrame(video.current?.currentTime ?? 0, fps, total / fps)
   const seekTo = (f: number) => {
     const n = Math.max(0, Math.min(total - 1, f))
     if (video.current) video.current.currentTime = n / fps + 0.001
