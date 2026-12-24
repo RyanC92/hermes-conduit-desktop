@@ -41,8 +41,10 @@ const electron = vi.hoisted(() => {
     setTitle = vi.fn((title: string) => {
       this.titles.push(title)
     })
-    on = (name: string, listener: () => void) => {
-      if (name === 'closed') this.closed = listener
+    onTopChanged?: (event: unknown, on: boolean) => void
+    on = (name: string, listener: (...args: never[]) => void) => {
+      if (name === 'closed') this.closed = listener as () => void
+      if (name === 'always-on-top-changed') this.onTopChanged = listener as (event: unknown, on: boolean) => void
     }
     isDestroyed = () => this.destroyed
     destroy = () => {
@@ -81,7 +83,7 @@ const electron = vi.hoisted(() => {
 })
 vi.mock('electron', () => electron.api)
 
-import { PetWindows } from '../src/main/petWindows'
+import { PetWindows, keepOnTop } from '../src/main/petWindows'
 
 const host = 'https://hermes-a.example'
 
@@ -165,6 +167,29 @@ describe('a popped-out pet’s main-process window', () => {
     const window = electron.windows[0]!
     expect(window.titles).toEqual(['Hermes A’s pet', 'Hermes B’s pet'])
     expect(window.webContents.sent.at(-1)).toEqual({ channel: IPC.petWindowState, args: [second] })
+  })
+
+  it('keeps a pet out over other windows: again once shown, and again when something takes it off the top', () => {
+    const petWindows = make()
+    petWindows.set([{ profile: 'default', botTitle: 'Hermes', host, activity: {}, needs: 0, roams: true }])
+    const window = electron.windows[0]!
+    expect(window.setAlwaysOnTop).toHaveBeenCalledTimes(1)
+    petWindows.size(window.webContents as never, { width: 80, height: 90 })
+    expect(window.setAlwaysOnTop).toHaveBeenCalledTimes(2)
+    window.onTopChanged?.({}, false)
+    expect(window.setAlwaysOnTop).toHaveBeenCalledTimes(3)
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, expect.any(String))
+    // Put back on top: nothing more to do.
+    window.onTopChanged?.({}, true)
+    expect(window.setAlwaysOnTop).toHaveBeenCalledTimes(3)
+  })
+
+  it('puts a pet out in the screen-saver band on Windows, over other apps’ always-on-top windows', () => {
+    const window = { setAlwaysOnTop: vi.fn() }
+    keepOnTop(window as never, 'win32')
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver')
+    keepOnTop(window as never, 'darwin')
+    expect(window.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating')
   })
 
   it('hides a petless window for a host switch and anchors the next pet where it stood, not at its saved place', () => {

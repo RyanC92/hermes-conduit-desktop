@@ -76,6 +76,14 @@ export interface PetWindowsDeps {
 /** Where each pet stood; `still`: it was put there, off the floor, so it doesn't stroll. */
 type Places = Record<string, { x: number; y: number; still?: true }>
 
+/**
+ * A pet out stays over every other window. On Windows the screen-saver level keeps it over other apps' always-on-top
+ * windows and the taskbar too ('floating' is only the lowest always-on-top band there); elsewhere, floating.
+ */
+export function keepOnTop(window: Pick<BrowserWindow, 'setAlwaysOnTop'>, platform: NodeJS.Platform = process.platform): void {
+  window.setAlwaysOnTop(true, platform === 'win32' ? 'screen-saver' : 'floating')
+}
+
 export class PetWindows {
   private shown = new Map<string, Shown>()
   private places: Places
@@ -177,6 +185,9 @@ export class PetWindows {
     if (!shown.visible) {
       shown.visible = true
       window.showInactive()
+      // Shown without being made the active window: Windows can leave it under the window in front, so it's put on
+      // top again once it shows.
+      keepOnTop(window)
     }
     this.strollOn()
   }
@@ -393,7 +404,11 @@ export class PetWindows {
         nodeIntegration: false
       }
     })
-    window.setAlwaysOnTop(true, 'floating')
+    keepOnTop(window)
+    // Something else took it off the top (another app's own always-on-top window, a full-screen app): it goes back.
+    window.on('always-on-top-changed', (_event, on) => {
+      if (!on && !window.isDestroyed()) keepOnTop(window)
+    })
     if (process.platform === 'darwin') window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     confineNavigation(window.webContents)
     // Closed by the system (a session end): forgotten here, and the next list from the main window's page opens it again.
