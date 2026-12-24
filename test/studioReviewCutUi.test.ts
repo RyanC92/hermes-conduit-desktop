@@ -273,3 +273,12 @@ it.each(['before', 'after'])('checks the Cut note playhead when timeupdate trail
   if (timing === 'before') expect(input()).toBeNull()
   else expect(input()?.value).toBe('first')
 })
+
+it('says a Cut note whose send never got an answer was not sent, and keeps its words', async () => {
+  const { pending, input, add, label } = await cutNotes()
+  click(add())
+  await act(async () => pending[0].reply(Promise.reject(new Error('Disconnected')) as never))
+  expect(label()).toBe('Disconnected')
+  expect(input()?.value).toBe('first')
+  expect(add().disabled).toBe(false)
+})
