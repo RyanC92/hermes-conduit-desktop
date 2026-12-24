@@ -422,6 +422,7 @@ export function LivePageFull({
   first = null,
   card = false,
   data: given,
+  again = 0,
   onClose,
   onAll
 }: {
@@ -433,6 +434,8 @@ export function LivePageFull({
   card?: boolean
   /** A reply's card's data, so the card shows what the page saves here. */
   data?: PageData
+  /** A changed count reads the page and its card again (a newer card version written while this is open). */
+  again?: number
   onClose: () => void
   onAll?: () => void
 }) {
@@ -443,11 +446,12 @@ export function LivePageFull({
   // card shows it (the phone's rule); picking a version in the menu ends that.
   const [named, setNamed] = useState(first !== null)
   const [reads, setReads] = useState(0)
+  const readCount = reads + again
   const [meta, setMeta] = useState<PageMeta | null>(null)
   const [metaFailed, setMetaFailed] = useState(false)
   const isCard = meta?.card ?? card
-  const kept = useKeptCard(store, id, version, reads, data, isCard)
-  const loaded = usePageAddress(store, id, version, reads, data, isCard)
+  const kept = useKeptCard(store, id, version, readCount, data, isCard)
+  const loaded = usePageAddress(store, id, version, readCount, data, isCard)
   useEffect(() => {
     let live = true
     setMetaFailed(false)
@@ -463,7 +467,7 @@ export function LivePageFull({
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeKey(store), id, reads])
+  }, [storeKey(store), id, readCount])
   // The version a reply named only reads its data, whatever the versions read says, until one is picked in the
   // menu. A version picked there is read-only when it's older than the current one.
   const older = named || (version !== null && (meta ? version < meta.current : !metaFailed))

@@ -32,6 +32,10 @@ async function show(module: string, name: string, props: Record<string, unknown>
       await act(async () => button!.click())
       await settle()
     },
+    rerender: async (next: Record<string, unknown>) => {
+      await act(async () => root.render(createElement(CardChatContext.Provider, { value: (chat ?? null) as CardChat | null }, createElement(Component, next))))
+      await settle()
+    },
     unmount: () => act(async () => root.unmount())
   }
 }
@@ -131,5 +135,95 @@ describe('Keep as Live Page', () => {
       expect(document.body.textContent).not.toContain('Keep as Live Page')
       await view.unmount()
     }
+  })
+
+  const versionMeta = (current: number) => ({
+    ok: true,
+    page: { id: 'queue', title: 'Queue', kind: 'card', current, versions: [{ n: 1, created_at: 1_790_000_000 }] }
+  })
+
+  it('keeps the open page open when the reply writes the card again, and reads the newer version', async () => {
+    let version = 0
+    answer = (method, path) => {
+      if (path.includes('/boards/ui')) return compiled
+      if (method === 'POST' && path.split('?')[0]!.endsWith('/pages')) return versionMeta(++version)
+      if (path.includes('/card') || path.includes('/refresh')) return kept(`version ${version}`, { version })
+      if (path.includes('/data')) return { ok: true, data: {}, rev: 0 }
+      return versionMeta(version)
+    }
+    const view = await show('ReplyCard', 'ReplyCardView', { markup, complete: true }, chat)
+    await view.press('Keep as Live Page')
+    await view.press('Open Live Page')
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('version 1')
+    const filled = '<Text>21 minutes</Text>'
+    await view.rerender({ markup: filled, complete: true })
+    expect(calls('POST', '/pages').map(each => each.body)).toEqual([
+      { markup, sessions: ['s1', 's2'] },
+      { markup: filled, sessions: ['s1', 's2'] }
+    ])
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('version 2')
+    expect(document.body.textContent).not.toContain('version 1')
+    await view.unmount()
+  })
+
+  it('starts over when the reply writes the card again while its page is closed', async () => {
+    let version = 0
+    answer = (method, path) => {
+      if (path.includes('/boards/ui')) return compiled
+      if (method === 'POST' && path.split('?')[0]!.endsWith('/pages')) return versionMeta(++version)
+      return versionMeta(version)
+    }
+    const view = await show('ReplyCard', 'ReplyCardView', { markup, complete: true }, chat)
+    await view.press('Keep as Live Page')
+    expect(document.body.textContent).toContain('Open Live Page')
+    const filled = '<Text>21 minutes</Text>'
+    await view.rerender({ markup: filled, complete: true })
+    expect(document.body.textContent).toContain('Keep as Live Page')
+    await view.press('Keep as Live Page')
+    expect(calls('POST', '/pages').map(each => each.body)).toEqual([
+      { markup, sessions: ['s1', 's2'] },
+      { markup: filled, sessions: ['s1', 's2'] }
+    ])
+    await view.unmount()
+  })
+
+  it('ignores a card write that answers after the card was written again with the page closed', async () => {
+    let version = 0
+    let posts = 0
+    let release: () => void = () => undefined
+    let gate: Promise<void> | null = null
+    ;(window.conduit as unknown as { httpOutcome: unknown }).httpOutcome = async (method: string, path: string, body: unknown) => {
+      let result: unknown
+      if (path.includes('/boards/ui')) result = compiled
+      else if (method === 'POST' && path.split('?')[0]!.endsWith('/pages')) {
+        result = versionMeta(++version)
+        if (++posts === 2) {
+          gate = new Promise<void>(resolve => {
+            release = resolve
+          })
+        }
+      } else if (path.includes('/card') || path.includes('/refresh')) result = kept(`version ${version}`, { version })
+      else if (path.includes('/data')) result = { ok: true, data: {}, rev: 0 }
+      else result = versionMeta(version)
+      asked.push({ method, path, body })
+      if (gate) await gate
+      return { ok: true, result }
+    }
+    const view = await show('ReplyCard', 'ReplyCardView', { markup, complete: true }, chat)
+    await view.press('Keep as Live Page')
+    await view.press('Open Live Page')
+    expect(document.body.textContent).toContain('version 1')
+    await view.rerender({ markup: '<Text>21 minutes</Text>', complete: true })
+    await view.press('Done')
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    await view.rerender({ markup: '<Text>22 minutes</Text>', complete: true })
+    expect(document.body.textContent).toContain('Keep as Live Page')
+    release()
+    await settle()
+    expect(document.body.textContent).toContain('Keep as Live Page')
+    expect(document.body.textContent).not.toContain('Open Live Page')
+    await view.unmount()
   })
 })

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import { drawnCard } from '../state/boards'
 import { CardChatContext, type CardChat } from '../state/cardActions'
@@ -66,6 +66,9 @@ function KeepCard({ chat, markup, title }: { chat: CardChat; markup: string; tit
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  // Each write of a newer markup into the open page: the view reads the page again for it.
+  const [again, setAgain] = useState(0)
+  const writes = useRef(0)
   const store = useMemo<PageStore>(() => ({ host: null, profile: chat.profile }), [chat.profile])
   const keep = () => {
     if (page) return setOpen(true)
@@ -80,15 +83,36 @@ function KeepCard({ chat, markup, title }: { chat: CardChat; markup: string; tit
       .catch(() => setFailed(true))
       .finally(() => setBusy(false))
   }
-  // Written again (a settled reply's filled values), it may be a newer version.
-  useEffect(() => setPage(null), [markup])
+  // Written again (a settled reply's filled values), it may be a newer version. While the page is open the user
+  // keeps it: the same page takes the newer markup and the view stays up on its newest version. Closed, the button
+  // starts over so the next Keep posts the newer markup.
+  useEffect(() => {
+    const run = ++writes.current
+    if (!open) {
+      setPage(null)
+      return
+    }
+    if (!page) return
+    void shownHostHttp(chat.host)('POST', pagesPath(chat.profile), { markup, sessions: chat.sessionIds.slice(0, 4) })
+      .then(response => {
+        // A write the reply has overtaken or the user has closed already owns nothing.
+        if (run !== writes.current) return
+        const kept = parseMeta(response)
+        if (!kept) return
+        setPage(kept.id)
+        setAgain(count => count + 1)
+      })
+      .catch(() => undefined)
+    // Only a newer markup starts a write, not opening or closing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markup])
   return (
     <>
       <button className="link" disabled={busy} onClick={keep}>
         {page ? t('Open Live Page') : t('Keep as Live Page')}
       </button>
       {failed ? <span className="bad">{t('Couldn’t keep the card. Try again.')}</span> : null}
-      {open && page ? <LivePageFull store={store} id={page} title={title} card onClose={() => setOpen(false)} /> : null}
+      {open && page ? <LivePageFull store={store} id={page} title={title} card again={again} onClose={() => setOpen(false)} /> : null}
     </>
   )
 }
