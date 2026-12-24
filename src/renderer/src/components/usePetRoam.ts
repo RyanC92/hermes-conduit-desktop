@@ -19,6 +19,7 @@ import {
   withinHop,
   type Ledge
 } from '../state/petRoam'
+import { beatOf } from '../state/motionBeat'
 import { snapshotLedges } from '../state/petLedges'
 
 /** Where the wandering pet is and what it's doing: walking (which way), in the air (a hop or a fall), or standing. */
@@ -181,6 +182,11 @@ export function usePetRoam({
       frame = 0
       timer = undefined
       if (stopped) return
+      // It moves on the beat every loop does: at every refresh it would hold up a video beside it (state/motionBeat.ts).
+      if (beatOf(now) === beatOf(last)) {
+        frame = requestAnimationFrame(tick)
+        return
+      }
       const dt = Math.min(MAX_DT_S, (now - last) / 1000)
       last = now
       switch (phase.kind) {

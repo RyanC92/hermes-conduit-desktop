@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { MODE_FRAMES, paintFrame, resolvePreset, type OrbSize, type OrbState, type OrbTint } from '../vendor/thinking-orbs/engine.js'
+import { beatOf } from '../state/motionBeat'
 import { hexTint } from '../state/orbTint'
 
 export type { OrbState } from '../vendor/thinking-orbs/engine.js'
@@ -12,7 +13,8 @@ export type { OrbState } from '../vendor/thinking-orbs/engine.js'
  *
  * Always beside words that say the same, so it's hidden from screen readers.
  * Under Reduce Motion it draws one still frame. Every orb on screen shares
- * one animation frame, and one scrolled away or in a hidden window stops.
+ * one animation frame, drawn on the app's 30-a-second beat
+ * (state/motionBeat.ts), and one scrolled away or in a hidden window stops.
  */
 export function Orb({ state, size = 20, className }: { state: OrbState; size?: OrbSize; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -78,13 +80,19 @@ const STILL_AT = 0.6
 /** The orbs drawing now, all on one animation frame. */
 const clock = new Set<(seconds: number) => void>()
 let frameId = 0
+/** The beat the orbs drew last (state/motionBeat.ts). */
+let drawnBeat = -1
 
 function tick() {
   if (frameId || !clock.size || typeof requestAnimationFrame === 'undefined') return
   frameId = requestAnimationFrame(now => {
     frameId = 0
     // A hidden window draws nothing; the first frame back picks up in phase.
-    if (document.visibilityState !== 'hidden') for (const draw of clock) draw(now / 1000)
+    const beat = beatOf(now)
+    if (document.visibilityState !== 'hidden' && beat !== drawnBeat) {
+      drawnBeat = beat
+      for (const draw of clock) draw(now / 1000)
+    }
     tick()
   })
 }

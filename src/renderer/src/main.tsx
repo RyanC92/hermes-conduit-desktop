@@ -22,6 +22,7 @@ import { setLanguage } from '@shared/i18n'
 import { applyStoredAppearance } from './state/appearance'
 import { applyStoredPluginTheme } from './plugins/themes'
 import { applyStoredBackground, dropMissingPicture } from './state/background'
+import { keepLoopsOnBeat } from './state/motionBeat'
 import { installMouseBack } from './state/mouseBack'
 import { watchScrolling } from './state/scrollbars'
 import { installTooltips } from './state/tooltips'
@@ -49,6 +50,8 @@ void dropMissingPicture()
 watchScrolling()
 // Every control's title shows as the app's own tooltip, not the system's (state/tooltips.ts).
 installTooltips()
+// Looping animations move together, 30 times a second, so a video beside them keeps playing (state/motionBeat.ts).
+keepLoopsOnBeat()
 // The mouse's back button goes back from any page or sheet with a Back.
 installMouseBack()
 // The quick ask window follows an accent or text style picked in the main one.

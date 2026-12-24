@@ -75,3 +75,21 @@ describe('usePetRoam', () => {
     hook.unmount()
   })
 })
+
+describe('a wandering pet’s moves', () => {
+  it('come once a beat on a 120 Hz screen, not at every refresh', () => {
+    const { hook } = roamFor({ enabled: true, from: () => ({ x: 300, y: 50 }) })
+    frame(400)
+    expect(hook.result()?.pose).toBe('air')
+    let moves = 0
+    let y = hook.result()!.y
+    for (let i = 0; i < 24; i++) {
+      frame(1000 / 120)
+      if (hook.result()!.y !== y) moves++
+      y = hook.result()!.y
+    }
+    expect(moves).toBeGreaterThanOrEqual(5)
+    expect(moves).toBeLessThanOrEqual(7)
+    hook.unmount()
+  })
+})
