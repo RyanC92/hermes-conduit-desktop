@@ -99,3 +99,71 @@ it.each([[30, 24, false], [24, 30, false], [30, 24, true], [24, 30, true]] as co
     div.remove()
   }
 })
+
+it.each(['second', 'missing', 'empty'] as const)('compares repeated shots by occurrence (%s)', async mode => {
+  const path = '../src/renderer/src/studio/Cut'
+  const { Cut } = await import(/* @vite-ignore */ path) as { Cut: (props: Record<string, unknown>) => null }
+  const div = document.createElement('div')
+  document.body.append(div)
+  const root = createRoot(div)
+  ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: {} }) }
+  const working = cut('working', 24, 1)
+  const approved = cut('approved', 30, 1)
+  // A second use of the opening shot, with different trims and an incoming overlap.
+  for (const c of [working, approved]) {
+    if (c === approved && mode === 'missing') continue
+    const start = c.frames! - 5
+    const length = c === approved && mode === 'empty' ? 0 : c.fps!
+    c.starts!.push(start)
+    c.items.push({ ...c.items[0], in: 60, out: 60 + length, xfadeIn: 5 })
+    c.frames = start + length
+  }
+  const fixture = {
+    id: 'fixture', files: 'http://127.0.0.1:1/p/fixture/file?k=x', passes: [], scenes: {}, queue: [],
+    plan: { scenes: working.items.map(({ id }) => ({ id })) }, sources: [], board: [], changes: [], notes: [],
+    cuts: { working, approved }
+  }
+  try {
+    await act(async () => {
+      root.render(createElement(Cut, { v: fixture, detail: false, onDetail: no, focus: null, onStage: no }))
+    })
+    const select = div.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]')!
+    act(() => {
+      select.value = 'approved'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const [a, b] = div.querySelectorAll('video')
+    let paused = false
+    Object.defineProperties(b, {
+      paused: { get: () => paused },
+      pause: { value: () => { paused = true } }
+    })
+    const seek = (frame: number) => act(() => {
+      a.currentTime = frame / 24
+      a.dispatchEvent(new Event('seeked'))
+    })
+    const second = working.starts![2]
+    seek(second - 1)
+    const previous = b.currentTime
+    paused = false
+    seek(second)
+    expect(b.paused).toBe(true)
+    if (mode === 'second') {
+      expect(b.currentTime).toBeCloseTo(approved.starts![2] / 30 + 0.001, 5)
+      seek(second + 12)
+      expect(b.currentTime).toBeCloseTo(approved.starts![2] / 30 + 0.501, 5)
+      expect(b.style.visibility).not.toBe('hidden')
+    } else {
+      expect(b.style.visibility).toBe('hidden')
+      expect(div.textContent).toContain('No matching shot')
+      expect(b.currentTime).toBe(previous)
+    }
+    seek(12)
+    expect(b.style.visibility).not.toBe('hidden')
+    expect(div.textContent).not.toContain('No matching shot')
+    expect(b.currentTime).toBeCloseTo(0.501, 5)
+  } finally {
+    act(() => root.unmount())
+    div.remove()
+  }
+})

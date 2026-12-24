@@ -172,20 +172,33 @@ export function Cut({
     setFrame(Math.max(0, Math.min(total - 1, f)))
   }
 
-  // the comparison follows by scene and elapsed time within it, at each Cut’s own frame rate
+  // Like carry, pair the nth appearance of a shot with the nth in the
+  // other Cut. Comparing against an earlier appearance would show the
+  // wrong trim when the matching shot has been removed.
+  const comparisonAt = (f: number) => {
+    if (!src || !otherSrc || !other?.starts || !c) return null
+    const p = itemAt(c, f)
+    if (!p) return null
+    let occurrence = 0
+    for (let i = 0; i < p.i; i++) if (c.items[i].id === p.item.id) occurrence++
+    for (let j = 0; j < other.items.length; j++) {
+      const shot = other.items[j]
+      if (shot.id !== p.item.id || occurrence-- > 0) continue
+      // At an overlap the incoming shot owns the frame, just as in itemAt.
+      const start = other.starts[j]
+      const end = Math.min(start + shot.out - shot.in, other.starts[j + 1] ?? Infinity, other.frames ?? Infinity)
+      return end > start ? { start, end, offset: Math.round((p.offset / fps) * fpsB) } : null
+    }
+    return null
+  }
+  const unmatched = other && !comparisonAt(frame)
   const syncB = (hard: boolean) => {
     const vb = b.current
     if (!vb) return
-    if (!src || !otherSrc || !other?.starts || !c) return vb.pause()
-    const p = itemAt(c, fr())
-    const j = other.items.findIndex(x => x.id === p?.item.id)
-    if (!p || j < 0) return vb.pause()
-    const offset = Math.round((p.offset / fps) * fpsB)
-    // At an overlap the incoming shot owns the frame, just as in itemAt.
+    const match = comparisonAt(fr())
+    if (!match) return vb.pause()
+    const { start, end, offset } = match
     // Hold B's last matching frame until A reaches the next shot.
-    const start = other.starts[j]
-    const end = Math.min(start + other.items[j].out - other.items[j].in, other.starts[j + 1] ?? Infinity)
-    if (!(end > start)) return vb.pause()
     const hold = start + offset >= end - 1
     const want = (hold ? end - 1 : start + offset) / fpsB + 0.001
     const pause = hold || !a.current || a.current.paused
@@ -496,7 +509,8 @@ export function Cut({
         </div>
         {other ? (
           <div className="player">
-            <video ref={b} playsInline muted onLoadedMetadata={() => syncB(true)} />
+            <video ref={b} playsInline muted onLoadedMetadata={() => syncB(true)} style={unmatched ? { visibility: 'hidden' } : undefined} />
+            {unmatched ? <span className="cut-empty" role="status">{t('No matching shot')}</span> : null}
             <span className="lbl">
               {cutName(v, cmp)}
               {other.frames ? ` · ${(other.frames / fpsB).toFixed(2)} s` : ''}
