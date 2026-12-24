@@ -76,7 +76,7 @@ import {
   type WorkspaceTab,
   type WorkspaceTabs
 } from './state/workspaceTabs'
-import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID } from '@shared/chatWindows'
+import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID, mainWindowTitle } from '@shared/chatWindows'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { terminalMenuRoute } from './state/terminalMenu'
@@ -2867,6 +2867,13 @@ function Shell({
     : selected.botChat && selected.title
       ? selected.title
       : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
+
+  // A dashboard's own window keeps its Hermes' name.
+  const windowChatTitle = section === 'chats' ? (dockedChat ? cleanTitle(dockedChat.title ?? '') : title) : ''
+  useEffect(() => {
+    if (DASHBOARD_WINDOW) return
+    document.title = mainWindowTitle(windowChatTitle)
+  }, [windowChatTitle])
 
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
   const menuItemsFor = (row: ChatRow, more?: { skip?: Array<keyof ChatMenuSteps>; excludingProject?: string; folder?: string }) => {

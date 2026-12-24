@@ -445,10 +445,10 @@ function Review({
     const kept = { asking, text, marks, seq: markSeq.current }
     const pending: Pending = { pending: true }
     onDraft(pending)
-    const r =
+    const r: { error?: string } = await (
       asking === 'decline'
-        ? await host().act(v.id, { op: 'decline-asset', id: e.id, why: text })
-        : await host().act(v.id, {
+        ? host().act(v.id, { op: 'decline-asset', id: e.id, why: text })
+        : host().act(v.id, {
             op: 'change',
             where: 'shelf',
             asset: e.id,
@@ -473,6 +473,8 @@ function Review({
                   ? { t: at }
                   : {})
           })
+      // A send that never got an answer is one that wasn't sent: the words come back and can go again.
+    ).catch(reason => ({ error: reason instanceof Error && reason.message ? reason.message : t('Couldn’t save that change. Try again.') }))
     setBusy(false)
     // Another note was started meanwhile: it stays, and the one that wasn't sent still says so.
     if (getDraft() !== pending) return r.error ? setError(r.error) : undefined

@@ -315,10 +315,10 @@ export function Cut({
     const sent = { frame: rng || srcPick ? null : at, stale: false }
     adding.current = sent
     setBusy(true)
-    const r = await (srcPick
+    const r: { error?: string } = await (srcPick
       ? host().act(v.id, { op: 'change', where: 'source', source: srcPick.file, seconds: [srcPick.a, srcPick.b], scene: srcPick.scene, kind: as, text: words, now, to })
       : host().act(v.id, { op: 'change', where: 'cut', cut: pick, cutKey: c?.key, frame: at, range: rng ? [rng.a, rng.b] : null, track: rng?.track ?? 'picture', kind: as, text: words, now, to })
-    ).finally(() => {
+    ).catch(reason => ({ error: reason instanceof Error && reason.message ? reason.message : t('Couldn’t save that change. Try again.') })).finally(() => {
       adding.current = null
       setBusy(false)
     })

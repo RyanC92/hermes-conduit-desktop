@@ -27,7 +27,7 @@ describe('Live Pages presentations (the phone’s LivePresentation)', () => {
     expect(prelude.match(/<\/script>/g)).toHaveLength(1)
   })
 
-  it('steps through the slides with its controls', () => {
+  it('steps with buttons and consecutive keys, leaving editing keys in the slide', () => {
     document.body.innerHTML = deck.slice(deck.indexOf('<main'), deck.indexOf('</main>') + 7)
     window.scrollTo = () => {}
     const prelude = presentationPrelude({ previous: 'Previous', next: 'Next', count: 'Slide', navigation: 'Slide navigation' })
@@ -43,5 +43,21 @@ describe('Live Pages presentations (the phone’s LivePresentation)', () => {
     expect(slides.map(slide => slide.hidden)).toEqual([true, false])
     expect(count?.textContent).toBe('2 / 2')
     expect((document.querySelector('[aria-label="Next"]') as HTMLButtonElement).disabled).toBe(true)
+
+    const press = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(document.body)
+    expect(press('Home')).toBe(false)
+    expect(count?.textContent).toBe('1 / 2')
+    const bar = document.getElementById('conduit-slide-controls')!
+    expect(document.activeElement).toBe(bar)
+    expect(bar.tabIndex).toBe(-1)
+    expect(press('ArrowRight')).toBe(false)
+    expect(count?.textContent).toBe('2 / 2')
+    const input = document.createElement('input')
+    slides[1]!.append(input)
+    input.focus()
+    expect(press('ArrowLeft')).toBe(true)
+    expect(document.activeElement).toBe(input)
+    expect(count?.textContent).toBe('2 / 2')
   })
 })

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -77,6 +77,8 @@ export function TerminalDrawer({
   botTurn: number
 }) {
   const [listed, setListed] = useState<Listed>(shells ? 'loading' : { available: false, reason: null, terminals: [] })
+  // The Workbench transcript can cover the selected shell without replacing it in Code.
+  const [botSelected, setBotSelected] = useState(false)
   const [active, setActive] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -136,7 +138,7 @@ export function TerminalDrawer({
     void read()
   }, [read, shells])
   useEffect(() => {
-    if (botTurn) setActive(BOT_TAB)
+    if (botTurn) setBotSelected(true)
   }, [botTurn])
   // A failed read is tried again while the drawer is up, so it comes back by itself.
   const retrying = readFailed !== null || (listed !== 'loading' && 'error' in listed && listed.retry)
@@ -195,6 +197,7 @@ export function TerminalDrawer({
       if (axis && beside) setGroups(groups => joined(groups, beside, axis, row.id))
       setZoomed(false)
       setActive(row.id)
+      setBotSelected(false)
       if (folded) onFold()
     } catch (e) {
       setFailed(message(e))
@@ -273,14 +276,14 @@ export function TerminalDrawer({
     (order.includes(a.id) ? order.indexOf(a.id) : Infinity) - (order.includes(b.id) ? order.indexOf(b.id) : Infinity)) : all
   const previous = active && splits.find(group => leaves(group).includes(active))
   const sibling = previous && leaves(previous).find(id => all.some(row => row.id === id))
-  const shownId = (!code && active === BOT_TAB) || terminals.some(r => r.id === active)
-    ? active : (sibling || terminals.at(-1)?.id || (code ? null : BOT_TAB))
+  const shellId = terminals.some(r => r.id === active) ? active : (sibling || terminals.at(-1)?.id || null)
+  const shownId = !code && (botSelected || !shellId) ? BOT_TAB : shellId
   useEffect(() => {
-    if (active !== BOT_TAB && active && shownId !== active && listed !== 'loading' && !('error' in listed)) {
-      setActive(shownId)
+    if (active && shellId !== active && listed !== 'loading' && !('error' in listed)) {
+      setActive(shellId)
       setZoomed(false)
     }
-  }, [active, shownId, listed])
+  }, [active, shellId, listed])
   const available = listed !== 'loading' && !('error' in listed) && listed.available
   const onBot = shownId === BOT_TAB
   const shownRef = useRef(shownId)
@@ -291,6 +294,7 @@ export function TerminalDrawer({
   const pick = (id: string) => {
     if (!panes.includes(id)) setZoomed(false)
     setActive(id)
+    if (id !== shownId) setBotSelected(false)
   }
   const detach = (id: string) => {
     setGroups(existing => existing.map(item => prunePane(item, leaves(item).filter(leaf => leaf !== id)))
@@ -316,7 +320,8 @@ export function TerminalDrawer({
             : { title: row.title, icon: <Icon name="terminal" />, ended: row.exited, hint: row.exited ? t('Ended') : undefined }
         }
         onPick={row => {
-          setActive(row === BOT_TAB ? BOT_TAB : row.id)
+          setBotSelected(row === BOT_TAB)
+          if (row !== BOT_TAB) setActive(row.id)
           if (folded) onFold()
         }}
         onClose={row => {
@@ -398,6 +403,29 @@ function theme(): Record<string, string> {
   }
 }
 
+/** Keep the line being read when xterm changes the viewport's size. Never pin live output or a fullscreen program. */
+function fitTerminal(term: Terminal, fit: FitAddon) {
+  const b = term.buffer.active
+  if (!(b.type === 'normal' && b.viewportY < b.baseY)) {
+    fit.fit()
+    return
+  }
+  const cursor = b.baseY + b.cursorY
+  const mark = term.registerMarker(b.viewportY - cursor)
+  // Widening can merge away the physical row. Remember the start of its logical line as a fallback.
+  let start = b.viewportY
+  while (start > 0 && b.getLine(start)?.isWrapped) start--
+  const logical = start < b.viewportY ? term.registerMarker(start - cursor) : undefined
+  try {
+    fit.fit()
+    const anchor = mark && !mark.isDisposed ? mark : logical
+    if (anchor && !anchor.isDisposed && term.buffer.active.type === 'normal') term.scrollToLine(anchor.line)
+  } finally {
+    mark?.dispose()
+    logical?.dispose()
+  }
+}
+
 export function TerminalView({
   code,
   row,
@@ -434,10 +462,17 @@ export function TerminalView({
   /** The row's socket is open now (or stopped): paging a fullscreen program needs one. */
   onLive: (live: boolean) => void
 }) {
+  const [connection, setConnection] = useState<'connecting' | 'live' | 'disconnected' | 'ended'>('connecting')
   const paneAway = useContext(PaneAway)
-  const away = code && paneAway
+  // A background tab keeps reading, but must not resize the host to xterm's
+  // default grid or to the layout it had before another viewer took over.
+  const grid = useRef<{ size: string | null } | null>(null)
+  useLayoutEffect(() => {
+    if (shown && !paneAway) grid.current = { size: null }
+    return () => { grid.current = null }
+  }, [shown, paneAway, row.id, profile, dashboard, clients])
   const host = useRef<HTMLDivElement>(null)
-  const view = useRef<{ term: Terminal; fit: FitAddon } | null>(null)
+  const view = useRef<{ term: Terminal; fitVisible: () => void } | null>(null)
   const callbacks = useRef({ onEnded, onGone, onDisconnected, onLive })
   callbacks.current = { onEnded, onGone, onDisconnected, onLive }
   /** Opens the socket again in this same terminal, keeping what it drew. */
@@ -448,6 +483,7 @@ export function TerminalView({
     const term = new Terminal({
       allowTransparency: true,
       cursorBlink: true,
+      disableStdin: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'Menlo, Consolas, monospace',
       fontSize: 12.5,
       scrollback: 5000,
@@ -455,11 +491,15 @@ export function TerminalView({
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
-    term.open(host.current)
-    view.current = { term, fit }
+    // FitAddon measures the full parent box. Give it just the space inside the pane's padding.
+    const surface = document.createElement('div')
+    surface.style.height = '100%'
+    host.current.append(surface)
+    term.open(surface)
     clients.set(row.id, term)
     const drawn = new Drawn()
     let socket: string | null = null
+    let resizeReady = false
     // Main can deliver the initial replay before the Electron invoke resolves.
     // Buffer only during that small interval and only within bounded memory.
     // The host retains a 256 KiB replay, under 512 KiB encoded.
@@ -473,11 +513,25 @@ export function TerminalView({
     let disposed = false
     /** A liveOpen is awaited now: one open at a time. */
     let opening = false
+    // liveOpen returns a socket ID before the WebSocket is writable. Main drops
+    // earlier frames, so keep xterm read-only and never queue input for a retry.
+    let writable = false
+    const status = (next: typeof connection) => {
+      writable = next === 'live'
+      if (term.options) term.options.disableStdin = !writable
+      if (term.textarea) term.textarea.readOnly = !writable
+      setConnection(next)
+    }
     const send = (data: string) => {
-      if (socket) window.conduit.liveSend(socket, data)
+      if (!disposed && writable && socket) window.conduit.liveSend(socket, data)
     }
     const open = async () => {
-      if (opening) return
+      if (opening || disposed || socket || exited) return
+      status('connecting')
+      await attach()
+      if (!disposed && !socket && !exited) status('disconnected')
+    }
+    const attach = async () => {
       opening = true
       early = new Map()
       dropped = new Set()
@@ -498,6 +552,7 @@ export function TerminalView({
         return later()
       }
       socket = opened.id
+      resizeReady = false
       for (const event of pending?.events ?? []) handle(event)
     }
     const later = () => {
@@ -511,12 +566,32 @@ export function TerminalView({
       attempt = 0
       void open()
     }
+    const measured = () => {
+      if (!grid.current || exited || disposed) return
+      const size = resizeFrame(term.cols, term.rows)
+      if (size === grid.current.size) return
+      grid.current.size = size
+      if (socket && resizeReady) send(size)
+    }
+    const fitVisible = () => {
+      if (!grid.current || disposed) return
+      fitTerminal(term, fit)
+      // An unchanged grid and an unmeasurable pane both skip onResize.
+      // Only the former can reassert its size on return to this tab.
+      if (!grid.current.size) {
+        const dims = fit.proposeDimensions?.()
+        if (dims?.cols === term.cols && dims.rows === term.rows) measured()
+      }
+    }
+    view.current = { term, fitVisible }
     const handle = (event: LiveSocketEvent) => {
-      if (event.id !== socket) return
+      if (disposed || event.id !== socket || (exited && event.type === 'open')) return
       if (event.type === 'open') {
         attempt = 0
+        status('live')
         callbacks.current.onLive(true)
-        send(resizeFrame(term.cols, term.rows))
+        resizeReady = true
+        if (grid.current?.size && !exited) send(grid.current.size)
       } else if (event.type === 'message') {
         const frame = parseFrame(event.data)
         if (!frame) return
@@ -525,12 +600,14 @@ export function TerminalView({
           if (fresh) term.write(fresh)
         } else if (frame.type === 'exit') {
           exited = true
+          status('ended')
           callbacks.current.onLive(false)
           term.write(`\r\n\x1b[2m${t('[The shell ended with code {code}]', { code: frame.code ?? 0 })}\x1b[0m\r\n`)
           callbacks.current.onEnded(frame.code)
         }
       } else if (event.type === 'close') {
         socket = null
+        if (!exited) status('disconnected')
         callbacks.current.onLive(false)
         if (event.code === CLOSE_GONE && !exited) return callbacks.current.onGone()
         if (!exited && callbacks.current.onDisconnected) return callbacks.current.onDisconnected()
@@ -560,11 +637,11 @@ export function TerminalView({
       handle(event)
     })
     const typed = term.onData(data => { if (!exited) send(inputFrame(data)) })
-    const resized = term.onResize(({ cols, rows }) => send(resizeFrame(cols, rows)))
+    const resized = term.onResize(measured)
     const observer = new ResizeObserver(() => {
       if (host.current?.offsetParent) {
         try {
-          fit.fit()
+          fitVisible()
         } catch {
           // Not laid out yet.
         }
@@ -584,6 +661,7 @@ export function TerminalView({
       callbacks.current.onLive(false)
       clients.delete(row.id)
       term.dispose()
+      surface.remove()
       view.current = null
     }
   }, [row.id, profile, dashboard, clients])
@@ -601,15 +679,16 @@ export function TerminalView({
     const current = view.current
     if (!current || !current.term.options || current.term.options.fontSize === font) return
     current.term.options.fontSize = font
-    if (shown && !away) current.fit.fit()
-  }, [font, shown, away])
+    if (shown && !paneAway) current.fitVisible()
+  }, [font, shown, paneAway])
 
   useEffect(() => {
-    if (!shown || away || !view.current) return
-    const { term, fit } = view.current
+    if (!shown || paneAway || !view.current) return
+    const { term, fitVisible } = view.current
     const frame = requestAnimationFrame(() => {
+      if (!grid.current || view.current?.term !== term) return
       try {
-        fit.fit()
+        fitVisible()
       } catch {
         // Not laid out yet.
       }
@@ -617,9 +696,21 @@ export function TerminalView({
       if (focused && !drawer?.querySelector('.terminal-bar input:focus, .terminal-inline :focus, .terminal-menu :focus, [role=tab]:focus')) term.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [shown, focused, code, away])
+  }, [shown, focused, code, paneAway, row.id, profile, dashboard, clients])
 
   return <div className={`bench-terminal${box ? ' terminal-pane' : ''}${focused ? ' focused' : ''}`}
     style={box && { left: box.x + '%', top: box.y + '%', width: box.width + '%', height: box.height + '%' }}
-    ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus} />
+    ref={host} hidden={!shown} onFocus={onFocus} onPointerDown={onFocus}>
+    {!row.exited && (connection === 'connecting' || (connection === 'disconnected' && !onDisconnected)) && (
+      <div className="terminal-connection">
+        <span role="status">{connection === 'connecting' ? t('Connecting…') : t('Terminal disconnected.')}</span>
+        {connection === 'disconnected' && (
+          <button className="secondary small" onClick={() => {
+            reopen.current?.()
+            view.current?.term.focus()
+          }}>{t('Reconnect')}</button>
+        )}
+      </div>
+    )}
+  </div>
 }

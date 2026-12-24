@@ -80811,6 +80811,36 @@
     "zh-Hans": "与此 Hermes 的连接未加密，因此密钥也会以未加密方式发送。请仅在你信任的网络中保存。",
     "zh-Hant": "與此 Hermes 的連線未加密，因此金鑰也會以未加密方式傳送。請只在你信任的網路中儲存。"
   },
+  "Choose a regular file for the Cut.": {
+    "de": "Wähle für den Schnitt eine normale Datei.",
+    "es": "Elige un archivo normal para el montaje.",
+    "fr": "Choisissez un fichier ordinaire pour le montage.",
+    "id": "Pilih file biasa untuk potongan ini.",
+    "it": "Scegli un file normale per il montaggio.",
+    "ja": "カットの保存先には通常のファイルを選んでください。",
+    "ko": "컷을 저장할 일반 파일을 선택하세요.",
+    "pl": "Wybierz zwykły plik dla montażu.",
+    "pt-BR": "Escolha um arquivo comum para o corte.",
+    "ru": "Выберите для монтажа обычный файл.",
+    "tr": "Kurgu için normal bir dosya seçin.",
+    "zh-Hans": "请为剪辑选择一个普通文件。",
+    "zh-Hant": "請為剪輯選擇一般檔案。"
+  },
+  "The destination changed while saving the Cut. Try again.": {
+    "de": "Das Ziel hat sich beim Speichern des Schnitts geändert. Versuche es noch einmal.",
+    "es": "El destino cambió mientras se guardaba el montaje. Inténtalo de nuevo.",
+    "fr": "La destination a changé pendant l’enregistrement du montage. Réessayez.",
+    "id": "Tujuan berubah saat potongan disimpan. Coba lagi.",
+    "it": "La destinazione è cambiata durante il salvataggio del montaggio. Riprova.",
+    "ja": "カットの保存中に保存先が変わりました。もう一度お試しください。",
+    "ko": "컷을 저장하는 동안 저장 위치가 바뀌었습니다. 다시 시도하세요.",
+    "pl": "Miejsce docelowe zmieniło się podczas zapisywania montażu. Spróbuj ponownie.",
+    "pt-BR": "O destino mudou enquanto o corte era salvo. Tente de novo.",
+    "ru": "Место сохранения изменилось во время сохранения монтажа. Попробуйте ещё раз.",
+    "tr": "Kurgu kaydedilirken hedef değişti. Tekrar deneyin.",
+    "zh-Hans": "保存剪辑时目标位置发生了变化。请重试。",
+    "zh-Hant": "儲存剪輯時目的位置有變動。請再試一次。"
+  },
   "You talk to each workstream directly, and workstreams tell each other what matters, so {bot} has less to pass on. TestFlight builds of Conduit on iPhone turn this on. Work that’s already running carries on either way.": {
     "de": "Du sprichst direkt mit jedem Workstream, und Workstreams sagen einander, was wichtig ist, sodass {bot} weniger weitergeben muss. TestFlight-Versionen von Conduit auf dem iPhone schalten dies ein. Arbeit, die schon läuft, geht in jedem Fall weiter.",
     "es": "Hablas directamente con cada flujo de trabajo, y los flujos se cuentan entre sí lo importante, así que {bot} tiene menos que transmitir. Las versiones de TestFlight de Conduit en el iPhone lo activan. El trabajo que ya está en marcha continúa en cualquier caso.",

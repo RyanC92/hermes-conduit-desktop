@@ -585,6 +585,25 @@ describe('the Shelf, drawn', () => {
     )
   })
 
+  it('gives the note back when its send never got an answer', async () => {
+    draw(view(shelf))
+    act(() => button('Ask for changes').click())
+    const area = () => element.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area(), 'Warmer light')
+      area().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act$.mockRejectedValueOnce(new Error('Disconnected'))
+    const send = () => [...area().closest('form, .ask, .composer, .review')!.querySelectorAll('button')].find(b => /^Send/.test(b.textContent?.trim() ?? ''))!
+    await act(async () => send().click())
+    expect(element.textContent).toContain('Disconnected')
+    expect(area().value).toBe('Warmer light')
+    expect(area().readOnly).toBe(false)
+    await act(async () => send().click())
+    expect(act$).toHaveBeenCalledTimes(2)
+    expect(element.querySelector('textarea')).toBeNull()
+  })
+
   it('never brings back a note already sent when another version was picked while it went', async () => {
     const files = [item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]
     draw(view(files))

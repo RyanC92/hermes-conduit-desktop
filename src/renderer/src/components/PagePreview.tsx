@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { parsePreview, readTextPath } from '../state/workspace'
@@ -97,7 +97,7 @@ async function readPage(path: string, profile?: string): Promise<{ url: string |
  * for a view Escape closes, that Escape was pressed in it (the keys are the frame's once the page is clicked).
  * It's told Conduit's look, light or dark and its colors, as the phone tells it; `inline` (a page in a message)
  * draws on the message, with no background of its own unless the page sets one. A theme or accent change
- * draws it again, except with `freezeAppearance` (a presentation, which would lose its slide): that frame keeps
+ * draws it again, except when presenting (which would lose the current slide): that frame keeps
  * the look it opened with, for as long as it's mounted. It's read as given at the mount, so a view that starts
  * presenting mounts a frame of its own (a new key) rather than turning it on. `storage`: a Live Page's own data (LivePages), asked for by the `window.hermes.storage` its
  * address was given; each call is answered to this frame alone.
@@ -110,7 +110,7 @@ export function PageFrame({
   onHeight,
   onEscape,
   storage,
-  freezeAppearance = false
+  presenting = false
 }: {
   url: string
   title: string
@@ -119,12 +119,17 @@ export function PageFrame({
   onHeight?: (height: number) => void
   onEscape?: () => void
   storage?: PageStorage
-  freezeAppearance?: boolean
+  presenting?: boolean
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const theme = usePageTheme()
   // Updating the framed address reloads its script; an active deck must keep its slide.
   const [initialTheme] = useState(theme)
+  // Only an explicit Present slides hands the keyboard to the sandbox. A later load or
+  // appearance change must not take it back from Done.
+  useLayoutEffect(() => {
+    if (presenting) frame.current?.focus({ preventScroll: true })
+  }, [presenting])
   useEffect(() => {
     if (!onHeight && !onEscape && !storage) return
     const listen = (event: MessageEvent) => {
@@ -153,7 +158,7 @@ export function PageFrame({
       ref={frame}
       className="page-frame"
       title={title}
-      src={themedPageUrl(url, freezeAppearance ? initialTheme : theme, inline)}
+      src={themedPageUrl(url, presenting ? initialTheme : theme, inline)}
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       style={height === undefined ? undefined : { height }}
     />
@@ -220,7 +225,7 @@ export function ReplyPage({ html, ready }: { html: string; ready: boolean }) {
 }
 
 /** A page over the whole window, with its name, the buttons its caller gives it and Done; Escape closes it. */
-export function PageFull({ live, url, name, onClose, children, storage, note, freezeAppearance }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; freezeAppearance?: boolean }) {
+export function PageFull({ live, url, name, onClose, children, storage, note, presenting }: { live?: boolean; url: string | undefined; name: string; onClose: () => void; children?: ReactNode; storage?: PageStorage; note?: ReactNode; presenting?: boolean }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !inSelectMenu(event)) {
@@ -243,7 +248,7 @@ export function PageFull({ live, url, name, onClose, children, storage, note, fr
           </button>
         </div>
         {note}
-        {url ? <PageFrame url={url} title={name} onEscape={onClose} storage={storage} freezeAppearance={freezeAppearance} /> : note ? null : <div className="page-frame page-frame-loading" />}
+        {url ? <PageFrame url={url} title={name} onEscape={onClose} storage={storage} presenting={presenting} /> : note ? null : <div className="page-frame page-frame-loading" />}
       </div>
     </OverWindow>
   )

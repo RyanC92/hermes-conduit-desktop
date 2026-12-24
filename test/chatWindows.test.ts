@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_WINDOW_LIMIT, ChatWindowSet } from '../src/main/chatWindowSet'
-import { KEPT_ON_TOP_LIMIT, LIVE_CALL_WINDOW_ID, onTopKey, withKeptOnTop, chatWindowRequest, chatWindowTitle, dockedChatRequest, dockedChatUrl, dockedFrameHost, dockedPulseUrl, dockedRoomUrl, openedChatWindow, pulseFrameRequest, roomFrameRequest } from '../src/shared/chatWindows'
+import { KEPT_ON_TOP_LIMIT, LIVE_CALL_WINDOW_ID, mainWindowTitle, onTopKey, withKeptOnTop, chatWindowRequest, chatWindowTitle, dockedChatRequest, dockedChatUrl, dockedFrameHost, dockedPulseUrl, dockedRoomUrl, openedChatWindow, pulseFrameRequest, roomFrameRequest } from '../src/shared/chatWindows'
 
 function harness() {
   const made: { id: string; focused: number; closed: boolean; onClosed: () => void }[] = []
@@ -177,6 +177,11 @@ describe('chat windows of their own', () => {
     expect(chatWindowTitle('Trip plans')).toBe('Trip plans')
     expect(chatWindowTitle('  ', 'Nahida')).toBe('Nahida')
     expect(chatWindowTitle('')).toBe('Conduit')
+  })
+  it('names the main window for the chat it shows, and plain Conduit without one', () => {
+    expect(mainWindowTitle('Trip plans')).toBe('Trip plans · Conduit')
+    expect(mainWindowTitle(' ')).toBe('Conduit')
+    expect(mainWindowTitle('Conduit')).toBe('Conduit')
   })
   it('docks another dashboard’s group chat, a room it hosts or its copy, at the main window’s own page only', () => {
     const main = 'file:///app/index.html'

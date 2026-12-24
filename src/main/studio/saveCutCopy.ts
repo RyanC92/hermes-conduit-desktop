@@ -1,6 +1,7 @@
 import { accessSync, chmodSync, constants, lstatSync, mkdtempSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { t } from '../../shared/i18n'
 
 const target = (dest: string) => lstatSync(dest, { bigint: true, throwIfNoEntry: false })
 
@@ -8,7 +9,7 @@ const target = (dest: string) => lstatSync(dest, { bigint: true, throwIfNoEntry:
 export function cutDestination(dest: string) {
   const before = target(dest)
   if (before) {
-    if (!before.isFile()) throw new Error('Choose a regular file for the Cut.')
+    if (!before.isFile()) throw new Error(t('Choose a regular file for the Cut.'))
     accessSync(dest, constants.W_OK)
   }
   return { dest, before }
@@ -35,7 +36,7 @@ export async function saveCutCopy(
     const current = target(dest)
     if (current?.dev !== before?.dev || current?.ino !== before?.ino || current?.size !== before?.size ||
         current?.mtimeNs !== before?.mtimeNs)
-      throw new Error('The destination changed while saving the Cut. Try again.')
+      throw new Error(t('The destination changed while saving the Cut. Try again.'))
     // No yield between the last Stop check and publication.
     if (stopped?.()) throw new Error('stopped')
     renameSync(part, dest)
