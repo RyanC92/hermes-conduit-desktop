@@ -130,6 +130,17 @@ describe('the Model panel, layout A with layout B\'s steps and tiles', () => {
     await settle()
     expect(picked).toEqual(['max'])
     chat.unmount()
+    // Above every level offered, a step up leaves it: it never lowers it.
+    const over = await mount('ModelPicker', { ...props, chat: { messages: [], model: 'qwen', provider: 'custom:gufo', reasoning: 'ultra' } })
+    const press = (key: string) => act(() => { over.host.querySelector('.reasoning-steps-row')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+    picked.length = 0
+    press('ArrowRight')
+    await settle()
+    expect(picked).toEqual([])
+    press('ArrowLeft')
+    await settle()
+    expect(picked).toEqual(['max'])
+    over.unmount()
     // A new draft has no model of its own yet: the profile's, on its current provider.
     const draft = await mount('ModelPicker', { ...props, chat: { messages: [] }, defaultModel: 'qwen' })
     expect(steps(draft.host).map(s => s.textContent)).toEqual(['Off', 'Low', 'Med', 'Max'])

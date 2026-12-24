@@ -127,7 +127,10 @@ export function ReasoningSteps({
             else if (e.key === 'End') step(levels.length - 1)
             return
           }
-          step(moves[e.key]!)
+          const to = moves[e.key]!
+          // With none offered on that side it stays: a step up never lowers it.
+          if (index < 0 && (to < 0 || to >= levels.length)) return
+          step(to)
         }}
       >
         {levels.map((level, i) => (

@@ -174,12 +174,17 @@ export function providersIncludingCurrent(
 
 /**
  * The listed row for a provider the session names by its slug, display name
- * or an alias, in any case. Rows are keyed by slug, so a session's provider
- * is read through this before it is compared with one.
+ * or an alias, in any case: the one with that slug before one it's an alias
+ * of (the phone's row(named:)). Rows are keyed by slug, so a session's
+ * provider is read through this before it is compared with one.
  */
 export function listedProviderRow(providers: ModelProviderRow[], provider: string | null | undefined): ModelProviderRow | undefined {
   const wanted = provider?.trim().toLowerCase()
-  return wanted ? providers.find(row => [row.slug, row.name, ...(row.aliases ?? [])].some(name => name.toLowerCase() === wanted)) : undefined
+  if (!wanted) return undefined
+  return (
+    providers.find(row => row.slug.toLowerCase() === wanted) ??
+    providers.find(row => [row.name, ...(row.aliases ?? [])].some(name => name.toLowerCase() === wanted))
+  )
 }
 
 /** A provider's models less the ones Hermes lists as unavailable: the only ones any list shows. */

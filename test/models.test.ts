@@ -94,6 +94,9 @@ describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
     expect(listedProviderRow([row], 'antigravity_subscription_directsdk')).toBeUndefined()
     expect(listedProviderRow([row], '')).toBeUndefined()
     expect(listedProviderRow([row], undefined)).toBeUndefined()
+    // The row with that slug comes before one it's an alias of.
+    const own = { slug: 'antigravity-direct', name: 'Antigravity Direct', models: [] }
+    expect(listedProviderRow([row, own], 'antigravity-direct')).toBe(own)
   })
 
   it('adds nothing without a usable selection, or for a bare custom provider', () => {
