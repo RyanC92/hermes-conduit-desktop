@@ -90,15 +90,15 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mount(code = false) {
+async function mount(code = false, botTurn = 0) {
   const path = '../src/renderer/src/components/TerminalDrawer.tsx'
   const { TerminalDrawer } = (await import(/* @vite-ignore */ path)) as { TerminalDrawer: (props: unknown) => null }
   const panePath = '../src/renderer/src/components/KeptPane.tsx'
   const { KeptPane } = (await import(/* @vite-ignore */ panePath)) as { KeptPane: (props: { away: boolean; children: React.ReactNode }) => null }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const render = (code: boolean, folded = false, away = false) => {
-    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: 0 })
+  const render = (code: boolean, folded = false, away = false, turn = botTurn) => {
+    const children = createElement(TerminalDrawer as never, { root: '/r', profile: 'dev', code, onFold: () => {}, folded, shells: true, steps: [], at: null, botTurn: turn })
     act(() => root.render(createElement(KeptPane, { away, children })))
   }
   render(code)
@@ -794,6 +794,18 @@ describe('Code terminal controls', () => {
     expect(host.textContent).not.toContain('two')
     expect(tabs(host)).toHaveLength(1)
     expect((opened as unknown as { id: string }[]).map(query => query.id)).toEqual(['one'])
+    act(() => root.unmount())
+  })
+
+  it('starts on the shell in another folder after a chat showed the bot’s commands, and shows them when the timeline lands on one', async () => {
+    http.mockResolvedValueOnce(list('one'))
+    const { host, root, render } = await mount(false, 2)
+    const shell = () => host.querySelector('.bench-terminal:not([hidden])')
+    expect(shell()).not.toBeNull()
+    render(false, false, false, 0)
+    expect(shell()).not.toBeNull()
+    render(false, false, false, 1)
+    expect(shell()).toBeNull()
     act(() => root.unmount())
   })
 })

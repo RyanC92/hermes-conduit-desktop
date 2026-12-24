@@ -137,8 +137,12 @@ export function TerminalDrawer({
     setListed('loading')
     void read()
   }, [read, shells])
+  // A drawer mounted for another chat's folder starts on its shell, whatever the chat before it was showing.
+  const seenBotTurn = useRef(botTurn)
   useEffect(() => {
-    if (botTurn) setBotSelected(true)
+    const changed = botTurn !== seenBotTurn.current
+    seenBotTurn.current = botTurn
+    if (changed && botTurn) setBotSelected(true)
   }, [botTurn])
   // A failed read is tried again while the drawer is up, so it comes back by itself.
   const retrying = readFailed !== null || (listed !== 'loading' && 'error' in listed && listed.retry)

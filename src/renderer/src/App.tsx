@@ -2873,6 +2873,10 @@ function Shell({
   useEffect(() => {
     if (DASHBOARD_WINDOW) return
     document.title = mainWindowTitle(windowChatTitle)
+    // Locked, signed out or on a setup screen, no chat is open to name.
+    return () => {
+      document.title = mainWindowTitle('')
+    }
   }, [windowChatTitle])
 
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
