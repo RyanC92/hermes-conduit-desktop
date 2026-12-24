@@ -1630,6 +1630,70 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     }
   })
 
+  it.each(['changed back to the original', 'changed again'])('asks before Back drops words %s while a save still carries others', async words => {
+    const saves: string[] = []
+    let finish!: () => void
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: 'original' }
+      if (path.includes('/workspace/save')) {
+        saves.push((body as { content: string }).content)
+        return new Promise(resolve => (finish = () => resolve({ ok: true, entry: { mtime: 200 } })))
+      }
+      return undefined
+    })
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.ws-viewer textarea.ws-editor')
+    const type = (text: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), text)
+        editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    const kept = words === 'changed again' ? 'changed again' : 'original'
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      type('changed')
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      type(kept)
+      act(() => button(host, '‹')!.click())
+      await settle()
+      act(() => { expect(cancelFrontDialog()).toBe(true) })
+      await settle()
+      expect(editor()?.value).toBe(kept)
+      await act(async () => finish())
+      await settle()
+      expect(editor()?.value).toBe(kept)
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves).toEqual(['changed', kept])
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
+  it('goes Back without a question when the running save carries the words shown', async () => {
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: 100 }] }
+      if (path.includes('read-text')) return { text: 'original' }
+      return path.includes('/workspace/save') ? new Promise(() => {}) : undefined
+    })
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      act(() => button(host, '‹')!.click())
+      await settle()
+      expect(cancelFrontDialog()).toBe(false)
+      expect(host.querySelector('.ws-viewer')).toBeNull()
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('keeps a stale Markdown edit without overwriting the file when Replace is declined', async () => {
     const saves: unknown[] = []
     const { host, root } = await draw([{ ...row('/r/plan.md', 5_000), kind: 'document' }], (_method, path, body) => {

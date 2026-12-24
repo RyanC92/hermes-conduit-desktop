@@ -90,6 +90,7 @@ type Feed = { stores: Store[]; pending: number; error: string | null }
 /**
  * `source`: a Markdown file shown as its source rather than formatted, as the Folder's and the phone's Show Source (issue 1043).
  * `draft`: the text being edited, with `version`, the file's date its folder listed as editing began (issue 1043, the phone's #4046).
+ * `saving`: the text a running save carries to the host.
  * `revealed`: a configuration file's text shown, which stays hidden until asked for, as on the phone.
  */
 type Viewer = {
@@ -102,9 +103,12 @@ type Viewer = {
   source?: boolean
   draft?: string
   version?: number
-  saving?: boolean
+  saving?: string
   revealed?: boolean
 }
+
+/** Whether leaving drops words: typed over the text shown, or put back to it while a save still carries others (desktop#2498). */
+const hasUnsavedWords = ({ draft, text, saving }: Viewer) => draft !== undefined && (draft !== text || (saving !== undefined && draft !== saving))
 
 /** A text file the viewer formats: Markdown, by its name (or its path, where the name doesn't carry the extension). */
 const isMarkdown = (item: ArtifactItem) => viewerKind(item.name) === 'markdown' || (!!item.path && viewerKind(item.path) === 'markdown')
@@ -884,7 +888,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     if (!replace && isConfiguration(path) && !(await dialogs.ask(t('Replace this file?')))) return
     const run = openRun.current
     const mine = (current: Viewer | null) => run === openRun.current && current?.item.id === item.id
-    setViewer(current => (mine(current) ? { ...current!, saving: true } : current))
+    setViewer(current => (mine(current) ? { ...current!, saving: draft } : current))
     setNote(null)
     const root = editRoot(path)
     try {
@@ -904,11 +908,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       // Text typed while the save ran stays as changes on the saved file.
       setViewer(current =>
         mine(current)
-          ? { ...current!, text: draft, draft: current!.draft === draft ? undefined : current!.draft, version: version ?? shown.version, saving: false }
+          ? { ...current!, text: draft, draft: current!.draft === draft ? undefined : current!.draft, version: version ?? shown.version, saving: undefined }
           : current
       )
     } catch (e) {
-      setViewer(current => (mine(current) ? { ...current!, saving: false } : current))
+      setViewer(current => (mine(current) ? { ...current!, saving: undefined } : current))
       const text = e instanceof Error ? e.message : String(e)
       if ((e as { code?: unknown }).code === 409 && (await dialogs.ask(`${text}\n\n${t('Replace it with your changes?')}`))) {
         const now = viewerRef.current
@@ -1196,17 +1200,17 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       <>
         <button
           className="secondary"
-          disabled={shown.saving}
+          disabled={shown.saving !== undefined}
           onClick={async () => {
             const now = viewerRef.current
-            if (now?.draft !== undefined && now.draft !== now.text && !(await dialogs.ask(t('Discard unsaved changes?')))) return
+            if (now && hasUnsavedWords(now) && !(await dialogs.ask(t('Discard unsaved changes?')))) return
             setViewer(current => (current?.item.id === shown.item.id ? { ...current, draft: undefined } : current))
           }}
         >
           {t('Cancel')}
         </button>
-        <button className="primary" disabled={shown.saving} onClick={() => void saveEdit(shown)}>
-          {shown.saving ? t('Saving…') : t('Save')}
+        <button className="primary" disabled={shown.saving !== undefined} onClick={() => void saveEdit(shown)}>
+          {shown.saving !== undefined ? t('Saving…') : t('Save')}
         </button>
       </>
     ) : (
@@ -1249,7 +1253,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           title={t('Back')}
           onClick={async () => {
             const now = viewerRef.current
-            if (now?.draft !== undefined && now.draft !== now.text && !(await dialogs.ask(t('Discard unsaved changes?')))) return
+            if (now && hasUnsavedWords(now) && !(await dialogs.ask(t('Discard unsaved changes?')))) return
             setViewer(null)
           }}
         >
@@ -1291,7 +1295,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             onChange={draft => {
               setViewer(current => (current?.item.id === viewer.item.id ? { ...current, draft } : current))
             }}
-            onSave={viewer.saving ? undefined : () => void saveEdit(viewer)}
+            onSave={viewer.saving !== undefined ? undefined : () => void saveEdit(viewer)}
           />
         ) : (
           <textarea
@@ -1307,7 +1311,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
             onKeyDown={e => {
               if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault()
-                if (!viewer.saving) void saveEdit(viewer)
+                if (viewer.saving === undefined) void saveEdit(viewer)
               }
             }}
           />
