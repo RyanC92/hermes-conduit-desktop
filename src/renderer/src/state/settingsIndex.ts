@@ -328,6 +328,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'calls.whenAsked', label: t('Call when I ask'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.decides', label: t('Hermes decides when to call'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.alerts', label: t('Call about approvals and questions'), page: 'calls', fallback: 'calls.enabled' },
+    { id: 'calls.ringNearExpiry', label: t('Ring about approvals just before they expire'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.quietAtScreen', label: t("Wait while I'm at a screen"), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.spacing', label: t('Time between calls'), page: 'calls', fallback: 'calls.enabled' },
     { id: 'calls.perHour', label: t('Calls per hour'), page: 'calls', fallback: 'calls.enabled' },

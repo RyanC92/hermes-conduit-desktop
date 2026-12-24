@@ -252,11 +252,25 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
                 <>
                   {toggle('calls.alerts', t('Call about approvals and questions'), draft.alerts, on => change({ alerts: on }))}
                   <p className="meta settings-caption">
-                    {draft.alerts && draft.quiet_at_screen
+                    {draft.alerts && draft.ring_near_expiry
+                      ? draft.quiet_at_screen
+                        ? t('Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.')
+                        : t('Hermes calls when a question has waited a minute, shortly before an approval times out, or when a request fails. In a live call you can answer out loud.')
+                      : draft.alerts && draft.quiet_at_screen
                       ? t('Hermes calls when it has waited for your OK or an answer, or when a request fails. In a live call you can answer out loud.')
                       : t(
                           'Hermes calls when it has waited a minute for your OK or an answer, or when a request fails. In a live call you can answer out loud.'
                         )}
+                  </p>
+                </>
+              ) : null}
+              {draft.alerts && draft.ring_near_expiry !== undefined ? (
+                <>
+                  {toggle('calls.ringNearExpiry', t('Ring about approvals just before they expire'), draft.ring_near_expiry, on => change({ ring_near_expiry: on }))}
+                  <p className="meta settings-caption">
+                    {t(
+                      "An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes."
+                    )}
                   </p>
                 </>
               ) : null}

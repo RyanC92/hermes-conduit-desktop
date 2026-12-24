@@ -10,6 +10,7 @@ export interface CallSettings {
   decides?: boolean
   alerts?: boolean
   quiet_at_screen?: boolean
+  ring_near_expiry?: boolean
   min_gap_s: number
   per_hour: number
   per_day: number
