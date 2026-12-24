@@ -46,10 +46,15 @@ export async function exportCard(post: ExportPost, profile: string, card: Card):
   return { markdown: answer.markdown, tables: answer.tables.filter(table => typeof table?.csv === 'string') }
 }
 
+/** Windows' device names, which can't start a file's name before its first dot. */
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i
+
 /** A file's name from a card's, which may hold anything. */
-export const exportName = (title: string | null | undefined, extension: string): string =>
+export const exportName = (title: string | null | undefined, extension: string): string => {
   // eslint-disable-next-line no-control-regex
-  `${[...(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim() || 'Card'}.${extension}`
+  const name = [...(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim().replace(/^\.+/, '').trim() || 'Card'
+  return `${RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, device => `${device} card`) : name}.${extension}`
+}
 
 const PICTURE_STYLE = `html,body{height:auto!important;min-height:0!important;overflow:visible!important}
 body{box-sizing:border-box;margin:0;padding:16px;background:var(--backdrop)}
@@ -72,6 +77,10 @@ const styles = (): string =>
 /** The drawn card as a page of its own, and how wide to draw it: a table wider than its card is shown whole. */
 export function picturePageOf(drawn: HTMLElement, title: string | undefined): { html: string; width: number } {
   const copy = drawn.cloneNode(true) as HTMLElement
+  // Where it is on screen may give it other edges than a card on its own has.
+  const { padding, border } = getComputedStyle(drawn)
+  copy.style.padding = padding
+  copy.style.border = border
   // What's typed or ticked is the element's, not its markup's.
   const typed = drawn.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
   copy.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea').forEach((field, index) => {

@@ -39,11 +39,13 @@ describe('a card taken out of Conduit', () => {
   it('makes a file name of any title', () => {
     expect(exportName('Loan: a/b\n"c"', 'png')).toBe('Loan a b c.png')
     expect(exportName('  ', 'csv')).toBe('Card.csv')
+    expect(exportName('CON', 'png')).toBe('CON card.png')
+    expect(exportName('..hidden', 'png')).toBe('hidden.png')
     expect(exportName(`${'a'.repeat(79)}😀b`, 'png')).toBe(`${'a'.repeat(79)}😀.png`)
   })
 
   it('draws the picture with what is typed, and the title where the window has it elsewhere', () => {
-    document.body.innerHTML = '<section class="shown-card"><input type="text" value="Ann"><textarea>old</textarea><select><option>one</option><option>two</option></select></section>'
+    document.body.innerHTML = '<section class="shown-card" style="padding: 0px; border: 0px"><input type="text" value="Ann"><textarea>old</textarea><select><option>one</option><option>two</option></select></section>'
     const drawn = document.querySelector<HTMLElement>('.shown-card')!
     drawn.querySelector('input')!.value = 'Zed'
     drawn.querySelector('textarea')!.value = 'new <b>'
@@ -51,6 +53,7 @@ describe('a card taken out of Conduit', () => {
     const { html } = picturePageOf(drawn, 'Loan')
     expect(html).toContain('<h4>Loan</h4>')
     expect(html).toContain('value="Zed"')
+    expect(html).toMatch(/shown-card"[^>]*padding: 0px/)
     expect(html).toContain('new &lt;b&gt;</textarea>')
     expect(html).toMatch(/<option>one<\/option><option selected[^>]*>two/)
     expect(drawn.querySelector('h4')).toBeNull()

@@ -51,6 +51,8 @@ export async function cardPicture(address: string, html: unknown, width: unknown
   })
   const page = window.webContents
   page.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // Its rules are this page's alone: it goes nowhere else.
+  page.on('will-navigate', event => event.preventDefault())
   const draw = async () => {
     await page.loadURL(`${address}/${id}`)
     // The page is given its size here, not the window: a window is held to the screen's.

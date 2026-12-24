@@ -63,7 +63,7 @@ const code = (error: unknown): number | undefined => {
 const httpFor = (store: Pick<PageStore, 'host'>): PageHttp => dashboardHttp(store.host)
 
 /** The calls that write a store's cards out, once its dashboard's plugin says it can (`card-export`); null until then. */
-function useExportPost(store: PageStore): PageHttp | null {
+export function useExportPost(store: PageStore): PageHttp | null {
   const key = storeKey(store)
   const [able, setAble] = useState<string | null>(null)
   useEffect(() => {
