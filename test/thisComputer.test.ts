@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, askHereAndOnPhone, pluginPhoneAsks, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON } = await import('../src/main/thisComputer')
+const { DeviceAuthority, askHereAndOnPhone, pluginPhoneAsks, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON, phonePollDelay } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, deviceExecEnv, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { applyEvent, attachBoards, emptyTranscript, fromHistory, onUserComputer, refusedOnUser } = await import('../src/renderer/src/state/transcript')
 
@@ -769,6 +769,110 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     expect(calls.settled).toEqual(['chat'])
   })
 
+  it('takes the phone’s copy back when the window’s answer can’t be sent', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const side = {
+      ...phone(['waiting'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway')))
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, () => new Promise<void>(() => undefined))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls.settled).toEqual(['chat'])
+    expect(calls.withdrawn).toBe(1)
+  })
+
+  it('tries taking the copy back again while the dashboard is still down, and keeps the window’s answer', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const delays: number[] = []
+    let tries = 0
+    const side = {
+      ...phone(['gone'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway'))),
+      withdraw: async () => {
+        tries++
+        if (tries < 3) throw new Error('Bad Gateway')
+        calls.withdrawn++
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), Promise.resolve()))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    for (let i = 0; i < 10 && calls.withdrawn === 0; i++) await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tries).toBe(3)
+    expect(calls.withdrawn).toBe(1)
+    // The first wait is the poll's own; the last two are the copy's retry backoff.
+    expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
+  })
+
+  it('gives up on taking the copy back after three failed attempts', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const delays: number[] = []
+    let tries = 0
+    const side = {
+      ...phone(['gone'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway'))),
+      withdraw: async () => {
+        tries++
+        throw new Error('Bad Gateway')
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), Promise.resolve()))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(tries).toBe(3)
+    expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
+    expect(calls.withdrawn).toBe(0)
+  })
+
+  it('drops a read that lands after the ask settled', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    let reads = 0
+    let release: (status: string) => void = () => undefined
+    const side = {
+      ...phone(['waiting'], calls),
+      read: () => {
+        reads++
+        return new Promise<string>(resolve => (release = resolve)) as never
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, instant)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reads).toBe(1)
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    expect(calls.settled).toEqual(['chat'])
+    // The read's answer arrives only now: the window's answer already stood and no settle follows.
+    release('once')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls.settled).toEqual(['chat'])
+    expect(reads).toBe(1)
+  })
+
+  it('starts no read once the ask settled while the poll waited', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    let reads = 0
+    let releaseWait: () => void = () => undefined
+    const side = { ...phone(['waiting'], calls), read: async () => (reads++, 'waiting') as never }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, () => new Promise<void>(resolve => (releaseWait = resolve)))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    releaseWait()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reads).toBe(0)
+  })
+
   it('mints the grant the phone chose, with the chat and tool call on its copy', async () => {
     const h = harness(on('atlas'))
     const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
@@ -784,5 +888,25 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     const answer = await h.authority.authorize(HOST, 'hermes', 'r1', { ...(authorize('atlas') as object), tool_call_id: 'call-9' } as never)
     expect(answer.ok && 'grant' in answer.result && answer.result.scope).toBe('once')
     expect(kept).toEqual([{ request: 'r1', bot: 'atlas', session: 's1', call: 'call-9', summary: 'Run a command: ls', detail: 'ls' }])
+  })
+
+  it('scrubs the phone copy’s cut text so no cut ends in half a character', async () => {
+    const h = harness(on('atlas'))
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    const kept: { summary?: string; detail?: string }[] = []
+    deps.ask = (_ask, signal) => new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    deps.wait = () => Promise.resolve()
+    deps.phone = {
+      keep: async (_host, _profile, body) => (kept.push(body), 'p1'),
+      read: async () => 'once',
+      settle: async () => 'once',
+      withdraw: async () => undefined
+    }
+    const summary = 's'.repeat(1_999) + '😀'
+    const detail = 'd'.repeat(3_999) + '😀'
+    await h.authority.authorize(HOST, 'hermes', 'r3', { ...(authorize('atlas', 's3') as object), summary, detail } as never)
+    expect(kept).toHaveLength(1)
+    expect(kept[0].summary).toBe('s'.repeat(1_999) + '\uFFFD')
+    expect(kept[0].detail).toBe('d'.repeat(3_999) + '\uFFFD')
   })
 })
