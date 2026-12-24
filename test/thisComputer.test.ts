@@ -741,6 +741,34 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     ])
   })
 
+  it('reads a plugin without the routes as no copy, and the window decides', async () => {
+    const asks = pluginPhoneAsks(async () => {
+      throw Object.assign(new Error('Not Found'), { code: 404 })
+    }, () => ({ id: 'pc-1', name: 'Asuka' }))
+    expect(await asks.read(HOST, 'atlas', 'p1')).toBe('gone')
+    const down = pluginPhoneAsks(async () => {
+      throw Object.assign(new Error('Bad Gateway'), { code: 502 })
+    }, () => ({ id: 'pc-1', name: 'Asuka' }))
+    await expect(down.read(HOST, 'atlas', 'p1')).rejects.toThrow('Bad Gateway')
+  })
+
+  it('lets the phone’s answer stand when the window answered before the copy was kept', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    let keep: (id: string) => void = () => undefined
+    const side = {
+      ...phone(['waiting'], calls),
+      keep: () => new Promise<string>(resolve => (keep = resolve)),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), 'once' as const)
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, () => new Promise<void>(() => undefined))
+    here.answer('chat')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    keep('p1')
+    expect(await asked).toBe('once')
+    expect(calls.settled).toEqual(['chat'])
+  })
+
   it('mints the grant the phone chose, with the chat and tool call on its copy', async () => {
     const h = harness(on('atlas'))
     const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps

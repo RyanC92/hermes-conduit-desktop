@@ -169,8 +169,8 @@ const statusOf = (body: unknown): PhoneStatus => {
 
 /**
  * The phone's copy through a dashboard's plugin, as this computer (Control from Hermes' id and name, so the
- * computer's own dialog keeps it and another computer shows it). A plugin without the routes answers 404, read as
- * no copy.
+ * computer's own dialog keeps it and another computer shows it). A plugin without the routes, or one that
+ * forgot the copy, answers 404: read as no copy.
  */
 export function pluginPhoneAsks(
   http: (host: string, method: string, path: string, body?: unknown) => Promise<unknown>,
@@ -182,7 +182,14 @@ export function pluginPhoneAsks(
       const kept = (await http(host, 'POST', phonePath('/asks', profile), { computer: me.id, name: me.name, ...ask })) as { id?: unknown }
       return str(kept?.id)
     },
-    read: async (host, profile, id) => statusOf(await http(host, 'GET', phonePath('/ask', profile, { computer: computer().id, id }))),
+    read: async (host, profile, id) => {
+      try {
+        return statusOf(await http(host, 'GET', phonePath('/ask', profile, { computer: computer().id, id })))
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === 404) return 'gone'
+        throw error
+      }
+    },
     settle: async (host, profile, id, answer) =>
       statusOf(
         await http(host, 'POST', phonePath('/ask', profile), {
@@ -234,6 +241,7 @@ export async function askHereAndOnPhone(
       let now: PhoneStatus
       try {
         now = await phone.read(host, profile, id)
+        if (settled) break
         failures = 0
       } catch {
         // A dashboard that's down for a moment: read again, less often while it stays down.
@@ -258,12 +266,11 @@ export async function askHereAndOnPhone(
       void keeping.then(id => (id ? phone.withdraw(host, profile, id) : undefined)).catch(() => undefined)
       return first.answer
     }
-    // Answered here before the copy was kept: it's still settled, so the phone never offers it.
-    if (!kept) {
-      void keeping.then(id => (id ? phone.settle(host, profile, id, first.answer) : undefined)).catch(() => undefined)
-      return first.answer
-    }
-    const stands = await phone.settle(host, profile, kept, first.answer).catch((): PhoneStatus => first.answer)
+    // Answered here, maybe before the copy was kept: it's settled once it is, and the phone's answer stands if it
+    // came first.
+    const id = kept || (await keeping)
+    if (!id) return first.answer
+    const stands = await phone.settle(host, profile, id, first.answer).catch((): PhoneStatus => first.answer)
     return answered(stands) ? stands : first.answer
   } finally {
     signal.removeEventListener('abort', abort)
@@ -403,7 +410,7 @@ export class DeviceAuthority {
       bot: shown.bot,
       session: sessionId,
       call: str(params.tool_call_id),
-      summary: shown.summary,
+      summary: shown.summary.slice(0, ASK_SUMMARY_MAX),
       detail: shown.detail.slice(0, PHONE_DETAIL_MAX)
     }
     const asked = askHereAndOnPhone(signal => this.deps.ask(shown, signal), this.deps.phone, { host, profile: who.profile, body: copy }, close.signal, this.deps.wait)
