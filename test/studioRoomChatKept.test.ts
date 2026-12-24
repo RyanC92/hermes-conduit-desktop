@@ -22,7 +22,7 @@ const cut = (key: string): CutState => ({
 })
 const agent = (id: string, name: string): AgentView =>
   ({ id, name, kind: 'hermes', host: 'http://hermes.test', profile: id, chat: `chat-${id}`, joined: 0, lastCall: 0, state: 'idle', live: true, why: '' }) as AgentView
-const tab = (label: string) => [...div.querySelectorAll<HTMLButtonElement>('button[role=tab]')].find(b => b.textContent?.trim() === label)!
+const tab = (label: string) => [...div.querySelectorAll<HTMLButtonElement>('button[role=tab]')].find(b => b.textContent?.trim().startsWith(label))!
 const click = (button: HTMLButtonElement) => act(() => button.click())
 const tick = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 70))))
 const frame = () => div.querySelector<HTMLElement>('webview.film-chat')
@@ -34,14 +34,15 @@ const told = (el: HTMLElement) => {
   }
   return said
 }
-const draw = async () => {
+const draw = async (more: Partial<StudioView> = {}) => {
   v = {
     id: 'fixture', title: 'Kept room', folder: '/fixture', files: 'http://127.0.0.1:1/p/fixture/file?k=x',
     sceneUrl: '', page: '', stageScene: null, scenes: {}, plan: { scenes: [{ id: 'shot' }] },
     cuts: { working: cut('working') }, passes: [],
     notes: [], changes: [], shelf: [], needs: [], sources: [], board: [], idea: '', pages: [], facts: [],
     agents: [agent('nahida', 'Nahida')],
-    log: [], queue: [], rendering: null, problem: null, commands: []
+    log: [], queue: [], rendering: null, problem: null, commands: [],
+    ...more
   } as unknown as StudioView
   const path = '../src/renderer/src/studio/Studio'
   const { StudioApp } = await import(/* @vite-ignore */ path)
@@ -127,4 +128,51 @@ it('opens no chat behind Your changes before the Room has shown it', async () =>
   await settle()
   expect(frame()).toBeTruthy()
   expect(opens).toEqual(['nahida'])
+})
+
+it('opens a chat that failed while kept away again as the Room comes back', async () => {
+  localStorage.setItem('conduit.studio.sideTab', 'room')
+  await draw()
+  await settle()
+  const el = frame()!
+  click(tab('Your changes'))
+  await settle()
+  // the page can't load meanwhile (its dashboard went, say)
+  act(() => void el.dispatchEvent(Object.assign(new Event('did-fail-load'), { errorCode: -105, isMainFrame: true })))
+  await settle()
+  expect(frame()).toBeNull()
+  expect(opens).toEqual(['nahida'])
+
+  click(tab('Room'))
+  await settle()
+  expect(opens).toEqual(['nahida', 'nahida'])
+  expect(frame()).toBeTruthy()
+})
+
+it('lets the chat go when another agent is picked behind Your changes, even if the first is picked again', async () => {
+  localStorage.setItem('conduit.studio.sideTab', 'room')
+  await draw({ agents: [agent('nahida', 'Nahida'), agent('furina', 'Furina')], changes: [{ id: 'C-1', kind: 'change', status: 'draft', text: 'x' }] } as unknown as Partial<StudioView>)
+  await settle()
+  expect(opens).toEqual(['nahida'])
+  click(tab('Your changes'))
+  await settle()
+  const to = div.querySelector<HTMLSelectElement>('.send select')!
+  const pick = (id: string) =>
+    act(() => {
+      to.value = id
+      to.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+  pick('furina')
+  await settle()
+  expect(frame()).toBeNull()
+  pick('nahida')
+  await settle()
+  expect(frame()).toBeNull()
+  expect(opens).toEqual(['nahida'])
+
+  click(tab('Room'))
+  await settle()
+  expect(frame()).toBeTruthy()
+  expect(opens).toEqual(['nahida', 'nahida'])
 })

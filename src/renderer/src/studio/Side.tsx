@@ -128,10 +128,11 @@ export function Side({
   // an agent Studio runs (Claude Code, Codex): its conversation, shown whole in the Room
   const streamWith = target && roomTalk(target) === 'stream' ? target : undefined
   // the Room's conversation stays open while Your changes shows, so coming back to the Room doesn't load the chat
-  // page again: kept for the agent the Room last showed, let go when another agent is picked
+  // page again: kept for the agent the Room last showed, let go when another agent is picked, even back again
   const roomWith = chatWith ?? streamWith
   const [keptRoom, setKeptRoom] = useState<string | null>(null)
-  if (tab === 'room' && (roomWith?.id ?? null) !== keptRoom) setKeptRoom(roomWith?.id ?? null)
+  const keepRoom = tab === 'room' ? (roomWith?.id ?? null) : roomWith?.id === keptRoom ? keptRoom : null
+  if (keepRoom !== keptRoom) setKeptRoom(keepRoom)
   const roomAway = tab !== 'room'
   const roomKept = !!roomWith && (!roomAway || roomWith.id === keptRoom)
   const [filmNote, setFilmNote] = useState<string | null>(null)
@@ -826,7 +827,10 @@ function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
 /** The Studio window says where a film chat's frame sits, as the main window does for a docked chat. */
 const tellStudio: TellFrameAt = (frameId, at) => host().frameAt?.(frameId, at)
 
-/** Tells the film chat's page whether the Room is on screen, so it notifies, and counts nothing read, while it isn't. */
+/**
+ * Tells the film chat's page whether the Room is on screen, so it notifies, and counts nothing read, while it isn't.
+ * The main window's tellDockedShown, here because components/DockedChat.tsx brings the main window's kept hosts with it.
+ */
 function tellShown(frame: HTMLElement | null, shown: boolean): void {
   const page = frame as (HTMLElement & { send(channel: string, ...args: unknown[]): unknown }) | null
   try {
@@ -897,6 +901,15 @@ function FilmChat({ v, agent, shown }: { v: StudioView; agent: AgentView; shown:
   useEffect(() => {
     if (url) tellShown(view.current, shown)
   }, [url, shown])
+  // a chat that failed while kept away opens again as the Room comes back, as it did when the frame went with the tab
+  const failedAway = useRef(false)
+  useEffect(() => {
+    if (!shown) failedAway.current ||= !!error
+    else if (failedAway.current) {
+      failedAway.current = false
+      if (error) setTries(n => n + 1)
+    }
+  }, [shown, error])
   if (url) return <webview ref={view} className="film-chat" {...WEBVIEW_POPUPS} src={url} />
   return (
     <div className="film-chat waiting">
