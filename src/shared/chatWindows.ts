@@ -18,6 +18,12 @@ export function chatWindowTitle(chat: string, bot?: string): string {
   return by && by !== name ? `${name} — ${by}` : name
 }
 
+/** The main window's title: the chat it shows, so time trackers and window lists can tell chats apart. */
+export function mainWindowTitle(chat: string): string {
+  const name = chat.trim()
+  return name && name !== 'Conduit' ? `${name} · Conduit` : 'Conduit'
+}
+
 /**
  * The chat a window is opened for, from what a page asked for: only the fields a window uses, on the dashboard
  * the main process settled on. Its lineage root goes with it, so a delete from the window finds its category (issue 3658).

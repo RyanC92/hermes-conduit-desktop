@@ -76,7 +76,7 @@ import {
   type WorkspaceTab,
   type WorkspaceTabs
 } from './state/workspaceTabs'
-import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID } from '@shared/chatWindows'
+import { CHAT_WINDOW_LIMIT, LIVE_CALL_WINDOW_ID, mainWindowTitle } from '@shared/chatWindows'
 import { baseName, pathForDraft } from './state/workspace'
 import { useLinkOpener } from './state/linkOpener'
 import { terminalMenuRoute } from './state/terminalMenu'
@@ -2868,11 +2868,11 @@ function Shell({
       ? selected.title
       : cleanTitle(chat.title || selected.title || '') || (selected.id ? '' : t('New chat'))
 
-  // The main window is named for the chat it shows, so window-title tools (time trackers, the window list) can tell chats apart.
+  // A dashboard's own window keeps its Hermes' name.
   const windowChatTitle = section === 'chats' ? (dockedChat ? cleanTitle(dockedChat.title ?? '') : title) : ''
   useEffect(() => {
     if (DASHBOARD_WINDOW) return
-    document.title = windowChatTitle ? `${windowChatTitle} · Conduit` : 'Conduit'
+    document.title = mainWindowTitle(windowChatTitle)
   }, [windowChatTitle])
 
   // The open chat's own menu (issue 448): its row's steps, where the Chats list has its row.
