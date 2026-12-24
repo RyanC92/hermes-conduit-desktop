@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * Every looping animation moves 30 times a second on one beat (state/motionBeat.ts): at every refresh of a 120 Hz
- * screen they starved a video playing beside a working bot's chat.
+ * Everything that keeps moving in a window moves in one frame, 30 times a second (state/motionBeat.ts): moving at every
+ * refresh, or each in frames of its own, starved a video playing beside a working bot's chat.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCompiler, stylesFor } from '../src/renderer/src/plugins/tailwind'
-import { BEAT_MS, beatOf, keepLoopsOnBeat } from '../src/renderer/src/state/motionBeat'
+import { BEAT_MS, keepLoopsOnBeat, nextBeat, onBeat } from '../src/renderer/src/state/motionBeat'
 
 const renderer = join(__dirname, '../src/renderer')
 const sheets = readdirSync(renderer, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.css') && !f.includes('node_modules'))
@@ -27,10 +27,32 @@ describe('looping animations', () => {
       expect((Number(seconds) * 1000) / stretches / Number(steps), loop).toBeCloseTo(BEAT_MS, 1)
     }
   })
+})
+
+describe('the beat', () => {
+  let frames: FrameRequestCallback[]
+  let clock: number
+  let changed: Set<number>
+  /** Draws every frame of `ms` on a screen of `hz`. */
+  const run = (ms: number, hz: number) => {
+    for (const end = clock + ms; clock < end; clock += 1000 / hz) for (const cb of frames.splice(0)) cb(clock)
+  }
+  beforeEach(() => {
+    frames = []
+    clock = 5_000
+    changed = new Set()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  })
+  afterEach(() => {
+    stop()
+    stop = () => {}
+    run(100, 60)
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
 
   let stop = () => {}
-  afterEach(() => stop())
-
   /** An element whose animations are these, telling the page that `name` started on it. */
   const starts = (name: string, animations: object[]) => {
     const element = document.createElement('i')
@@ -38,24 +60,78 @@ describe('looping animations', () => {
     Object.assign(element, { getAnimations: () => animations })
     element.dispatchEvent(Object.assign(new Event('animationstart', { bubbles: true }), { animationName: name }))
   }
-  const animation = (animationName: string, startTime: number | null, iterations = Infinity) => ({ animationName, startTime, effect: { getTiming: () => ({ iterations }) } })
-
-  it('start on the beat, wherever they began, so they all change at the same refresh', () => {
-    stop = keepLoopsOnBeat()
-    const [a, b] = [animation('pulse', 1010), animation('pulse', 1027.4)]
-    starts('pulse', [a, b])
-    for (const one of [a, b]) {
-      expect(one.startTime! / BEAT_MS).toBeCloseTo(Math.round(one.startTime! / BEAT_MS), 6)
-      expect(one.startTime).toBeLessThanOrEqual(1027.4)
+  /** An animation that notes the frames it moves in. */
+  const animation = (animationName: string, currentTime = 0, iterations = Infinity) => {
+    let at = currentTime
+    return {
+      animationName,
+      playState: 'running',
+      effect: { getTiming: () => ({ iterations }) },
+      pause() { this.playState = 'paused' },
+      play() { this.playState = 'running' },
+      get currentTime() { return at },
+      set currentTime(ms: number) { (at = ms), changed.add(clock) }
     }
-    expect(beatOf(a.startTime! + 0.001)).toBe(beatOf(1010))
+  }
+
+  it.each([60, 120, 144])('changes a window with orbs, loops and a streaming reply 30 times a second at most, at %i Hz', hz => {
+    stop = keepLoopsOnBeat()
+    const off = [onBeat(() => changed.add(clock)), onBeat(() => changed.add(clock))]
+    starts('pulse', [animation('pulse')])
+    run(7, hz)
+    starts('spin', [animation('spin'), animation('spin', 11)])
+    // a reply's words arrive faster than any screen draws
+    let quiet = () => {}
+    const reply = () => (quiet = nextBeat(() => (changed.add(clock), reply())))
+    reply()
+    changed.clear()
+    run(1000, hz)
+    expect(changed.size).toBeGreaterThanOrEqual(29)
+    expect(changed.size).toBeLessThanOrEqual(31)
+    for (const end of [...off, quiet]) end()
   })
 
-  it('leave an animation that ends, one not started and another’s alone', () => {
+  it('moves a loop at its own speed from where it was', () => {
     stop = keepLoopsOnBeat()
-    const [once, waiting, other] = [animation('pulse', 1010, 1), animation('pulse', null), animation('spin', 1010)]
-    starts('pulse', [once, waiting, other])
-    expect([once.startTime, waiting.startTime, other.startTime]).toEqual([1010, null, 1010])
+    const loop = animation('pulse', 400)
+    starts('pulse', [loop])
+    expect(loop.playState).toBe('paused')
+    run(2000, 120)
+    expect(Math.abs(loop.currentTime - 2400)).toBeLessThan(2 * BEAT_MS)
+  })
+
+  it('leaves an animation that ends and another’s alone, and lets go of one the browser dropped', () => {
+    stop = keepLoopsOnBeat()
+    const [once, other, gone] = [animation('pulse', 0, 1), animation('spin'), animation('pulse')]
+    starts('pulse', [once, other, gone])
+    expect([once.playState, other.playState, gone.playState]).toEqual(['running', 'running', 'paused'])
+    gone.playState = 'idle'
+    changed.clear()
+    run(200, 60)
+    expect(changed.size).toBe(0)
+    // nothing left to move: no more frames are asked for
+    expect(frames).toHaveLength(0)
+  })
+
+  it('hands the loops back to the browser when it stops', () => {
+    stop = keepLoopsOnBeat()
+    const loop = animation('pulse')
+    starts('pulse', [loop])
+    stop()
+    expect(loop.playState).toBe('running')
+  })
+
+  it('goes on after one of its moves fails, and never runs a cancelled one', () => {
+    const cancelled = vi.fn()
+    nextBeat(cancelled)()
+    const off = onBeat(() => { throw new Error('no') })
+    expect(() => run(40, 60)).toThrow('no')
+    off()
+    const next = vi.fn()
+    nextBeat(next)
+    run(100, 60)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(cancelled).not.toHaveBeenCalled()
   })
 })
 

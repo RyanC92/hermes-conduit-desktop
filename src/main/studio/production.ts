@@ -2959,7 +2959,8 @@ export class Production extends EventEmitter {
     // a file something still has open (Windows refuses to delete it) stays until a later tidy: never fail the Cut over it
     const remove = (f: string, recursive = false) => {
       try {
-        rmSync(f, { force: true, recursive })
+        // no wait before it gives up on an open file: the whole app, the players' files with it, would wait too
+        rmSync(f, { force: true, recursive, retryDelay: 0 })
       } catch {
         /* next time */
       }

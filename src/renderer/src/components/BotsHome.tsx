@@ -13,7 +13,7 @@ import {
   type Room,
 } from "../state/groups";
 import { starterFace } from "../state/starterFaces";
-import { useAvatar, useFace } from "../state/useBots";
+import { useAvatar, useFace, useFacePlays } from "../state/useBots";
 import { canDelete } from "../state/botActions";
 import { matchesBot, sectionOpen } from "../state/botSearch";
 import { HideListButton } from "./HideListButton";
@@ -21,6 +21,7 @@ import { Icon } from "./icons";
 import { Orb } from "./Orb";
 import { orbForDoing } from "../state/liveDoing";
 import { FacePet } from "./FacePet";
+import { MovingFace } from "./MovingFace";
 import { PetSprite } from "./PetSprite";
 import { usePet, usePetPicture } from "../state/pets";
 import { inviteRowLine, type RoomInvite } from "../state/roomInvites";
@@ -69,7 +70,9 @@ export function useReplyFace(bot: Bot | undefined): ((moving: boolean) => ReactN
  * and never with Reduce Motion; everywhere else it keeps its first frame.
  */
 export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size: number; moving?: boolean; host?: string }) {
-  const url = useFace(useAvatar(bot.name, bot.hasAvatar, host), moving);
+  const picture = useAvatar(bot.name, bot.hasAvatar, host);
+  const url = useFace(picture, moving);
+  const plays = useFacePlays(picture, moving);
   // Its ring is its chat's glow color, as on the phone.
   const color = useContext(GlowContext)(bot.name);
   // Pets as pictures (Appearance › Pets): the bot's pet in its face, idling where the face moves, another combined
@@ -102,7 +105,9 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
       }}
       aria-hidden="true"
     >
-      {url ? (
+      {url && plays ? (
+        <MovingFace url={url} size={size} />
+      ) : url ? (
         <img src={url} alt="" draggable={false} />
       ) : (
         <StarterFaceArt

@@ -21,7 +21,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { Readable } from 'node:stream'
+import { pipeline, Readable } from 'node:stream'
 import { cleanSteps, describeAnchor, filmChatTitle, roomTalk, type AgentDid, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
@@ -679,11 +679,11 @@ export class StudioServer {
         return
       }
       res.writeHead(206, { 'content-type': type, 'content-length': b - a + 1, 'content-range': `bytes ${a}-${b}/${size}`, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' })
-      createReadStream(f, { start: a, end: b }).pipe(res)
+      answer(res, f, a, b)
       return
     }
     res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'no-cache' })
-    createReadStream(f).pipe(res)
+    answer(res, f)
   }
 
   /** One JSON-RPC message; null for a notification. */
@@ -1017,6 +1017,14 @@ addEventListener('message', e => {
 </script>`
 }
 
+
+/**
+ * Sends a file (or a stretch of it), and closes it once the answer ends or the player leaves partway, as it does at
+ * each seek and clip change. A file left open can't be deleted on Windows, where the Cuts tidied away piled up.
+ */
+function answer(res: ServerResponse, file: string, start = 0, end = Infinity): void {
+  pipeline(createReadStream(file, { start, end }), res, () => {})
+}
 
 /** The host's answer to a streamed stretch, passed on to the window's player as it arrives. */
 function relay(res: ServerResponse, response: Response, type: string): void {

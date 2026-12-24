@@ -1,7 +1,7 @@
 // Conduit Studio's engine without Electron or FFmpeg: a production with a fake
 // renderer and a fake way to reach agents, its MCP tools through the local
 // server, and the window's file addresses.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, statSync, utimesSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, mkdirSync, readlinkSync, statSync, utimesSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -3876,6 +3876,37 @@ it('passes a host film’s video on to the window’s player as it arrives, with
     expect(answer.headers.get('content-type')).toBe('video/mp4')
     expect(await answer.text()).toBe('2345')
     expect(asked).toEqual(['shelf/take.mp4 bytes=2-5'])
+  } finally {
+    s.stop()
+  }
+})
+
+// Linux lists a process's open files; the server is the same code on every system
+it.skipIf(!existsSync('/proc/self/fd'))('closes a video the player leaves partway, so a Cut tidied away can be deleted on Windows', async () => {
+  const { p } = production()
+  mkdirSync(join(p.data, 'cuts'), { recursive: true })
+  const file = join(p.data, 'cuts', 'cut-abc.mp4')
+  writeFileSync(file, Buffer.alloc(16 << 20))
+  const open = () =>
+    readdirSync('/proc/self/fd').filter(fd => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`) === file
+      } catch {
+        return false
+      }
+    }).length
+  const s = new StudioServer({ byId: () => p } as unknown as StudioHub)
+  await s.start()
+  try {
+    for (const range of [undefined, 'bytes=1000-']) {
+      const req = request(`${s.filesBase(p.id).replace('/file?', '/file/cuts/cut-abc.mp4?')}`, { headers: range ? { range } : {} })
+      req.end()
+      const res = await new Promise<import('node:http').IncomingMessage>(ok => req.on('response', ok))
+      await new Promise(ok => res.once('data', ok))
+      expect(open()).toBe(1)
+      res.destroy()
+      await vi.waitFor(() => expect(open()).toBe(0))
+    }
   } finally {
     s.stop()
   }

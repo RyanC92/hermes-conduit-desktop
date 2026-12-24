@@ -3006,7 +3006,8 @@ html[data-window='quick'] body {
   letter-spacing: 0.02em;
 }
 
-.bot-avatar img {
+.bot-avatar img,
+.bot-avatar:not(.pet-picture) canvas {
   width: 100%;
   height: 100%;
   object-fit: cover;

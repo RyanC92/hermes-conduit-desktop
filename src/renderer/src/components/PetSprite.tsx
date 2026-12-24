@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
+import { onBeat } from '../state/motionBeat'
 import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, petRow, petSmoothed, type PetInfo, type PetState } from '../state/pets'
 
 /**
@@ -7,8 +8,8 @@ import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, petRow, petSmoothed, type PetInfo, ty
  * CSS pixels; the width follows the sheet's cells.
  *
  * `still` draws the pose's first frame and stops, as does Reduce Motion, a
- * hidden window and a pet scrolled out of sight. Every pet on screen shares
- * one animation frame, as the orbs do.
+ * hidden window and a pet scrolled out of sight. Every pet on screen
+ * moves on the app's beat, as the orbs do (state/motionBeat.ts).
  */
 export const PetSprite = memo(function PetSprite({
   info,
@@ -58,13 +59,14 @@ export const PetSprite = memo(function PetSprite({
     const tick = (now: number) => draw(Math.floor((now % loopMs) / (loopMs / frames)) % frames)
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let visible = true
+    let off: (() => void) | null = null
+    const rest = () => (off?.(), (off = null))
     const sync = () => {
       drawn = -1
       if (still || frames <= 1 || motion?.matches || !visible) {
-        clock.delete(tick)
+        rest()
         draw(0)
-      } else clock.add(tick)
-      run()
+      } else off ??= onBeat(tick)
     }
     const loaded = () => sync()
     if (!image.complete) image.addEventListener('load', loaded)
@@ -79,7 +81,7 @@ export const PetSprite = memo(function PetSprite({
     motion?.addEventListener?.('change', sync)
     sync()
     return () => {
-      clock.delete(tick)
+      rest()
       image.removeEventListener('load', loaded)
       io?.disconnect()
       motion?.removeEventListener?.('change', sync)
@@ -97,23 +99,6 @@ export const PetSprite = memo(function PetSprite({
     />
   )
 })
-
-/** One animation frame for every pet on screen, paused while the window is hidden. */
-const clock = new Set<(now: number) => void>()
-let raf = 0
-function run() {
-  if (raf || !clock.size) return
-  raf = requestAnimationFrame(step)
-}
-function step(now: number) {
-  raf = 0
-  if (document.visibilityState === 'hidden') {
-    document.addEventListener('visibilitychange', run, { once: true })
-    return
-  }
-  for (const tick of clock) tick(now)
-  run()
-}
 
 /** Each sheet decoded once, however many pets on screen draw it (a room's replies, the list and the floating pet). */
 const sheets = new Map<string, HTMLImageElement>()

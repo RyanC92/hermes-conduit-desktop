@@ -86,6 +86,7 @@ import { dashboardProfilePath } from './dashboardProfile'
 import { authorityModelPick, moveChat } from './chatActions'
 import { beginCompressing, compactionEdge, compressChat, compressionAlreadyRunning, compressionNote, hermesCompressed, hermesCompressedSession, hermesCompressing, isCompressing, useCompressing } from './compress'
 import { isMissingMethod } from './missingMethod'
+import { nextBeat } from './motionBeat'
 import { isResumeTooLong, LONG_CHAT_PAGE, LONG_CHAT_PAGES, mergedOlderAt, newestPageItems, newestPages, olderRows, rowsSince, rowsStandIn, settleRunning } from './longChat'
 import { knownChatLength, noteChatLength } from './chatLength'
 import { profileBusyMode, sendIntoRunningTurn } from './busyMode'
@@ -521,7 +522,7 @@ const usageOf = (frame: unknown): { usage?: unknown } => {
 /** A new chat's session came back after another chat opened (the phone's "A new chat that something waits on"). */
 class ChatMovedOn extends Error {}
 
-/** The longest a delta waits when no frame comes (a hidden window). */
+/** The longest a delta waits when no beat comes (a hidden window). */
 const DELTA_FLUSH_MS = 100
 
 /** How long a chat with nothing saved waits for the connection before it says there is none. */
@@ -555,15 +556,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
   /** The transcript as it is now, for a callback or a cleanup. */
   const [transcriptRef] = useState(() => ({ get current() { return transcriptStore.get() } }))
   /**
-   * A reply's deltas wait for the next frame and go as one (coalesceDeltas),
-   * so a fast stream changes the transcript once a frame rather than per
-   * chunk (desktop#197). Anything else this hook does goes after them.
+   * A reply's deltas wait for the next beat (motionBeat.ts) and go as one
+   * (coalesceDeltas), so a fast stream changes the transcript in the frames the
+   * orbs beside it draw in rather than per chunk (desktop#197). Anything else this hook does goes after them.
    */
   const deltas = useRef<GatewayEventMessage[]>([])
-  const frame = useRef<{ raf: number; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const frame = useRef<{ off: () => void; timer: ReturnType<typeof setTimeout> } | null>(null)
   const cancelFrame = () => {
     if (!frame.current) return
-    cancelAnimationFrame(frame.current.raf)
+    frame.current.off()
     clearTimeout(frame.current.timer)
     frame.current = null
   }
@@ -980,7 +981,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         if (STREAMING_DELTAS.has(event.type)) {
           deltas.current.push(event)
           // A hidden or minimized window gets no frames: a timer flushes there instead, so deltas never pile up.
-          if (!frame.current) frame.current = { raf: requestAnimationFrame(flushDeltas), timer: setTimeout(flushDeltas, DELTA_FLUSH_MS) }
+          if (!frame.current) frame.current = { off: nextBeat(flushDeltas), timer: setTimeout(flushDeltas, DELTA_FLUSH_MS) }
           return
         }
         dispatch({ type: 'event', event })

@@ -245,4 +245,4 @@ export function useAvatar(name: string, hasAvatar: boolean, host?: string): stri
   return url
 }
 
-export { useFace } from './useFace'
+export { useFace, useFacePlays } from './useFace'
