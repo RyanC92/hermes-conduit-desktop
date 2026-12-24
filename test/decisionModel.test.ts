@@ -173,7 +173,7 @@ describe('the decision model', () => {
 
 describe('a key sent to this dashboard', () => {
   it('is called readable only where it is', () => {
-    for (const address of ['http://192.168.1.20:9119', 'HTTP://hermes.example.com', 'http://[fd12:3456::1]:9119']) expect(readableOnTheWay(address), address).toBe(true)
+    for (const address of ['http://192.168.1.20:9119', 'HTTP://hermes.example.com', 'http://[fd12:3456::1]:9119', 'http://[::ffff:7f:1]:9119']) expect(readableOnTheWay(address), address).toBe(true)
     for (const address of ['https://hermes.example.com', 'http://localhost:9119', 'http://127.0.0.1', 'http://127.1:9119', 'http://0.0.0.0:9119', 'http://[::ffff:127.0.0.1]:9119', 'http://100.101.102.103:9119', 'http://box.tail1234.ts.net', 'http://[fd7a:115c:a1e0::1]:9119', '', undefined])
       expect(readableOnTheWay(address), address).toBe(false)
   })

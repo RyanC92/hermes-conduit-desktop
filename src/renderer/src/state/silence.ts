@@ -43,9 +43,12 @@ function splitLastLine(text: string): [string, string] {
 
 /**
  * A bracketed marker the text opens with, up to what it says next: after punctuation, on a new line or as a new
- * sentence that starts like one. One the sentence goes on from ("[SILENT] is what I answer") is prose, and a Markdown link's label is no marker.
+ * sentence that starts like one, as often as it's repeated. One the sentence goes on from ("[SILENT] is what I answer") is prose, and a Markdown link's label is no marker.
  */
-const LEAD = /^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*:\/\/)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]))/u
+const LEAD = /^(?:\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\](?:\s*\n\s*|[^\S\n]*(?:[–—。]+|\.+(?=\s)|[:：](?!\s*\S*:\/\/)|-+(?=\s))\s*|[^\S\n]+(?=[\p{Lu}\p{N}*`"“(]|\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\]|\[[^\]\n]+\]\()))+/u
+
+/** A bracket after a marker, still open or just closed: another marker or a link, which only what follows tells. */
+const OPEN_BRACKET = /^\s*\[(?:[Ss][Ii][Ll][Ee][Nn][Tt]|静默|沉默)\][^\S\n]+\[[^\]\n]*\]?$/u
 
 /** The text after a marker it opens with, or all of it. */
 export const withoutLead = (text: string): string => text.replace(LEAD, '')
@@ -61,7 +64,7 @@ export function silenceShown(text: string): string {
 
 /** What a reply still streaming shows: held back while it, or its last line after real words, could still become a marker. */
 export function streamShown(text: string): string {
-  if (couldBecomeMarker(text)) return ''
+  if (couldBecomeMarker(text) || OPEN_BRACKET.test(text)) return ''
   text = withoutLead(text)
   if (couldBecomeMarker(text)) return ''
   const [head, tail] = splitLastLine(text)
