@@ -22,6 +22,8 @@ export interface ChatMarks {
   unread: string[]
   /** Star key → when its star was last changed here, in ms (0 for stars kept before sync). */
   starTimes?: Record<string, number>
+  /** Chats with a turn running → whether they draw a dot meanwhile (state/hiddenRows). Never stored. */
+  held?: Record<string, boolean>
 }
 
 export const markKey = (row: { id: string; profile?: string }) => `${row.profile ?? 'default'}\t${row.id}`
@@ -246,6 +248,8 @@ export function migrateStarKeys(
 export function isUnread(marks: ChatMarks, row: ChatRow): boolean {
   const key = markKey(row)
   if (marks.unread.includes(key)) return true
+  const held = marks.held?.[key]
+  if (held !== undefined) return held
   const at = row.activeAt ?? 0
   // Hermes' own flag, unless this computer has seen the chat since its last activity.
   if (row.unread && (marks.seen[key] ?? -1) < at) return true

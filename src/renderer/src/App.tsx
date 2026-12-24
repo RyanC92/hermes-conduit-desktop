@@ -342,7 +342,7 @@ import { NotificationSoundSetting } from './components/NotificationSoundSetting'
 import { loadNotificationSound, playNotificationSound, withNotificationSound } from './state/notificationSound'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
-import { useHiddenRowReads } from './state/hiddenRows'
+import { holdRunningTurns, useHiddenRowReads } from './state/hiddenRows'
 import { botsWithLatestPreviews, previewAsks, useLatestPreviews, withLatestPreviews } from './state/latestPreviews'
 import { muteOf, muteOfTarget, muteProfilesToAsk, turnNotifies, useChatMute, type MuteTarget } from './state/chatMute'
 import { SCALES, applyScale, glyphs, nextScale, readScale, reservedCombos, scaleFromStorage, shortcutFor, wheelSteps } from './state/shortcuts'
@@ -2804,7 +2804,10 @@ function Shell({
   )
   // A bot's background work (hidden rows) doesn't make its chat unread (state/hiddenRows).
   const hiddenRowsHttp = useCallback((method: 'POST', path: string, body?: unknown) => gateway.http(method, path, body), [])
-  useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
+  const rowReads = useHiddenRowReads(hiddenRowsHttp, connected, list.rows, marks, updateMarks, markHost)
+  // The marks the dots are drawn from: a running turn's held back (below, once the live registry is read).
+  const drawnMarks = useRef(marks)
+  const drawsUnread = useCallback((row: ChatRow) => isRowUnread(drawnMarks.current, row), [])
   const openId = chat.storedId ?? selected.id
   const openRow = openId ? list.rows?.find(row => row.id === openId) : undefined
   // The open chat reads as read, unless it was marked unread while open (state/openChatRead).
@@ -2819,7 +2822,7 @@ function Shell({
   const dmBot = dmAuthor ? dmAuthorBot(dmAuthor, glowBots) : undefined
   const dmFace = useReplyFace(dmBot)
   const inboundAuthor = dmAuthor ? { name: dmBot?.title || dmAuthor, face: dmFace } : undefined
-  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected)
+  const toggleRead = useOpenChatRead(dockedChat ? null : openId, readRow, marks, updateMarks, writeUnread, connected, drawsUnread)
   const connectionActions = useMemo(
     () => ({ respond: respondConnection, reissue: reissueConnection, wake: wakeConnection }),
     [respondConnection, reissueConnection, wakeConnection]
@@ -2949,7 +2952,7 @@ function Shell({
         folder: more?.folder
       },
       category: categoryStep(chatCategories, filing.row, () => askText(t('New Category'), '', { confirm: t('Create'), maxLength: 40 }), () => setManagingChatCategories(true), filing.unpin),
-      read: { unread: isRowUnread(marks, row), toggle: () => toggleRead(row) },
+      read: { unread: isRowUnread(drawnMarks.current, row), toggle: () => toggleRead(row) },
       copy: copyToClipboard,
       exportChat: connected ? () => void exportChat(row.id, row.profile, row.title, tell) : undefined,
       remove: async () => {
@@ -2960,10 +2963,6 @@ function Shell({
     for (const key of more?.skip ?? []) delete steps[key]
     return chatMenuItems(row, steps)
   }
-  // The open chat's header menu has the chat list row's lines, in its order (desktop issue 1244). Open Beside and Open in
-  // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
-  // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
-  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
   // A chat in the Projects view (issue 1172): the menu its row has in the chat list, built from that row when the list
   // holds it, else from what the project lists (a Pin or Archive line only where the project's data says which it is).
   const projectChatMenu = (item: ProjectChat, projectId: string) => {
@@ -3728,10 +3727,6 @@ function Shell({
   // A project's chats draw their dots as their chat rows do: the list's copy when it has one, and the
   // open chat only when marked unread by hand (Unread dot on projects).
   const shownOpenId = dockedChat ? null : openId
-  const projectChatUnread = useCallback(
-    (chat: ProjectChat) => projectChatUnreadIn(marks, chat, list.rows, shownOpenId),
-    [marks, list.rows, shownOpenId]
-  )
   const waitingIds = useMemo(() => {
     const ids = new Set<string>()
     for (const [id, state] of liveStatus) if (state === 'waiting') ids.add(id)
@@ -3739,6 +3734,20 @@ function Shell({
     if (openRequests.length && chat.storedId) ids.add(chat.storedId)
     return ids
   }, [liveStatus, waiting.rows, openRequests.length, chat.storedId])
+  const shownMarks = useMemo(
+    () => holdRunningTurns(marks, list.rows, rowReads, runningIds, waitingIds),
+    [marks, list.rows, rowReads, runningIds, waitingIds]
+  )
+  drawnMarks.current = shownMarks
+  // The open chat's header menu has the chat list row's lines, in its order (desktop issue 1244). Open Beside and Open in
+  // New Tab are skipped: the chat is the one on screen, and its tab or the column already shows it (`openRow` can have
+  // another id than `selected.id` when a resume took a different stored id, so this isn't left to an id comparison).
+  // Built after `drawnMarks` holds this render's marks: its read line is worked out as it's built.
+  const headerMenu = openRow && section === 'chats' && !dockedChat ? menuItemsFor(openRow, { skip: ['openBeside', 'openInTab'], folder: chat.cwd }) : undefined
+  const projectChatUnread = useCallback(
+    (chat: ProjectChat) => projectChatUnreadIn(shownMarks, chat, list.rows, shownOpenId),
+    [shownMarks, list.rows, shownOpenId]
+  )
   // What each tab shows: its chat's title as the list has it (the open chat's as its header has it), its bot, and
   // whether it works or waits on you, as its row does.
   const tabLabel = (tab: WorkspaceTab): TabLabel => {
@@ -3800,11 +3809,11 @@ function Shell({
       sources: hiddenSourcesReader(),
       host: markHost
     }
-    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(marks, row, row.id === readRow?.id))
+    const unreadIds = unreadListedIds(listedRows, scope, hiding, row => showsUnread(shownMarks, row, row.id === readRow?.id))
     // And what wears the unread dot in the bots list: Bot Chats and group chats (hermes-conduit issue 4349).
     return badgeCount(badgeMode, needsCount, badgeWaiting, [...unreadIds, ...botsUnreadIds])
     // listHiding: read Show in All and the filters' choices again once the list changes one.
-  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, marks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
+  }, [badgeMode, needsCount, waitingIds, requests, chat.liveId, chat.storedId, waiting.rows, otherWaiting, listedRows, shownMarks, readRow, chatProfile, botNames, projectFilter, markHost, listHiding, botsUnreadIds])
   // The dashboard windows' own Hermes' share (a window per Hermes, stage 2b), which the main window draws with its own.
   const [windowsBadge, setWindowsBadge] = useState(0)
   useEffect(() => (DASHBOARD_WINDOW ? undefined : window.conduit.onWindowsBadge?.(setWindowsBadge)), [])
@@ -5137,7 +5146,7 @@ function Shell({
                   onRename={(row, title) => void chatAction(row, { title })}
                   onArchive={connected ? row => changeArchived(row, true) : undefined}
                   onArchived={connected ? () => setArchivedOpen(true) : undefined}
-                  marks={marks}
+                  marks={shownMarks}
                   onStar={row => updateMarks(current => toggleStar(current, row))}
                   onToggleRead={toggleRead}
                   isDone={chatDone.available ? isRowDone : undefined}
