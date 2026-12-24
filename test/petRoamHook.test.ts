@@ -25,6 +25,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // the beat's last frame, with nothing left to move: the next test starts its own
+  frame(50)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })

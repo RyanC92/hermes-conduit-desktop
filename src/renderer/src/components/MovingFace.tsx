@@ -10,15 +10,15 @@ import { onBeat } from '../state/motionBeat'
 export function MovingFace({ url, size }: { url: string; size: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const edge = Math.round(size * Math.min(3, window.devicePixelRatio || 1))
-  const [read, setRead] = useState<{ of: string; frames: FaceFrames | null } | null>(null)
+  const [read, setRead] = useState<{ of: string; edge: number; frames: FaceFrames | null } | null>(null)
   useEffect(() => {
     let live = true
-    void faceFrames(url, edge).then(frames => live && setRead({ of: url, frames }))
+    void faceFrames(url, edge).then(frames => live && setRead({ of: url, edge, frames }))
     return () => {
       live = false
     }
   }, [url, edge])
-  const frames = read?.of === url ? read.frames : null
+  const frames = read?.of === url && read.edge === edge ? read.frames : null
   // Before the canvas is first painted, so the face is never blank between the two.
   useLayoutEffect(() => {
     const element = canvas.current

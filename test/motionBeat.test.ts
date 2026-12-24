@@ -5,6 +5,8 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { createElement, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCompiler, stylesFor } from '../src/renderer/src/plugins/tailwind'
 import { BEAT_MS, keepLoopsOnBeat, nextBeat, onBeat } from '../src/renderer/src/state/motionBeat'
@@ -119,6 +121,22 @@ describe('the beat', () => {
     starts('pulse', [loop])
     stop()
     expect(loop.playState).toBe('running')
+  })
+
+  it('draws what a move changes in React’s state in its own frame, never the one after', async () => {
+    const Walker = () => {
+      const [x, setX] = useState(0)
+      useEffect(() => onBeat(now => setX(now)), [])
+      return createElement('i', null, x)
+    }
+    const element = document.createElement('div')
+    const root = createRoot(element)
+    root.render(createElement(Walker))
+    await vi.waitFor(() => expect(frames).toHaveLength(1))
+    clock += 100
+    for (const cb of frames.splice(0)) cb(clock)
+    expect(element.textContent).toBe(String(clock))
+    root.unmount()
   })
 
   it('goes on after one of its moves fails, and never runs a cancelled one', () => {

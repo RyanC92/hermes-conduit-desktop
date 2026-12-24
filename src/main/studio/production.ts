@@ -2363,7 +2363,8 @@ export class Production extends EventEmitter {
 
   private remove(f: string): boolean {
     try {
-      rmSync(f, { force: true })
+      // no wait before it gives up on an open file (as tidy)
+      rmSync(f, { force: true, retryDelay: 0 })
       return true
     } catch {
       return false

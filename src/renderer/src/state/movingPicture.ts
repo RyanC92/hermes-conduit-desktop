@@ -127,6 +127,9 @@ export function frameShowing(ends: readonly number[], now: number): number {
   return ends.findIndex(end => at < end)
 }
 
+/** The most of a picture a face keeps: one made here is 3 s, a GIF set from elsewhere can be any length. */
+const FACE_SECONDS = 10
+
 const faces = new Map<string, Promise<FaceFrames | null>>()
 
 /** A moving picture's frames for a face to draw itself (MovingFace); null when the browser can't take it apart. */
@@ -137,7 +140,7 @@ export function faceFrames(url: string, edge: number): Promise<FaceFrames | null
     face = (async () => {
       const file = blobOf(url)
       if (!file) return null
-      const frames = await decoded(file, Infinity, image => {
+      const frames = await decoded(file, FACE_SECONDS * 1000, image => {
         const { displayWidth: w, displayHeight: h } = image
         const side = Math.min(w, h)
         return createImageBitmap(image, (w - side) / 2, (h - side) / 2, side, side, { resizeWidth: edge, resizeHeight: edge, resizeQuality: 'high' })

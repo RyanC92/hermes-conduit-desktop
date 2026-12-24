@@ -1023,7 +1023,9 @@ addEventListener('message', e => {
  * each seek and clip change. A file left open can't be deleted on Windows, where the Cuts tidied away piled up.
  */
 function answer(res: ServerResponse, file: string, start = 0, end = Infinity): void {
-  pipeline(createReadStream(file, { start, end }), res, () => {})
+  pipeline(createReadStream(file, { start, end }), res, e => {
+    if (e && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.warn(`Conduit Studio: ${basename(file)} stopped partway:`, e.message)
+  })
 }
 
 /** The host's answer to a streamed stretch, passed on to the window's player as it arrives. */

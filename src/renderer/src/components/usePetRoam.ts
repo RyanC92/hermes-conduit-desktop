@@ -19,7 +19,7 @@ import {
   withinHop,
   type Ledge
 } from '../state/petRoam'
-import { beatOf } from '../state/motionBeat'
+import { nextBeat } from '../state/motionBeat'
 import { snapshotLedges } from '../state/petLedges'
 
 /** Where the wandering pet is and what it's doing: walking (which way), in the air (a hop or a fall), or standing. */
@@ -78,7 +78,7 @@ export function usePetRoam({
     let dir: -1 | 0 | 1 = 0
     let last = performance.now()
     let checked = 0
-    let frame = 0
+    let off = () => {}
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     // Walking back into its room from over a side panel: off every surface until it's in, so the support check lets it walk.
@@ -179,14 +179,8 @@ export function usePetRoam({
     }
 
     const tick = (now: number) => {
-      frame = 0
       timer = undefined
       if (stopped) return
-      // It moves on the beat every loop does: at every refresh it would hold up a video beside it (state/motionBeat.ts).
-      if (beatOf(now) === beatOf(last)) {
-        frame = requestAnimationFrame(tick)
-        return
-      }
       const dt = Math.min(MAX_DT_S, (now - last) / 1000)
       last = now
       switch (phase.kind) {
@@ -194,7 +188,7 @@ export function usePetRoam({
           if (now >= phase.until) plan(now)
           else if (supported(now)) {
             // Nothing to draw while it loafs: look again after a while, not every frame.
-            timer = setTimeout(() => tick(performance.now()), Math.min(SUPPORT_MS, phase.until - now))
+            timer = setTimeout(() => (off = nextBeat(tick)), Math.min(SUPPORT_MS, phase.until - now))
             return
           }
           break
@@ -240,13 +234,14 @@ export function usePetRoam({
           break
         }
       }
-      frame = requestAnimationFrame(tick)
+      off = nextBeat(tick)
     }
     show('stand')
-    frame = requestAnimationFrame(tick)
+    // It moves in the frame everything else does: in one of its own it would hold up a video in another window.
+    off = nextBeat(tick)
     return () => {
       stopped = true
-      cancelAnimationFrame(frame)
+      off()
       clearTimeout(timer)
       // Where it was when the wander stopped (a drag, the bot starting to work) is kept, as a drop is: where it was
       // landing if it was in the air, so it doesn't hang there while the bot works.

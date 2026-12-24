@@ -13,6 +13,8 @@
  * beside the page's. They're still stepped, each step one beat long (`animation: pulse 1.4s steps(21) infinite`,
  * test/motionBeat.test.ts checks them all), for a page that doesn't hold them.
  */
+import { flushSync } from 'react-dom'
+
 export const BEAT_MS = 1000 / 30
 
 /**
@@ -35,7 +37,10 @@ function run() {
       // A hidden window draws nothing; the first frame back picks up in phase.
       if (beat === lastBeat || document.visibilityState === 'hidden') return
       lastBeat = beat
-      for (const move of [...moves]) if (moves.has(move)) move(now)
+      // React would draw what a move changes in its state in the frame after, one more than the beat's.
+      flushSync(() => {
+        for (const move of [...moves]) if (moves.has(move)) move(now)
+      })
     } finally {
       run()
     }
@@ -50,8 +55,8 @@ export function onBeat(move: Move): () => void {
 }
 
 /** Runs `move` at the next beat only, unless the function this returns is called first. */
-export function nextBeat(move: () => void): () => void {
-  const off = onBeat(() => (off(), move()))
+export function nextBeat(move: Move): () => void {
+  const off = onBeat(now => (off(), move(now)))
   return off
 }
 
