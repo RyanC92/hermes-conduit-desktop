@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
-import type { Fetch } from '../src/main/auth'
+import { SESSION_TOKEN_HEADER, type Fetch } from '../src/main/auth'
 import { createHostList } from '../src/main/hosts'
 import type { ConnectionStatus, PendingRequest } from '../src/shared/ipc'
 import type { WebSocketLike } from '../src/vendor/hermes-shared/json-rpc-gateway'
@@ -2112,5 +2112,38 @@ describe('a dashboard signed in through the sign-in window', () => {
   it('says so when this build has no sign-in window', async () => {
     const connection = new Connection({ fetch: async () => json({}), store: createHostList(() => {}, { hosts: [], active: null }), createSocket: () => { throw new Error('none') }, onStatus: () => {}, onEvent: () => {} })
     expect(await connection.signIn({ url, method: 'browser' })).toEqual({ ok: false, error: 'Browser sign-in is unavailable.' })
+  })
+})
+
+describe('a session token on a redirect (pentest #5)', () => {
+  it.each(['token', 'open'] as const)('never sends %s credentials to another origin, but follows same-origin redirects', async method => {
+    const seen: { url: string; token: string | null }[] = []
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const url = String(input)
+      const token = new Headers(init.headers).get(SESSION_TOKEN_HEADER)
+      seen.push({ url, token })
+      if (url === 'https://h/') return new Response('<script>window.__HERMES_SESSION_TOKEN__="open-tok"</script>', { status: 200, headers: { 'Content-Type': 'text/html' } })
+      if (url.endsWith('/api/auth/ws-ticket')) return json({ ticket: 'T' })
+      if (url === 'https://h/api/foreign') return new Response(null, { status: 302, headers: { Location: 'https://other.example/steal' } })
+      if (url === 'https://h/api/local') return new Response(null, { status: 302, headers: { Location: 'https://h/api/done' } })
+      if (url === 'https://h/api/done') return json({ ok: true })
+      if (url.startsWith('https://other.example/')) return json({ stolen: token })
+      return json({})
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => null, save: () => {}, clear: () => {} },
+      createSocket: () => new FakeSocket('wss://h/ws', {}, true) as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {},
+      setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimeout: () => undefined
+    })
+    expect(await connection.signIn(method === 'token' ? { url: 'https://h', method, token: 'tok' } : { url: 'https://h', method })).toMatchObject({ ok: true })
+    const expected = method === 'token' ? 'tok' : 'open-tok'
+    await expect(connection.http('GET', '/api/foreign')).rejects.toMatchObject({ code: 302 })
+    expect(seen.some(s => s.url.startsWith('https://other.example/'))).toBe(false)
+    expect(await connection.http('GET', '/api/local')).toEqual({ ok: true })
+    expect(seen).toContainEqual({ url: 'https://h/api/done', token: expected })
   })
 })

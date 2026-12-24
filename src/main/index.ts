@@ -2256,7 +2256,7 @@ function registerIpc(): void {
     const file = hostFileName(name)
     const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
     if (picked.canceled || !picked.filePath) return false
-    await writeFile(picked.filePath, bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from((bytes as ArrayBufferView).buffer))
+    await writeFile(picked.filePath, bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
     return true
   })
   // Save a Kanban task's attachment (the board's own download link) where the person picks.

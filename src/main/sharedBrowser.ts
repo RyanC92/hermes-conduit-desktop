@@ -587,6 +587,8 @@ export class SharedBrowser {
     const loadsAtOpen = tab.loads ?? 0
     const page: HandsPage = {
       run: code => contents.executeJavaScript(code, false),
+      // Trusted hands scripts, including the press probe, run in an isolated world the page can't tamper with.
+      runIsolated: code => contents.executeJavaScriptInIsolatedWorld(1, [{ code }], false),
       send: event => {
         // Where the page is on the screen, so the pointer's events say where they are as a real mouse's do.
         let origin: { x: number; y: number } | null = null

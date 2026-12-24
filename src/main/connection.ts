@@ -1214,13 +1214,12 @@ export class Connection {
         headers[SESSION_TOKEN_HEADER] = this.openToken
       }
       if (typeof body === 'function') return this.voicePost(saved, path, headers, signal, body)
-      const response = await (dispatch ?? this.fetchFor(saved))(endpoint(saved.url, path), {
-        method,
-        headers,
-        redirect: saved.method === 'oidc' ? 'manual' : 'follow',
-        body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)),
-        signal
-      })
+      const init: RequestInit = { method, headers, body: raw?.body ?? (body === undefined ? undefined : JSON.stringify(body)), signal }
+      const fetchImpl = dispatch ?? this.fetchFor(saved)
+      // undici keeps custom headers across cross-origin redirects, so a session token only follows same-origin ones.
+      const response = saved.method === 'token' || saved.method === 'open'
+        ? (await fetchKeepingCookies(fetchImpl, endpoint(saved.url, path), init, {}, { send: (impl, url, req) => impl(url, req) })).response
+        : await fetchImpl(endpoint(saved.url, path), { ...init, redirect: saved.method === 'oidc' ? 'manual' : 'follow' })
       // Hermes rotates an expired session on an ordinary success, including a retry.
       // Don't adopt a redirect target's cookies or roll back a concurrent renewal.
       if (saved.method === 'password' && response.ok && response.headers.has('set-cookie') &&

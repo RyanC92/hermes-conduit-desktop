@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   GUARD_PAGE_CHANGED,
@@ -452,5 +454,42 @@ describe('the guard in the bot’s hands', () => {
     expect(result.error).toBe('held')
     expect(typed).toEqual(['on my way'])
     expect(page.sent).toEqual([])
+  })
+
+  it('holds a press whose probe did not answer, and sends no input', async () => {
+    const page = guardedPage(undefined)
+    const guard: HandsGuard = async () => ({ refuse: { success: false, error: 'held' } })
+    expect(await actOnPage(page, { kind: 'click', ref: 'btn-x' }, live(), guard)).toEqual({ success: false, error: 'held' })
+    expect(page.sent).toEqual([])
+  })
+})
+
+describe('the guard probe runs out of the page’s reach', () => {
+  const buy = { mode: 'click', control: 'button', label: 'Place order', site: 'shop.example.com', url: 'https://shop.example.com/checkout', title: 'Checkout' }
+
+  it('uses runIsolated for the hands scripts, so a forged main-world answer is ignored', async () => {
+    const seen: unknown[] = []
+    const page: HandsPage = {
+      // A hostile page's main world says this is a harmless control.
+      run: async () => JSON.stringify({ success: true, acted: 'looking at button "Continue"', point: { x: 100, y: 60 }, tag: 'BUTTON', press: { ...buy, control: 'other', label: '', pays: false } }),
+      runIsolated: async (code: string) => JSON.stringify(code.includes('var locate =')
+        ? { success: true, acted: 'looking at button "Place order"', point: { x: 100, y: 60 }, tag: 'BUTTON', press: buy }
+        : { success: true, delta: { same: 3 }, hit: { tag: 'BUTTON' } }),
+      send: () => undefined,
+      focus: () => undefined,
+      loads: () => 0,
+      loading: () => false,
+      pointer: { x: 0, y: 0, placed: false },
+      mac: false,
+      who: 'Hermes'
+    }
+    const guard: HandsGuard = async press => (seen.push(press), { refuse: { success: false, error: 'held' } })
+    expect(await actOnPage(page, { kind: 'click', ref: 'btn-place-order' }, new AbortController().signal, guard)).toEqual({ success: false, error: 'held' })
+    expect(seen).toEqual([buy])
+  })
+
+  it('wires the bot’s page to Electron’s isolated world', () => {
+    const source = readFileSync(join(__dirname, '../src/main/sharedBrowser.ts'), 'utf8')
+    expect(source).toMatch(/runIsolated: code => contents\.executeJavaScriptInIsolatedWorld\(1, \[\{ code \}\], false\)/)
   })
 })

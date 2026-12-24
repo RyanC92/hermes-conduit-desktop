@@ -128,6 +128,8 @@ export interface HandsReload {
 export interface HandsPage {
   /** Runs script in the page, for its value. */
   run(code: string): Promise<unknown>
+  /** Runs trusted script in an isolated world, out of reach of the page's own scripts. */
+  runIsolated?(code: string): Promise<unknown>
   /** Sends one real input event. */
   send(event: HandsInput): void
   /** The page takes the keys, as when clicked into, unless the user is typing elsewhere in the app. */
@@ -1191,7 +1193,9 @@ async function trip(page: HandsPage, code: string, loads = page.loads()): Promis
   try {
     if (page.loads() !== loads) return { kind: 'silent' }
     // A page that replaced Promise answers with a thenable the bridge can't wait on: an async function adopts it.
-    raw = await Promise.race([page.run(`(async () => (${code}))()`).catch((error: unknown) => new Error(String(error))), late])
+    // Trusted scripts run in an isolated world so a hostile page can't fake the press probe's answer.
+    const run = page.runIsolated ?? page.run
+    raw = await Promise.race([run.call(page, `(async () => (${code}))()`).catch((error: unknown) => new Error(String(error))), late])
   } finally {
     clearTimeout(timer)
     clearInterval(poll)
@@ -1549,9 +1553,9 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
     }
   }
 
-  // A press that buys, sends or deletes waits here for the user's say, before any input goes in. `null` from the page is a press that presses nothing.
+  // A press that buys, sends or deletes waits here for the user's say, before any input goes in. `null` from the page is a press that presses nothing; a probe that didn't answer at all is asked about.
   const landing = (found as { press?: unknown }).press
-  if (guard && pressing !== null && landing !== null) {
+  if (guard && pressing !== null && (landing !== null || !('press' in found))) {
     const ruling = await guard(landing, target, action.kind === 'type' ? action.text : undefined)
     if (ruling.refuse) return ruling.refuse
     if (signal.aborted) return stopped(reasonOf(signal))
