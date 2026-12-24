@@ -5426,6 +5426,7 @@ function Shell({
               />
               <Composer
                 stageFiles={petFiles}
+                chooseBusyMode
                 pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
                 pluginPrimary
                 compressing={compressing}

@@ -80915,5 +80915,20 @@
     "tr": "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece {bot} daha az şey aktarır. Conduit’in iPhone’daki TestFlight sürümleri bunu açar. Zaten süren işler her durumda devam eder.",
     "zh-Hans": "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 {bot} 需要转达的更少。iPhone 上的 TestFlight 版 Conduit 会开启此功能。已在进行的工作无论如何都会继续。",
     "zh-Hant": "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 {bot} 需要轉達的更少。iPhone 上的 TestFlight 版 Conduit 會開啟此功能。已在進行的工作無論如何都會繼續。"
+  },
+  "Send. Hold to steer, queue or interrupt": {
+    "de": "Senden. Gedrückt halten zum Nachsteuern, Einreihen oder Unterbrechen",
+    "es": "Enviar. Mantén pulsado para guiar, poner en cola o interrumpir",
+    "fr": "Envoyer. Maintenir pour réorienter, mettre en file d'attente ou interrompre",
+    "id": "Kirim. Tahan untuk mengarahkan, mengantrekan, atau menginterupsi",
+    "it": "Invia. Tieni premuto per reindirizzare, mettere in coda o interrompere",
+    "ja": "送信。長押しで軌道修正、キュー、中断を選べます",
+    "ko": "보내기. 길게 누르면 방향 조정, 대기열, 중단을 선택할 수 있습니다",
+    "pl": "Wyślij. Przytrzymaj, aby pokierować, dodać do kolejki lub przerwać",
+    "pt-BR": "Enviar. Segure para orientar, pôr na fila ou interromper",
+    "ru": "Отправить. Удерживайте, чтобы скорректировать, поставить в очередь или прервать",
+    "tr": "Gönder. Yönlendirmek, sıraya almak veya yarıda kesmek için basılı tutun",
+    "zh-Hans": "发送。按住可选择引导、排队或中断",
+    "zh-Hant": "傳送。按住可選擇引導、排隊或中斷"
   }
 }

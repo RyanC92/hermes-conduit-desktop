@@ -1383,6 +1383,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         <Composer
           pluginSessions={[chat.liveId ?? '', storedId ?? '']}
           pluginPrimary={!embedded}
+          chooseBusyMode
           fieldId={embedded ? 'beside-composer-input' : undefined}
           compressing={compressing}
           browserPage={chatBrowser.viewing}
