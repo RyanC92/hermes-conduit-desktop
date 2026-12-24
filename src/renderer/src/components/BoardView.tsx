@@ -6,6 +6,7 @@ import { Markdown } from './Markdown'
 import { GatewayPicture } from './Picture'
 import { CardButtons, CardField } from './CardActions'
 import { CardChatContext, keepFieldValues, keptFieldValues, startingValue } from '../state/cardActions'
+import { DrawnCardContext, withFieldValues } from '../state/cardExport'
 import { runsCode, useCardProgram } from '../state/cardRuntime'
 import { CardChart } from './CardChart'
 import { CardSource, ComparisonCard, DiffCard, MediaCard, PlacesCard, WeatherCard } from './RichCards'
@@ -172,6 +173,10 @@ function ComposedLayout({
   set: (path: string, id: string, value: string) => void
   run?: (path: string) => void
 }) {
+  const drawn = useContext(DrawnCardContext)
+  useEffect(() => {
+    if (drawn) drawn.current = withFieldValues(card, values)
+  })
   return (
     <>
       <div className="shown-composed">

@@ -8,10 +8,13 @@
  */
 import { protocol } from 'electron'
 import { createHash } from 'node:crypto'
+import { PICTURE_POLICY, picturePage } from './cardPicture'
 import runtime from '../shared/cards/runtime.js?raw'
 
 export const CARD_SCHEME = 'conduit-card'
 export const CARD_FRAME_URL = `${CARD_SCHEME}://runtime/frame.html`
+/** Where a card being made a picture is drawn, in a window nobody sees. */
+export const CARD_PICTURE_ADDRESS = `${CARD_SCHEME}://picture`
 
 /** The card runtime's own frame, the one frame of the scheme a window lets load (navigation.ts). */
 export const isCardFrameUrl = (url: string): boolean => url === CARD_FRAME_URL
@@ -56,10 +59,16 @@ export const FRAME_POLICY = [
 
 export const FRAME_HTML = `<!doctype html><meta charset="utf-8"><title>Card runtime</title><script>${FRAME_SCRIPT}</script>`
 
-/** Once the app is ready: the frame is the scheme's only page. */
+/** Once the app is ready: the frame, and the page of a card being made a picture. */
 export function serveCardRuntime(): void {
   protocol.handle(CARD_SCHEME, request => {
     const url = new URL(request.url)
+    const picture = url.host === 'picture' ? picturePage(url.pathname) : undefined
+    if (picture !== undefined) {
+      return new Response(picture, {
+        headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PICTURE_POLICY, 'cache-control': 'no-store' }
+      })
+    }
     if (url.host !== 'runtime' || url.pathname !== '/frame.html') return new Response(null, { status: 404 })
     return new Response(FRAME_HTML, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_POLICY, 'cache-control': 'no-store' }

@@ -8242,6 +8242,13 @@ a.code-link code {
   gap: 8px;
 }
 
+.shown-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
 .shown-tabs {
   flex-wrap: wrap;
 }
@@ -21250,6 +21257,11 @@ button.rail-brand-button:hover {
     --chart-7: #6a4ce2;
     --chart-8: #ec4647;
   }
+}
+.shown-chart-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .shown-chart-plot {
   position: relative;

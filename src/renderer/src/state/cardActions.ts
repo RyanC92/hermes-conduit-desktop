@@ -16,6 +16,7 @@ import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalSto
 import { gateway, keptGateway, shownHostHttp } from '../gateway'
 import { list, plainMessage, text, type Card } from './boards'
 import { REPLY_CARDS_CAPABILITY } from './replyCards'
+import { CARD_EXPORT_CAPABILITY } from './cardExport'
 import { CARD_PAGES_CAPABILITY } from './livePages'
 
 export { plainMessage }
@@ -58,6 +59,8 @@ export interface CardChat {
   written: boolean | null
   /** The plugin keeps a reply's card as a Live Page (`card-pages`). */
   keeps?: boolean
+  /** The plugin gives a card out as text and CSV (`card-export`). */
+  exports?: boolean
   /** A kept card's page, in place of a chat: its state is the page's, and it sends and taps nowhere. */
   page?: PageState
   /** Sends a message as the user's own, as a board's follow-up does: false when it didn't go. */
@@ -95,13 +98,13 @@ export function useCardChat(given: Omit<CardChat, 'chat' | 'latest'> | null): Ca
     () => (given ? { ...given, chat, latest } : null),
     // `send` is read through the given object each time the chat or its gate changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chat, given?.canSend, given?.taps, given?.drops, given?.states, given?.written, given?.keeps, given?.send, latest]
+    [chat, given?.canSend, given?.taps, given?.drops, given?.states, given?.written, given?.keeps, given?.exports, given?.send, latest]
   )
 }
 
 /** Whether this dashboard's plugin takes taps and forgets the ones whose message didn't go; asked again when it couldn't tell. */
-export function useCardTapCapabilities(connected: boolean, host: string | undefined): { taps: boolean; drops: boolean; states: boolean; written: boolean | null; keeps: boolean } {
-  const [served, setServed] = useState<{ host: string | undefined; taps: boolean; drops: boolean; states: boolean; written: boolean; keeps: boolean } | null>(null)
+export function useCardTapCapabilities(connected: boolean, host: string | undefined): { taps: boolean; drops: boolean; states: boolean; written: boolean | null; keeps: boolean; exports: boolean } {
+  const [served, setServed] = useState<{ host: string | undefined; taps: boolean; drops: boolean; states: boolean; written: boolean; keeps: boolean; exports: boolean } | null>(null)
   useEffect(() => {
     if (!connected) return
     let live = true
@@ -121,7 +124,7 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
         if (!status) return void (timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt)))
         loaded = status.state === 'reported' ? status.loadedVersion : null
         const has = (capability: string) => status.state === 'reported' && status.capabilities.includes(capability)
-        setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY), states: has(CARD_STATE_CAPABILITY), written: has(REPLY_CARDS_CAPABILITY), keeps: has(CARD_PAGES_CAPABILITY) })
+        setServed({ host, taps: has(TAPS_CAPABILITY), drops: has(TAP_DROP_CAPABILITY), states: has(CARD_STATE_CAPABILITY), written: has(REPLY_CARDS_CAPABILITY), keeps: has(CARD_PAGES_CAPABILITY), exports: has(CARD_EXPORT_CAPABILITY) })
         if ([...heard].some(version => version !== loaded)) read(0)
       })
     }
@@ -142,7 +145,7 @@ export function useCardTapCapabilities(connected: boolean, host: string | undefi
       setServed(null)
     }
   }, [connected, host])
-  return served && served.host === host ? { taps: served.taps, drops: served.drops, states: served.states, written: served.written, keeps: served.keeps } : { taps: false, drops: false, states: false, written: null, keeps: false }
+  return served && served.host === host ? { taps: served.taps, drops: served.drops, states: served.states, written: served.written, keeps: served.keeps, exports: served.exports } : { taps: false, drops: false, states: false, written: null, keeps: false, exports: false }
 }
 
 /** The message the user sends with a tap: what they tapped and on what, the title only while it stays a plain message. */

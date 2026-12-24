@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { FunctionComponent } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { settle } from './hookHarness'
 import type { CardChat } from '../src/renderer/src/state/cardActions'
 import { parseKeptCard } from '../src/renderer/src/state/livePages'
@@ -84,6 +84,18 @@ describe('a kept card', () => {
     await view.press('Refresh')
     expect(document.body.textContent).not.toContain('couldn’t be updated')
     await view.unmount()
+  })
+
+  it('leaves asking to the full screen while that is open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const view = await show('LivePages', 'LivePageCard', { page: { id: 'queue', version: null } })
+    await view.press('Open full screen')
+    const before = calls('POST', '/refresh').length
+    await act(async () => void vi.advanceTimersByTime(300_000))
+    await settle()
+    expect(calls('POST', '/refresh').length).toBe(before + 1)
+    await view.unmount()
+    vi.useRealTimers()
   })
 
   it('without live values asks nothing more', async () => {

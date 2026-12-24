@@ -55,7 +55,7 @@ export function keptRpcWritable(method: string, params: Record<string, unknown>)
  * 2026-12-11: feeds reach every combined dashboard), a new bot's Conduit plugin, which New Bot turns on
  * when it makes the bot there in place, Control from Hermes' answers to its ticked bots (`/pc/result`, `/pc/ask`,
  * `/pc/stop`, `/pc/computer`), which ask from every combined dashboard with no switch (#3280's audit), which plugin versions its Hermes installs (`/self/channel`, issue 5289), and a chat's pin flag, synced pinned order (`keptPinWritable`, issue 1427) or synced chat categories
- * (issue 3899).
+ * (issue 3899). A kept card's words and tables (`/boards/export`) are only written out: nothing there changes.
  */
 export const KEPT_WRITE_PATHS: readonly string[] = [
   '/api/cron/jobs',
@@ -63,6 +63,7 @@ export const KEPT_WRITE_PATHS: readonly string[] = [
   '/api/plugins/conduit_push/self/update',
   '/api/plugins/conduit_push/self/channel',
   '/api/plugins/conduit_push/pages/',
+  '/api/plugins/conduit_push/boards/export',
   '/api/plugins/conduit_push/feeds',
   '/api/plugins/conduit_push/profiles/plugin',
   '/api/plugins/conduit_push/pc/',

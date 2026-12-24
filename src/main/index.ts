@@ -52,7 +52,8 @@ import {
 import { probeHost, sameCertificateAddress } from './auth'
 import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
-import { CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
+import { cardPicture } from './cardPicture'
+import { CARD_PICTURE_ADDRESS, CARD_SCHEME_PRIVILEGES, serveCardRuntime } from './cardRuntime'
 import { browserKey } from '../shared/sharedBrowser'
 import type { CloudResult, KeptHost, LinksOpenIn } from '../shared/ipc'
 import type { PetOut } from '../shared/petWindows'
@@ -1751,6 +1752,8 @@ function registerIpc(): void {
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
     return true
   })
+  // A card as a PNG, drawn again whole from what the chat's window has of it.
+  ipcMain.handle(IPC.cardPicture, (_event, html: unknown, width: unknown) => cardPicture(CARD_PICTURE_ADDRESS, html, width))
   ipcMain.on(IPC.copyText, (_event, text: unknown) => {
     if (typeof text === 'string') clipboard.writeText(text)
   })

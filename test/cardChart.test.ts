@@ -40,6 +40,7 @@ describe('a chart Hermes shows', () => {
       ['histogram', [[1, 4, 2]], 'path', 3],
       ['range', [[1, 2, 3], [4, 5, 6]], 'rect', 3],
       ['scatter', [[1, 2, 3], [4, 5, 6], [7, 8, 9]], 'circle', 6],
+      ['scatter', [[1, 2, 3]], 'path', 3],
       ['pie', [[1, 2, 0]], 'path', 2],
       ['donut', [[7, 0, 0]], 'path', 1],
       ['a kind to come', [[1, 2, 3]], 'path', 3]
@@ -54,6 +55,12 @@ describe('a chart Hermes shows', () => {
     const heat = draw('heatmap', [[1, 2, 3], [4, 5, 6]])
     expect(heat.container.querySelectorAll('svg[role=img] rect').length).toBe(6)
     heat.unmount()
+  })
+
+  it('tells a heatmap’s unnamed rows apart, and shows a tiny value’s digits', () => {
+    const view = render(createElement(CardChart, { value: { kind: 'heatmap', labels: ['a'], series: [{ values: [0.00001234] }, { values: [2] }] } }))
+    expect([...view.container.querySelectorAll('svg[role=img] title')].map(each => each.textContent)).toEqual(['1, a: 0.0000123', '2, a: 2'])
+    view.unmount()
   })
 
   it('draws a single point, all zeros and a flat line', () => {

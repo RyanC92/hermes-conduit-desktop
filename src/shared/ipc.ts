@@ -541,6 +541,8 @@ export interface ConduitApi {
   saveBytes(name: string, bytes: ArrayBuffer): Promise<boolean>
   /** Puts a picture's bytes (PNG or JPEG) on the system clipboard as a picture; false when they aren't one the system reads. */
   copyImage(bytes: ArrayBuffer): Promise<boolean>
+  /** A card's page as a PNG at twice its size, drawn whole at `width` CSS pixels; null when it couldn't be. */
+  cardPicture(html: string, width: number): Promise<Uint8Array | null>
   /**
    * Saves a Kanban task's attachment where the person picks, streamed from
    * the board's /attachments/{id}. 'saved', 'cancelled', or what went wrong.
@@ -1098,6 +1100,7 @@ export const IPC = {
   openHostPageInBrowser: 'conduit:open-host-page-in-browser',
   saveBytes: 'conduit:save-bytes',
   copyImage: 'conduit:copy-image',
+  cardPicture: 'conduit:card-picture',
   saveKanbanAttachment: 'conduit:save-kanban-attachment',
   saveChatExport: 'conduit:save-chat-export',
   keptRpc: 'conduit:kept-rpc',

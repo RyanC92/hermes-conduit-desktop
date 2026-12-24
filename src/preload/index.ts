@@ -196,6 +196,7 @@ const api: ConduitApi = {
   linksOpenIn: () => ipcRenderer.invoke(IPC.linksOpenIn),
   setLinksOpenIn: where => ipcRenderer.invoke(IPC.setLinksOpenIn, where),
   saveBytes: (name, bytes) => ipcRenderer.invoke(IPC.saveBytes, name, bytes),
+  cardPicture: (html, width) => ipcRenderer.invoke(IPC.cardPicture, html, width),
   copyImage: bytes => ipcRenderer.invoke(IPC.copyImage, bytes),
   saveKanbanAttachment: (id, board, filename) => ipcRenderer.invoke(IPC.saveKanbanAttachment, id, board, filename),
   saveChatExport: (id, profile, title) => ipcRenderer.invoke(IPC.saveChatExport, id, profile, title),

@@ -7,6 +7,7 @@ import { pagesPath, parseMeta, type PageStore } from '../state/livePages'
 import { fencedCard } from '../state/replyCardBlocks'
 import { CODE_AFTER_MS, keptReplyCard, useReplyCard } from '../state/replyCards'
 import { CardView } from './BoardView'
+import { ExportableCard } from './ExportCard'
 import { LivePageFull } from './LivePages'
 import { Markdown } from './Markdown'
 
@@ -30,16 +31,25 @@ export function ReplyCardView({ markup, complete }: { markup: string; complete: 
   }, [complete, waiting])
   // A whole block whose end never came back isn't shown as if it were all there.
   if (shown && !(complete && unreachable)) {
+    const drawn = drawnCard(shown.card) ? (
+      <CardView card={shown.card} titled growing filled={shown.filled} />
+    ) : (
+      <div className="shown-card assistant">
+        <Markdown text={shown.markdown} />
+      </div>
+    )
+    const post = chat?.exports ? shownHostHttp(chat.host) : null
     return (
       <div className="shown">
-        {drawnCard(shown.card) ? (
-          <CardView card={shown.card} titled growing filled={shown.filled} />
-        ) : (
-          <div className="shown-card assistant">
-            <Markdown text={shown.markdown} />
-          </div>
-        )}
-        {chat?.keeps && complete ? <KeepCard chat={chat} markup={markup} title={typeof shown.card.title === 'string' ? shown.card.title : t('Live Page')} /> : null}
+        <ExportableCard
+          card={shown.card}
+          profile={chat?.profile ?? ''}
+          post={post}
+          offered={complete}
+          beside={chat?.keeps && complete ? <KeepCard chat={chat} markup={markup} title={typeof shown.card.title === 'string' ? shown.card.title : t('Live Page')} /> : null}
+        >
+          {drawn}
+        </ExportableCard>
       </div>
     )
   }
@@ -73,12 +83,12 @@ function KeepCard({ chat, markup, title }: { chat: CardChat; markup: string; tit
   // Written again (a settled reply's filled values), it may be a newer version.
   useEffect(() => setPage(null), [markup])
   return (
-    <div className="meta shown-card-keep">
+    <>
       <button className="link" disabled={busy} onClick={keep}>
         {page ? t('Open Live Page') : t('Keep as Live Page')}
       </button>
       {failed ? <span className="bad">{t('Couldn’t keep the card. Try again.')}</span> : null}
       {open && page ? <LivePageFull store={store} id={page} title={title} card onClose={() => setOpen(false)} /> : null}
-    </div>
+    </>
   )
 }

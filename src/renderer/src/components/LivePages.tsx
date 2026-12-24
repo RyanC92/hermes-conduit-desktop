@@ -45,6 +45,8 @@ import {
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { relativeTime } from '../state/pulseLook'
 import { CardView } from './BoardView'
+import { CARD_EXPORT_CAPABILITY } from '../state/cardExport'
+import { ExportableCard } from './ExportCard'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { PageCard, PageFull } from './PagePreview'
@@ -59,6 +61,37 @@ const code = (error: unknown): number | undefined => {
 
 /** A store's calls: this dashboard's, or another combined dashboard's through its kept connection. */
 const httpFor = (store: Pick<PageStore, 'host'>): PageHttp => dashboardHttp(store.host)
+
+/** The calls that write a store's cards out, once its dashboard's plugin says it can (`card-export`); null until then. */
+function useExportPost(store: PageStore): PageHttp | null {
+  const key = storeKey(store)
+  const [able, setAble] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    let timer: number | undefined
+    const read = (attempt: number) => {
+      void httpFor(store)('GET', STATUS_PATH)
+        .then(pluginStatus)
+        .then(
+          status => {
+            if (!live) return
+            if (serves(status, [CARD_EXPORT_CAPABILITY])) setAble(key)
+            else if (status.state !== 'reported') timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
+          },
+          e => {
+            if (live && code(e) !== 404) timer = window.setTimeout(() => read(attempt + 1), askAgainMs(attempt))
+          }
+        )
+    }
+    read(0)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return able === key ? httpFor(store) : null
+}
 
 // --- Whether any dashboard in reach keeps pages -------------------------------------
 
@@ -337,10 +370,17 @@ function KeptCardView({ kept, failed, store, data, readOnly }: { kept: KeptCard;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeKey(store), data, readOnly, readOnly && kept.version])
+  const post = useExportPost(store)
   return (
     <PictureProfile.Provider value={store.profile}>
       <CardChatContext.Provider value={place}>
-        {drawnCard(kept.card) ? <CardView card={kept.card} titled={false} growing filled={kept.filled} /> : <Markdown text={kept.markdown} />}
+        {drawnCard(kept.card) ? (
+          <ExportableCard card={kept.card} profile={store.profile} post={post}>
+            <CardView card={kept.card} titled={false} growing filled={kept.filled} />
+          </ExportableCard>
+        ) : (
+          <Markdown text={kept.markdown} />
+        )}
       </CardChatContext.Provider>
       {kept.problems.length || (failed && kept.filled.length) ? <div className="meta">{t('Some values couldn’t be updated, so they show as they last were.')}</div> : null}
     </PictureProfile.Provider>
