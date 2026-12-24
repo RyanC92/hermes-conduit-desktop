@@ -269,7 +269,7 @@ export function HermesCallSettings({ profile, onNewChat }: { profile?: string; o
                   {toggle('calls.ringNearExpiry', t('Ring about approvals just before they expire'), draft.ring_near_expiry, on => change({ ring_near_expiry: on }))}
                   <p className="meta settings-caption">
                     {t(
-                      "An approval nobody has answered calls five minutes before it times out, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes."
+                      "An approval nobody has answered calls five minutes before it times out, or after 1 hour 50 minutes if that's sooner, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes."
                     )}
                   </p>
                 </>
