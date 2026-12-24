@@ -169,7 +169,8 @@ export function readableOnTheWay(address: string | undefined): boolean {
   }
   const name = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
   const [a, b] = /^\d+\.\d+\.\d+\.\d+$/.test(name) ? name.split('.').map(Number) : []
-  const own = name === 'localhost' || name === '127.0.0.1' || name === '::1'
+  // URL writes 127.1 out in full, and an IPv4 address inside an IPv6 one in hex.
+  const own = name === 'localhost' || a === 127 || name === '0.0.0.0' || name === '::1' || name.startsWith('::ffff:7f')
   const tailscale = name.endsWith('.ts.net') || (a === 100 && b! >= 64 && b! <= 127) || name.startsWith('fd7a:115c:a1e0:')
   return url.protocol === 'http:' && !own && !tailscale
 }
