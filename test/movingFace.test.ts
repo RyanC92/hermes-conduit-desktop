@@ -6,7 +6,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { frameShowing } from '../src/renderer/src/state/movingPicture'
+import { faceFrames, frameShowing } from '../src/renderer/src/state/movingPicture'
 
 const { MovingFace } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'MovingFace')) as { MovingFace: (p: { url: string; size: number }) => null }
 
@@ -24,8 +24,8 @@ const decoderOf = (count: number, ms: number) =>
     close = () => {}
   }
 
-const show = async (url: string) => {
-  await act(async () => root.render(createElement(MovingFace, { url, size: 30 })))
+const show = async (url: string, size = 30) => {
+  await act(async () => root.render(createElement(MovingFace, { url, size })))
   for (let i = 0; i < 20; i++) await act(async () => {})
 }
 
@@ -73,6 +73,28 @@ describe('a moving face', () => {
     await show(gif('plain'))
     expect(element.querySelector('img')?.getAttribute('src')).toBe(gif('plain'))
     expect(element.querySelector('canvas')).toBeNull()
+  })
+
+  it('is read again when it’s drawn at another size, never stretched', async () => {
+    vi.stubGlobal('ImageDecoder', decoderOf(3, 160))
+    const sizes: number[] = []
+    vi.stubGlobal('createImageBitmap', async (image: { name?: string }, ...rest: unknown[]) => {
+      const to = rest.at(-1) as { resizeWidth?: number } | undefined
+      if (to?.resizeWidth) sizes.push(to.resizeWidth)
+      return { name: image.name, close: () => {} }
+    })
+    await show(gif('sized'), 30)
+    expect(element.querySelector('canvas')!.width).toBe(30)
+    await show(gif('sized'), 52)
+    expect(element.querySelector('canvas')!.width).toBe(52)
+    expect(sizes).toEqual([30, 30, 30, 52, 52, 52])
+  })
+
+  it('keeps the first 10 seconds of a longer picture', async () => {
+    vi.stubGlobal('ImageDecoder', decoderOf(500, 100))
+    const face = await faceFrames(gif('long'), 30)
+    expect(face!.images).toHaveLength(100)
+    expect(face!.ends.at(-1)).toBe(10_000)
   })
 
   it('finds the frame showing at any time in the loop', () => {
