@@ -5,6 +5,15 @@ import { findTerminalMatch } from '../state/terminalSearch'
 import { Icon } from './icons'
 import '../styles/terminalTabs.css'
 
+// Find unmounts when a tab changes. Its highlight lives on the xterm instance
+// until another selection (even the same words selected again) replaces it.
+const highlights = new WeakMap<Terminal, {
+  buffer: 'normal' | 'alternate'
+  range: NonNullable<ReturnType<Terminal['getSelectionPosition']>>
+  text: string
+  release: () => void
+}>()
+
 /**
  * The inline scrollback search shared by the folder Code tab bar and the resume
  * screen (which draws no tab bar of its own). Search reads the terminal's
@@ -24,7 +33,25 @@ export function TerminalSearchForm({ terminal, onClose, query: held, onQueryChan
   const input = useRef<HTMLInputElement>(null)
   function find(backwards: boolean) {
     if (!terminal || !query) return
-    setMiss(!findTerminalMatch(terminal, query, backwards))
+    const old = highlights.get(terminal)
+    old?.release()
+    const found = findTerminalMatch(terminal, query, backwards)
+    const range = terminal.getSelectionPosition()
+    const buffer = terminal.buffer.active.type
+    if (found && range) {
+      const release = () => {
+        subscription.dispose()
+        highlights.delete(terminal)
+      }
+      const subscription = terminal.onSelectionChange(release)
+      highlights.set(terminal, { buffer, range, text: terminal.getSelection(), release })
+    }
+    // Scrollback or a buffer change can invalidate the original range.
+    if (!found && old?.buffer === buffer && range &&
+      range.start.x === old.range.start.x && range.start.y === old.range.start.y &&
+      range.end.x === old.range.end.x && range.end.y === old.range.end.y &&
+      terminal.getSelection() === old.text) terminal.clearSelection()
+    setMiss(!found)
     input.current?.focus()
   }
   return (
