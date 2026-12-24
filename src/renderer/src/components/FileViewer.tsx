@@ -344,7 +344,9 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
               <button
                 className="secondary"
                 disabled={saving}
-                onClick={() => {
+                onClick={async () => {
+                  const read = shown && 'text' in shown ? shown.text : null
+                  if (draftRef.current !== read && !(await askOnce(t('Discard unsaved changes?')))) return
                   setDraft(null)
                   setNote(null)
                 }}

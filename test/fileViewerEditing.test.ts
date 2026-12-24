@@ -392,6 +392,33 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     expect(closed).toHaveBeenCalledTimes(1)
   })
 
+  it('asks before Cancel throws away the words typed here, and leaves at once with none (issue 2524)', async () => {
+    const { button, closed } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(state.asked).toEqual([])
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+
+    act(() => button('Edit')!.click())
+    await settle()
+    type('half a thought')
+    state.answer = false
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?'])
+    expect(document.body.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('half a thought')
+
+    state.answer = true
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('first line')
+    expect(state.saves).toEqual([])
+    expect(closed).not.toHaveBeenCalled()
+  })
+
   it('leaves the editor for a profile change, as the text is read again for that profile', async () => {
     const { button, draw } = await mount({ path: '/r/notes.txt', profile: 'one' })
     act(() => button('Edit')!.click())

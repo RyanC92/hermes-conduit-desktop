@@ -311,6 +311,44 @@ describe('a file open in the Folder shows what the host has now', () => {
     act(() => root.unmount())
   })
 
+  it('asks before Cancel throws away the words typed in a file, and leaves at once with none (desktop#2524)', async () => {
+    const path = '../src/renderer/src/components/FilesPanel.tsx'
+    const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(FilesPanel as never, { root: '/r', refreshKey: 0, onInsertPath: () => {}, onClose: () => {} } as never)))
+    await settle()
+    act(() => ([...host.querySelectorAll('.ws-tree .ws-row')].find(b => b.textContent?.includes('notes.txt')) as HTMLButtonElement).click())
+    await settle()
+    const press = async (label: string) => {
+      act(() => ([...host.querySelectorAll('.ws-viewer-head button')].find(b => b.textContent === label) as HTMLButtonElement).click())
+      await settle()
+    }
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.ws-editor')
+    await press('Edit')
+    await press('Cancel')
+    expect(asked).toEqual([])
+    expect(editor()).toBeNull()
+
+    await press('Edit')
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor(), 'half a thought')
+      editor()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    askAnswer = false
+    await press('Cancel')
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(editor()?.value).toBe('half a thought')
+
+    askAnswer = true
+    await press('Cancel')
+    expect(editor()).toBeNull()
+    expect(host.querySelector('.ws-code')?.textContent).toContain('version 1')
+    expect(saves).toEqual([])
+    act(() => root.unmount())
+  })
+
   it('the Folder plain-text editor indents two spaces on a bare Tab and leaves Shift+Tab to the window (desktop#2098)', async () => {
     const path = '../src/renderer/src/components/FilesPanel.tsx'
     const { FilesPanel } = (await import(/* @vite-ignore */ path)) as { FilesPanel: unknown }

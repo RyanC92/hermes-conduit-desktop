@@ -560,6 +560,11 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     if (open?.draft !== undefined && !(await ask(t('Discard unsaved changes?')))) return
     void openFolder(previous, back.slice(0, -1), true)
   }
+  /** Cancel: the file as read, asking first when the words typed would go. */
+  const cancelEdit = async (file: OpenFile) => {
+    if (file.draft !== file.preview?.text && !(await ask(t('Discard unsaved changes?')))) return
+    setTab(file.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined }))
+  }
   const closeFile = async (file: OpenFile) => {
     if (file.draft !== undefined && !(await ask(t('Discard unsaved changes?')))) return
     setFiles(current => closeTab(current, file.entry.path))
@@ -616,7 +621,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         <span className="spacer" />
         {open.draft !== undefined ? (
           <>
-            <button className="secondary" disabled={open.saving} onClick={() => setTab(open.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined }))}>
+            <button className="secondary" disabled={open.saving} onClick={() => void cancelEdit(open)}>
               {t('Cancel')}
             </button>
             <button className="primary" disabled={open.saving} onClick={() => void save()}>
