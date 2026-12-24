@@ -106,6 +106,35 @@ describe('the Model panel, layout A with layout B\'s steps and tiles', () => {
     expect(host.querySelector('.reasoning-steps-head b')?.textContent).toBe('Off · step 1 of 8')
     unmount()
   })
+  it('offers only the levels the chat\'s model takes, and names one it runs on that isn\'t among them', async () => {
+    vi.resetModules()
+    ;(window as unknown as { conduit: { rpcOutcome: unknown } }).conduit.rpcOutcome = async (method: string) =>
+      method === 'model.options'
+        ? { ok: true, result: { providers: [{ slug: 'gufo', name: 'Gufo', aliases: ['custom:gufo'], is_current: true, models: ['qwen'], capabilities: { qwen: { reasoning_efforts: ['none', 'low', 'medium', 'max'] } } }] } }
+        : { ok: true, result: {} }
+    const picked: string[] = []
+    const props = {
+      onClose: () => undefined,
+      setModel: async () => ({ kind: 'switched' }),
+      setReasoning: async (level: string) => void picked.push(level),
+      setSpeed: async () => undefined,
+      setYolo: async () => undefined,
+      setApprovalMode: async () => undefined
+    }
+    const steps = (host: HTMLElement) => [...host.querySelectorAll('.reasoning-steps-row > button[role="radio"]')]
+    const chat = await mount('ModelPicker', { ...props, chat: { messages: [], model: 'qwen', provider: 'custom:gufo', reasoning: 'high' } })
+    expect(steps(chat.host).map(s => s.textContent)).toEqual(['Off', 'Low', 'Med', 'Max'])
+    expect(steps(chat.host).some(s => s.getAttribute('aria-checked') === 'true')).toBe(false)
+    expect(chat.host.querySelector('.reasoning-steps-head b')?.textContent).toBe('High')
+    act(() => { chat.host.querySelector('.reasoning-steps-row')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    await settle()
+    expect(picked).toEqual(['max'])
+    chat.unmount()
+    // A new draft has no model of its own yet: the profile's, on its current provider.
+    const draft = await mount('ModelPicker', { ...props, chat: { messages: [] }, defaultModel: 'qwen' })
+    expect(steps(draft.host).map(s => s.textContent)).toEqual(['Off', 'Low', 'Med', 'Max'])
+    draft.unmount()
+  })
   it('names a raw saved level in the steps head as the Model settings do', async () => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -323,6 +352,32 @@ describe('a settings Model page, layout B', () => {
     // A hand-written config's word is read as Conduit names it.
     expect(['High', ' off ', 'Disabled', 'false', ''].map(reasoningWord)).toEqual(['high', 'none', 'none', 'none', ''])
     expect(shownLevels(noOff, reasoningWord('Off'))).toEqual(['none', ...noOff])
+  })
+  it('narrows a setting\'s levels to its pick\'s, and names a saved one the pick doesn\'t take', async () => {
+    const { ModelChooser } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { ModelChooser: never }
+    const { REASONING_LEVELS } = await import('../src/renderer/src/state/models')
+    const providers = [{ slug: 'gufo', name: 'Gufo', models: ['qwen'], capabilities: { qwen: { reasoning_efforts: ['none', 'low', 'max'] } } }]
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const steps = async (value: string) => {
+      act(() =>
+        root.render(
+          createElement(ModelChooser, {
+            value, providers, label: 'Delegate model', defaultLabel: 'Same as chats', onChange: () => undefined,
+            reasoning: { value: 'high', levels: REASONING_LEVELS, inheritLabel: 'Same as chats', onChange: () => undefined }
+          } as never)
+        )
+      )
+      if (!document.querySelector('.model-chooser')) act(() => { host.querySelector<HTMLElement>('.model-chooser-row')!.click() })
+      await settle()
+      return [...document.querySelectorAll('.model-chooser .reasoning-step')].map(step => step.textContent)
+    }
+    expect(await steps('gufo\nqwen')).toEqual(['Off', 'Low', 'Max'])
+    expect(document.querySelector('.model-chooser .reasoning-steps-head b')?.textContent).toBe('High')
+    expect(await steps('')).toHaveLength(REASONING_LEVELS.length)
+    act(() => root.unmount())
+    host.remove()
   })
   it('names a hand-written saved level on the row as the page does', async () => {
     const { ModelChooser } = (await import(/* @vite-ignore */ '../src/renderer/src/components/' + 'ModelChooser')) as { ModelChooser: never }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupModels, listedProviderRow, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, typedModelProviders } from '../src/renderer/src/state/models'
+import { REASONING_LEVELS, groupModels, listedProviderRow, offeredLevels, providersIncludingCurrent, reasoningLabel, reasoningTitle, typedModelId, steppedIndex, typedModelProviders } from '../src/renderer/src/state/models'
 import { chatSettings } from '../src/renderer/src/state/useChat'
 
 describe('the Model panel', () => {
@@ -102,5 +102,51 @@ describe('a provider Hermes’ answer leaves out (desktop#1392)', () => {
     expect(providersIncludingCurrent(rows, ' ', plugin)).toBe(rows)
     expect(providersIncludingCurrent(rows, 'm', ' Custom ')).toBe(rows)
     expect(providersIncludingCurrent(rows, undefined, null)).toBe(rows)
+  })
+})
+
+describe('the reasoning levels a model takes', () => {
+  // A `model.options` row as Hermes 1.1 sends a llama.cpp endpoint's.
+  const gufo = {
+    slug: 'gufo',
+    name: 'Gufo',
+    aliases: ['custom:gufo', 'gufo'],
+    models: ['Qwen4-35B-A3B', 'gemma', 'deepseek-local', 'always-thinks'],
+    capabilities: {
+      'Qwen4-35B-A3B': { reasoning_efforts: ['none', 'low', 'medium', 'max'] },
+      gemma: { reasoning_efforts: ['none'] },
+      'deepseek-local': {},
+      'always-thinks': { can_disable_reasoning: false }
+    }
+  }
+  const noOff = REASONING_LEVELS.filter(level => level !== 'none')
+
+  it('are the ones it declares, in the ladder’s order', () => {
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'Qwen4-35B-A3B')).toEqual(['none', 'low', 'medium', 'max'])
+    expect(offeredLevels(REASONING_LEVELS, gufo, ' qwen4-35b-a3b ')).toEqual(['none', 'low', 'medium', 'max'])
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'gemma')).toEqual(['none'])
+  })
+
+  it('are the full ladder where Hermes says nothing narrower', () => {
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'deepseek-local')).toEqual(REASONING_LEVELS)
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'typed-by-hand')).toEqual(REASONING_LEVELS)
+    expect(offeredLevels(REASONING_LEVELS, { slug: 'old', name: 'Old' }, 'm')).toEqual(REASONING_LEVELS)
+    expect(offeredLevels(REASONING_LEVELS, undefined, null)).toEqual(REASONING_LEVELS)
+  })
+
+  it('leave Off out on a route that refuses it', () => {
+    expect(offeredLevels(REASONING_LEVELS, gufo, 'always-thinks')).toEqual(noOff)
+  })
+
+  it('narrow a setting’s own levels, never to none', () => {
+    expect(offeredLevels(noOff, gufo, 'Qwen4-35B-A3B')).toEqual(['low', 'medium', 'max'])
+    expect(offeredLevels(noOff, gufo, 'gemma')).toEqual(noOff)
+  })
+
+  it('step from one it doesn’t take to the nearest on that side', () => {
+    const levels = ['none', 'low', 'high']
+    expect([steppedIndex(levels, 'low', 1), steppedIndex(levels, 'low', -1)]).toEqual([2, 0])
+    expect([steppedIndex(levels, 'medium', 1), steppedIndex(levels, 'medium', -1)]).toEqual([2, 1])
+    expect(steppedIndex(levels, 'max', -1)).toBe(2)
   })
 })

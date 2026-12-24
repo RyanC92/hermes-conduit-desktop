@@ -12,6 +12,16 @@ export interface ModelProviderRow {
   is_current?: boolean | null
   unavailable_models?: string[] | null
   aliases?: string[] | null
+  /** What Hermes says of each model, by id. */
+  capabilities?: Record<string, ModelCapabilities | null> | null
+}
+
+/** What narrows a model's reasoning levels; Hermes leaves both out for one that takes the full ladder. */
+export interface ModelCapabilities {
+  /** The levels the model declares it takes, by config.yaml or Hermes' own list of local models, "none" for Off among them. */
+  reasoning_efforts?: string[] | null
+  /** False on a route that refuses Off. */
+  can_disable_reasoning?: boolean | null
 }
 
 /** Lowest first; Hermes turns reasoning off with "none". */
@@ -37,6 +47,34 @@ export function shownLevels(levels: readonly string[], value: string): readonly 
   const known = REASONING_LEVELS as readonly string[]
   if (!known.includes(value)) return [...levels, value]
   return known.filter(level => level === value || levels.includes(level)).concat(levels.filter(level => !known.includes(level)))
+}
+
+/**
+ * The levels of `levels` a model takes on its provider's route, in their
+ * order: the ones it declares, less Off where the route refuses it. All of
+ * them where Hermes says nothing narrower, and where it leaves none a setting
+ * offers (the phone's ProviderInfo.reasoningLevels).
+ */
+export function offeredLevels(levels: readonly string[], row: ModelProviderRow | undefined, model: string | null | undefined): readonly string[] {
+  const id = model?.trim() ?? ''
+  const all = row?.capabilities ?? {}
+  const caps = all[id] ?? Object.entries(all).find(([name]) => name.toLowerCase() === id.toLowerCase())?.[1]
+  const efforts = (caps?.reasoning_efforts ?? []).map(effort => effort.toLowerCase())
+  const offered = levels.filter(level => (level !== 'none' || caps?.can_disable_reasoning !== false) && (!efforts.length || efforts.includes(level)))
+  return offered.length ? offered : levels
+}
+
+/**
+ * Where one step up or down from `value` lands among `levels`, by index and
+ * unclamped: from a level that isn't offered, the nearest offered one on that
+ * side.
+ */
+export function steppedIndex(levels: readonly string[], value: string, by: 1 | -1): number {
+  const index = levels.indexOf(value)
+  if (index >= 0) return index + by
+  const known = REASONING_LEVELS as readonly string[]
+  const under = levels.filter(level => known.indexOf(level) < known.indexOf(value)).length
+  return by > 0 ? under : under - 1
 }
 
 export function reasoningTitle(level: string): string {
