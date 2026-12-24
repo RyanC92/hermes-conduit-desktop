@@ -112,7 +112,7 @@ import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
-import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
+import { answerDeviceRequest, deviceAuthority, initThisComputer, pluginPhoneAsks, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath, stopDriver } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
@@ -1518,7 +1518,15 @@ function registerIpc(): void {
     redeclare: () => {
       connection.redeclareDevice()
       keptHosts.redeclareDevice()
-    }
+    },
+    // The ask on the phone too, through the dashboard that asked: the one showing or a kept one (Eric 2026-12-24).
+    phone: pluginPhoneAsks(
+      (host, method, path, body) => (host === shownHost ? connection.http(method, path, body, 10_000) : keptHosts.http(host, path, method, body, 10_000)),
+      () => {
+        const pc = pcControlState()
+        return { id: pc.id, name: pc.shownName }
+      }
+    )
   })
   ipcMain.handle(IPC.thisComputerState, event => (fromMain(event) ? thisComputerState() : null))
   ipcMain.handle(IPC.thisComputerSet, (event, change: unknown) => (fromMain(event) ? setThisComputer(change && typeof change === 'object' ? change : {}) : null))

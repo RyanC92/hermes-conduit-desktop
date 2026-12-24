@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON } = await import('../src/main/thisComputer')
+const { DeviceAuthority, askHereAndOnPhone, pluginPhoneAsks, declarationFor, devicePage, driverSocket, GRANT_TTL_S, loadAskPage, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, deviceExecEnv, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { applyEvent, attachBoards, emptyTranscript, fromHistory, onUserComputer, refusedOnUser } = await import('../src/renderer/src/state/transcript')
 
@@ -644,5 +644,117 @@ describe('Run on this computer: the step row’s mark', () => {
     const bare = { ...emptyTranscript, items: fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c2', row_id: 2 } as never]) }
     const filled = attachBoards(bare, new Map([['c2', refused]]), new Map([['c2', '{"command":"ls","device":"user"}']]))
     expect(filled.items[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+  })
+})
+
+describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the phone and this app are one user)', () => {
+  const where = { host: HOST, profile: 'atlas', body: { request: 'r1', bot: 'Atlas', session: 's1', call: 'c1', summary: 'Run a command: ls', detail: 'ls' } }
+  const instant = () => Promise.resolve()
+  type Calls = { kept: number; settled: AskAnswer[]; withdrawn: number }
+  const phone = (reads: string[], calls: Calls, id = 'p1') => ({
+    keep: async () => {
+      calls.kept++
+      return id
+    },
+    read: async () => (reads.length > 1 ? reads.shift()! : reads[0]) as never,
+    settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => {
+      calls.settled.push(answer)
+      return answer
+    },
+    withdraw: async () => void calls.withdrawn++
+  })
+  const pending = () => {
+    let closed = false
+    let answer: (value: AskAnswer) => void = () => undefined
+    const local = (signal: AbortSignal) =>
+      new Promise<AskAnswer>(resolve => {
+        answer = resolve
+        signal.addEventListener('abort', () => {
+          closed = true
+          resolve('deny')
+        })
+      })
+    return { local, answer: (value: AskAnswer) => answer(value), closed: () => closed }
+  }
+
+  it('takes the phone’s Allow Once and closes the window here', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const got = await askHereAndOnPhone(here.local, phone(['waiting', 'waiting', 'once'], calls), where, new AbortController().signal, instant)
+    expect(got).toBe('once')
+    expect(here.closed()).toBe(true)
+    expect(calls).toEqual({ kept: 1, settled: [], withdrawn: 0 })
+  })
+
+  it('sends the window’s answer to the phone’s copy, and the phone’s earlier one stands', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const never = () => new Promise<void>(() => undefined)
+    const side = { ...phone(['waiting'], calls), settle: async () => 'deny' as const }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, never)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('deny')
+  })
+
+  it('leaves the window to decide when the phone has no copy, or it ran out', async () => {
+    for (const [id, reads] of [['', ['waiting']], ['p1', ['closed']], ['p1', ['gone']]] as const) {
+      const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+      const here = pending()
+      const asked = askHereAndOnPhone(here.local, phone([...reads], calls, id), where, new AbortController().signal, instant)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      here.answer('chat')
+      expect(await asked).toBe('chat')
+    }
+  })
+
+  it('takes the phone’s copy back when Hermes withdraws the ask', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const stop = new AbortController()
+    const asked = askHereAndOnPhone(here.local, phone(['waiting'], calls), where, stop.signal, () => new Promise<void>(() => undefined))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    stop.abort()
+    expect(await asked).toBe('deny')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls.withdrawn).toBe(1)
+    expect(calls.settled).toEqual([])
+  })
+
+  it('reads and answers the plugin’s routes as this computer, on the asking bot’s profile', async () => {
+    const seen: [string, string, string, unknown][] = []
+    const answers: unknown[] = [{ id: 'p1' }, { status: 'allowed', scope: 'once' }, { status: 'allowed' }, { status: 'denied' }, { status: 'waiting' }, {}]
+    const asks = pluginPhoneAsks(async (host, method, path, body) => (seen.push([host, method, path, body]), answers.shift()), () => ({ id: 'pc-1', name: 'Asuka' }))
+    expect(await asks.keep(HOST, 'atlas', where.body)).toBe('p1')
+    expect(await asks.read(HOST, 'atlas', 'p1')).toBe('once')
+    expect(await asks.settle(HOST, 'default', 'p1', 'chat')).toBe('chat')
+    expect(await asks.settle(HOST, 'atlas', 'p1', 'once')).toBe('deny')
+    expect(await asks.read(HOST, 'atlas', 'p1')).toBe('waiting')
+    await asks.withdraw(HOST, 'atlas', 'p1')
+    expect(seen).toEqual([
+      [HOST, 'POST', '/api/plugins/conduit_push/pc/asks?profile=atlas', { computer: 'pc-1', name: 'Asuka', ...where.body }],
+      [HOST, 'GET', '/api/plugins/conduit_push/pc/ask?computer=pc-1&id=p1&profile=atlas', undefined],
+      [HOST, 'POST', '/api/plugins/conduit_push/pc/ask', { computer: 'pc-1', id: 'p1', answer: 'allowed' }],
+      [HOST, 'POST', '/api/plugins/conduit_push/pc/ask?profile=atlas', { computer: 'pc-1', id: 'p1', answer: 'allowed', scope: 'once' }],
+      [HOST, 'GET', '/api/plugins/conduit_push/pc/ask?computer=pc-1&id=p1&profile=atlas', undefined],
+      [HOST, 'DELETE', '/api/plugins/conduit_push/pc/ask?computer=pc-1&id=p1&profile=atlas', undefined]
+    ])
+  })
+
+  it('mints the grant the phone chose, with the chat and tool call on its copy', async () => {
+    const h = harness(on('atlas'))
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    const kept: unknown[] = []
+    deps.ask = (_ask, signal) => new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    deps.wait = () => Promise.resolve()
+    deps.phone = {
+      keep: async (_host, _profile, body) => (kept.push(body), 'p1'),
+      read: async () => 'once',
+      settle: async () => 'once',
+      withdraw: async () => undefined
+    }
+    const answer = await h.authority.authorize(HOST, 'hermes', 'r1', { ...(authorize('atlas') as object), tool_call_id: 'call-9' } as never)
+    expect(answer.ok && 'grant' in answer.result && answer.result.scope).toBe('once')
+    expect(kept).toEqual([{ request: 'r1', bot: 'atlas', session: 's1', call: 'call-9', summary: 'Run a command: ls', detail: 'ls' }])
   })
 })
