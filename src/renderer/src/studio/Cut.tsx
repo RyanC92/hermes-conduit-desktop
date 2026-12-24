@@ -323,8 +323,9 @@ export function Cut({
       setBusy(false)
     })
     // The playhead can move before the next timeupdate reaches React.
-    if (sent.stale || (sent.frame !== null && fr() !== sent.frame)) return
+    // A note that wasn't sent says so, wherever the person is by now.
     if (r.error) return setHint(r.error)
+    if (sent.stale || (sent.frame !== null && fr() !== sent.frame)) return
     setText('')
     setHint('')
     setComposing(false)

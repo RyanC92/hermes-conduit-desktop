@@ -210,7 +210,7 @@ const cutNotes = async () => {
   return { pending, input, add, label, write, seek }
 }
 
-it.each(['success', 'failure'])('ignores a late Cut note %s on a different frame, even with identical words', async outcome => {
+it.each(['success', 'failure'])('keeps the draft through a late Cut note %s on a different frame, even with identical words', async outcome => {
   const { pending, input, add, label, seek } = await cutNotes()
   click(add())
   expect(pending[0].request).toMatchObject({ where: 'cut', cut: 'working', cutKey: 'working', frame: 6, text: 'first' })
@@ -218,7 +218,8 @@ it.each(['success', 'failure'])('ignores a late Cut note %s on a different frame
   expect(label()).toContain('frame 24')
   await act(async () => pending[0].reply(outcome === 'success' ? {} : { error: 'old failure' }))
   expect(input()?.value).toBe('first')
-  expect(label()).toContain('frame 24')
+  // the draft stays as it is, but a note that wasn't sent says so
+  expect(label()).toContain(outcome === 'success' ? 'frame 24' : 'old failure')
   click(add())
   expect(pending[1].request).toMatchObject({ frame: 24, text: 'first' })
   await act(async () => pending[1].reply({}))

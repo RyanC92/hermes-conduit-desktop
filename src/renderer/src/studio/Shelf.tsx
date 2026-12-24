@@ -474,7 +474,8 @@ function Review({
                   : {})
           })
     setBusy(false)
-    if (getDraft() !== pending) return
+    // Another note was started meanwhile: it stays, and the one that wasn't sent still says so.
+    if (getDraft() !== pending) return r.error ? setError(r.error) : undefined
     if (r.error) {
       const failed = { ...kept, error: r.error }
       onDraft(failed)

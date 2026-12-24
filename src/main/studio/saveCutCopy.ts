@@ -30,10 +30,11 @@ export async function saveCutCopy(
     if (stopped?.()) throw new Error('stopped')
     await checkSources?.()
     if (before && process.platform !== 'win32') chmodSync(part, Number(before.mode & 0o777n))
+    // Not the change time: only looking at the old copy in Finder or a player can move it, and would fail a long render.
     // A newer save or edit may have finished during rendering or staging. Leave its file alone.
     const current = target(dest)
     if (current?.dev !== before?.dev || current?.ino !== before?.ino || current?.size !== before?.size ||
-        current?.mtimeNs !== before?.mtimeNs || current?.ctimeNs !== before?.ctimeNs)
+        current?.mtimeNs !== before?.mtimeNs)
       throw new Error('The destination changed while saving the Cut. Try again.')
     // No yield between the last Stop check and publication.
     if (stopped?.()) throw new Error('stopped')
