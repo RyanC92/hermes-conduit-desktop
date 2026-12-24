@@ -75,20 +75,29 @@ export function delivery(toolName: string, input?: string): Delivery | null {
       const message = typeof args?.message === 'string' ? args.message.trim() : ''
       return { target, message: message || undefined }
     }
-    case 'terminal':
-    case 'process': {
+    case 'terminal': {
       const args = json(input)
-      const command = typeof args?.command === 'string' ? args.command : input
-      if (!/message from/i.test(command)) return null
-      const match = DELIVERY_COMMAND.exec(command)
-      if (!match?.[2]) return null
-      const sent = match[4]?.replace(/\\"/g, '"').replace(/\\'/g, "'")
-      const message = sent ? (inbound(sent)?.body ?? sent) : undefined
-      return { target: match[2].toLowerCase(), message: message || undefined }
+      return commandDelivery(typeof args?.command === 'string' ? args.command : input)
+    }
+    // Typed into a background terminal: a write's or submit's text is in `data`.
+    case 'process':
+    case 'process_manage': {
+      const args = json(input)
+      return (args?.action === 'write' || args?.action === 'submit') && typeof args.data === 'string' ? commandDelivery(args.data) : null
     }
     default:
       return null
   }
+}
+
+/** The delivery a shell command makes. */
+function commandDelivery(command: string): Delivery | null {
+  if (!/message from/i.test(command)) return null
+  const match = DELIVERY_COMMAND.exec(command)
+  if (!match?.[2]) return null
+  const sent = match[4]?.replace(/\\"/g, '"').replace(/\\'/g, "'")
+  const message = sent ? (inbound(sent)?.body ?? sent) : undefined
+  return { target: match[2].toLowerCase(), message: message || undefined }
 }
 
 /** A bot's shown name for a routing key or signed handle: its title when the roster names it, else the key as written. */

@@ -21,6 +21,19 @@ describe('teammate messages', () => {
     expect(delivery('read_file', '{}')).toBeNull()
   })
 
+  it('reads a delivery typed into a background terminal, from the text Hermes’ process tool sends', () => {
+    const typed = (q: string) => `hermes -p atlas chat -Q -q ${q}Message from 🤖 Scout (@scout): flights?${q}\n`
+    for (const name of ['process', 'process_manage']) {
+      for (const action of ['write', 'submit'])
+        for (const q of ['"', "'"])
+          expect(delivery(name, JSON.stringify({ action, session_id: 'proc_1', data: typed(q) }, null, 2)), `${name} ${action} ${q}`).toEqual({ target: 'atlas', message: 'flights?' })
+      // A note about a command, and the tool's other actions, send nothing.
+      expect(delivery(name, JSON.stringify({ action: 'handoff', session_id: 'proc_1', data: typed("'") }))).toBeNull()
+      expect(delivery(name, JSON.stringify({ action: 'poll', session_id: 'proc_1' }))).toBeNull()
+      expect(delivery(name, JSON.stringify({ action: 'submit', session_id: 'proc_1', data: 'yes' }))).toBeNull()
+    }
+  })
+
   it('names a teammate from the roster, and previews a delivery as its words', () => {
     const roster = [
       { name: 'default', title: 'Hermes' },
