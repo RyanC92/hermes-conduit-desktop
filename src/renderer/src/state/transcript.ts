@@ -14,7 +14,7 @@ import { isQuestion } from './stepSummaries'
 import { SHOW_TOOL, boardFrom, type Board } from './boards'
 import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
-import { silenceShown, streamShown } from './silence'
+import { silenceShown, streamShown, withoutLead } from './silence'
 import { shownToolName } from './liveDoing'
 import { lookedAt } from './lookedAt'
 import { connectorEvent, type ConnectorEvent } from './connectorEvents'
@@ -1438,7 +1438,9 @@ export function olderPagesOf(kept: TranscriptState, state: TranscriptState): Tra
  * resume's `inflight.assistant` is everything the turn has streamed, and a
  * turn working through tools has stored its earlier parts as rows of their
  * own, so drawing it whole says them twice (seen on a reconnect mid-turn,
- * desktop#485's hand check). Rows that don't lead the text leave it whole.
+ * desktop#485's hand check). A row leaves off a silence marker its reply opened
+ * with, which the streamed text still has. Rows that don't lead the text leave
+ * it whole.
  */
 export function inflightRemainder(state: TranscriptState, text: string): string {
   let last = -1
@@ -1449,8 +1451,9 @@ export function inflightRemainder(state: TranscriptState, text: string): string 
   for (const item of state.items.slice(last + 1)) {
     if (item.kind !== 'assistant' || item.commentaryOf) continue
     const said = item.text.trim()
-    const ahead = rest.trimStart()
     if (!said) continue
+    let ahead = rest.trimStart()
+    if (!ahead.startsWith(said)) ahead = withoutLead(ahead)
     if (!ahead.startsWith(said)) break
     rest = ahead.slice(said.length)
   }

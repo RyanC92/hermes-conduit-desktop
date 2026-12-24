@@ -639,6 +639,13 @@ describe('inflightRemainder', () => {
     expect(inflightRemainder(state, '41 42 43 44 45')).toBe('')
   })
 
+  it('knows a stored part by its words when the reply opened with a silence marker', () => {
+    const streamed = '[SILENT] The build is running.\n\nIt passed.'
+    const items = fromHistory([{ role: 'user', text: 'Build it', row_id: 1 }, { role: 'assistant', text: '[SILENT] The build is running.', row_id: 2 }])
+    expect(inflightRemainder({ ...emptyTranscript, items }, streamed)).toBe('It passed.')
+    expect(inflightRemainder({ ...emptyTranscript, items: [asked, said('something else', 'row-2')] }, streamed)).toBe(streamed)
+  })
+
   it('keeps the reply whole when the rows are an earlier turn’s, or do not lead it', () => {
     expect(inflightRemainder({ ...emptyTranscript, items: [said('41 42', 'row-0'), asked] }, '41 42 43')).toBe('41 42 43')
     expect(inflightRemainder({ ...emptyTranscript, items: [asked, said('something else', 'row-2')] }, '41 42 43')).toBe('41 42 43')
