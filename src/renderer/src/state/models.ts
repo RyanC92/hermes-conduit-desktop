@@ -11,6 +11,8 @@ export interface ModelProviderRow {
   models?: string[]
   is_current?: boolean | null
   unavailable_models?: string[] | null
+  /** False for a provider listed with a sign-in that no longer works. */
+  authenticated?: boolean | null
   aliases?: string[] | null
   /** What Hermes says of each model, by id. */
   capabilities?: Record<string, ModelCapabilities | null> | null

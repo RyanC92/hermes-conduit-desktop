@@ -1,6 +1,6 @@
 /**
  * Conduit's one-time tips, the desktop's TipKit (the phone's
- * BotsHomeGesturesTip and AvatarShapeTip): a card beside what it teaches,
+ * BotsHomeGesturesTip, AvatarShapeTip and HelperModelTip): a card beside what it teaches,
  * shown until it's closed or what it shows is used, then never again on this
  * computer. One shows at a time: the first in TIPS order whose place is on
  * screen, its rule holding, and not yet done. Done is kept in local storage,
@@ -8,8 +8,8 @@
  */
 import { useEffect, useSyncExternalStore } from 'react'
 
-/** Every tip, in the order they take turns when two could show. */
-export const TIPS = ['botsGestures', 'avatarShape'] as const
+/** Every tip, in the order they take turns when two could show: the one in a panel the person opened first. */
+export const TIPS = ['helperModel', 'botsGestures', 'avatarShape'] as const
 export type TipId = (typeof TIPS)[number]
 
 export const TIPS_DONE_KEY = 'conduit.tips.done'

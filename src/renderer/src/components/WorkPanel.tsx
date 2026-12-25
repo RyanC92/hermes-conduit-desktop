@@ -12,6 +12,7 @@ import {
   questionHeadline,
   doing,
   doneCount,
+  isActive,
   handOverCaption,
   manageTitle,
   needsYou,
@@ -41,6 +42,7 @@ import { useScrollReach } from '../state/scrollReach'
 import type { WaitingRow } from '../state/needsYou'
 import { useListMotion } from '../state/listMotion'
 import { Orb } from './Orb'
+import { HelperModelTip } from './Tips'
 import { $petsShown, usePet, useStore } from '../state/pets'
 import { PetSprite } from './PetSprite'
 import { Unfold } from './Unfold'
@@ -59,6 +61,10 @@ interface Props {
   /** Reads a row's chat ahead as the pointer or focus reaches it, so opening it draws it at once (desktop#612). */
   onReadAhead?: (item: WorkItem) => void
   onClose: () => void
+  /** The dashboard the work is on. */
+  host?: string | null
+  /** Opens the bot's helper model list; left out where Edit Bot can't open (a chat's own window), which shows no tip on it. */
+  onChooseHelper?: () => void
   /** The side panel's tabs, atop it. */
   tabs?: ReactNode
   /** The chat the panel sits beside, so a dismissed question's kept card leaves the chat that asked and no other. */
@@ -527,7 +533,7 @@ export function AskedQuestionBar({
  * Resolved list. Each card shows where its workstream is, and takes the
  * user's own actions, which skip the Bot Chat's model.
  */
-export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload, onAnswered, onOpenChat, onReadAhead, onClose, tabs, openChat }: Props) {
+export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload, onAnswered, onOpenChat, onReadAhead, onClose, host, onChooseHelper, tabs, openChat }: Props) {
   const [allRecent, setAllRecent] = useState(false)
   const [resolved, setResolved] = useState<WorkItem[] | null>(null)
   const [resolvedError, setResolvedError] = useState<string | null>(null)
@@ -803,6 +809,15 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
                 </span>
               ) : null}
             </div>
+            {onChooseHelper ? (
+              <HelperModelTip
+                key={`${host ?? ''}\n${profile ?? 'default'}`}
+                profile={profile}
+                botName={botName}
+                openWork={hidden ? 0 : snapshot.items.filter(item => item.kind === 'workstream' && !item.fromCall && isActive(item)).length}
+                onChoose={onChooseHelper}
+              />
+            ) : null}
             {!snapshot.items.length && !snapshot.questions.length && !snapshot.background ? (
               // Processes still running with no workstream (a Bot Chat can start one itself) aren't "No work yet".
               <p className="meta">

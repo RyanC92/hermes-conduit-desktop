@@ -1746,6 +1746,8 @@ function Shell({
   }, [selected.id, chat.storedId, selected.profile, calling])
   /** Edit Bot, open over Bots home. */
   const [editingBot, setEditingBot] = useState<Bot | null>(null)
+  /** Edit Bot opened to pick its coordination helper, from the work panel's tip. */
+  const [editorOpensHelper, setEditorOpensHelper] = useState(false)
   const [newBot, setNewBot] = useState(false)
   /** A group chat being started from the Bots list: kept here, so leaving Bots for another section and coming back keeps it (desktop#336). */
   const [botsDraft, setBotsDraft] = useState<BotsDraft | null>(null)
@@ -1776,7 +1778,8 @@ function Shell({
     }
   }, [section])
   /** The phone's Profiles card Edit (and Settings > Edit profile): Edit Bot for any profile, Bots or not, then back where it was opened. */
-  const editProfile = useCallback((bot: Bot) => {
+  const editProfile = useCallback((bot: Bot, opensHelper = false) => {
+    setEditorOpensHelper(opensHelper)
     setNewBot(false)
     if (section !== 'bots') {
       profileEditReturn.current = section
@@ -5610,6 +5613,8 @@ function Shell({
                       setSelected({ id: item.sessionId, profile: selected.profile, title: shownTitle(item) })
                     }}
                     onClose={() => setWorkOpen(false)}
+                    host={status.url}
+                    onChooseHelper={connected && workBot ? () => editProfile(workBot, true) : undefined}
                     tabs={panelTabBar}
                   />
                 ) : null,
@@ -5727,7 +5732,7 @@ function Shell({
             }}
           />
         ) : section === 'bots' && editingBot ? (
-          <BotEditor key={editingBot.name} bot={editingBot} among={glowBots} host={status.url} onClose={closeBotEditor} onSaved={() => void roster.refresh()} />
+          <BotEditor key={editingBot.name} bot={editingBot} among={glowBots} host={status.url} onClose={closeBotEditor} onSaved={() => void roster.refresh()} opensHelper={editorOpensHelper} />
         ) : section === 'bots' ? null : section === 'tasks' ? (
           <Tasks
             bots={orderedRoster}

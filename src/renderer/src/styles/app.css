@@ -21180,6 +21180,23 @@ button.rail-brand-button:hover {
   width: 26px;
   height: 26px;
 }
+.tip-card-choices {
+  justify-content: flex-start;
+}
+/* In the work panel's own column, which has its margins and gaps. */
+.work-body .tip-card {
+  flex: none;
+  margin: 0;
+}
+.model-suggested h3 {
+  margin: 0;
+  padding: 8px 10px 0;
+  font-size: 13px;
+}
+.model-suggested .meta {
+  margin: 0;
+  padding: 6px 10px 2px;
+}
 @keyframes tip-card-in {
   from {
     opacity: 0;
