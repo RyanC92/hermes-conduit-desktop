@@ -1720,6 +1720,35 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
   return changed ? { ...state, items } : state
 }
 
+/** Whether two rows' plain values say the same; a field set to undefined is one left out. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((value, i) => sameValue(value, (b as unknown[])[i]))
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  for (const key in left) if (!sameValue(left[key], right[key])) return false
+  for (const key in right) if (right[key] !== undefined && left[key] === undefined) return false
+  return true
+}
+
+/**
+ * The transcript with every row the one on screen already draws the same
+ * kept as that very row: a row is drawn again only when it's another
+ * object, and a chat read again (its copy, its page, then its open) mostly
+ * brings back the rows it had.
+ */
+export function withKeptRows(state: TranscriptState, drawn: TranscriptState): TranscriptState {
+  if (state.items === drawn.items || !state.items.length || !drawn.items.length) return state
+  const held = new Map(drawn.items.map(item => [item.key, item]))
+  const items = state.items.map(item => {
+    const same = held.get(item.key)
+    return same && sameValue(same, item) ? same : item
+  })
+  const unchanged = items.length === drawn.items.length && items.every((item, i) => item === drawn.items[i])
+  return { ...state, items: unchanged ? drawn.items : items }
+}
+
 /** Each call's arguments in a page of `/api/sessions/{id}/messages`, from the assistant rows' tool_calls, by call id. */
 export function toolArgs(raw: unknown): Map<string, string> {
   const args = new Map<string, string>()

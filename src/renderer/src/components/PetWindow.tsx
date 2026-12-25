@@ -150,7 +150,7 @@ export function PetWindow({ profile }: { profile: string }) {
   }
 
   return (
-    <div className="pet-window" ref={frame}>
+    <div className="pet-window" ref={frame} data-bubble={bubble ? bubbleLook : undefined}>
       {bubble ? (
         <div className="pet-window-bubble pet-look" data-bubble={bubbleLook} role="status">
           {said?.chat ? (

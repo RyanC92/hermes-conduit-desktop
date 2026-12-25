@@ -18140,7 +18140,7 @@ main.docked-pulse.pulse-page {
  * Code gives the bench the whole pane and hides the list, so the rail keeps
  * its own edge there.
  */
-.body:not(.code-open):has(> .chats-section:not(.away) > .list-keeper:not([hidden]) > .chatlist, > .list-keeper:not([hidden]) > .chatlist, > .chatlist) > .rail {
+.body:not(.code-open):has(> .chats-section.here > .list-keeper.shown > .chatlist, > .list-keeper.shown > .chatlist, > .chatlist) > .rail {
   border-right: 0;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -18305,23 +18305,28 @@ main.docked-pulse.pulse-page {
 }
 
 /*
+ * What the window shows is told by the order of its parts (`.titlebar`, a
+ * `.banner`, `.body`) and by classes, never by a `:has()` that looks for
+ * "anything but …": with one anywhere in the app, every row a chat added
+ * restyled the whole window (test/shellStyle.test.ts).
+ *
  * The open window's chat rises into the title bar's band, as the rail's island
  * does (desktop issue 1155): its header, 40 px, is level with the island's top
  * and centred in the band. The band stays the window's drag area behind the
  * header's gaps; the pills take clicks. While a banner holds the island down
  * the chat stays under it too.
  */
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat {
   margin-top: calc(var(--shell-gap) - 44px);
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft {
   height: 40px;
   pointer-events: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .chat-head.soft > *,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat > .workspace-tabs {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .chat-head.soft > *,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat > .workspace-tabs {
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
@@ -18341,12 +18346,12 @@ main.docked-pulse.pulse-page {
  * them under the caption buttons, and with nothing beside the chat its
  * header stops short of them (3 × 46 px, and a gap).
  */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat ~ .panel-motion > :is(.ws-panel, .bench) {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
 
-:root:not([data-platform='darwin']) .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
+:root:not([data-platform='darwin']) .titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .chat:not(:has(~ .panel-motion > :is(.ws-panel, .bench))) > :is(.chat-head.soft, .workspace-tabs) {
   /* At least the room the chat column's own edge keeps (the header's padding beside a wide column, desktop#1191). */
   padding-right: max(calc(144px - var(--shell-gap)), var(--composer-inline-padding, 0px), calc((100% - var(--chat-column, 100%)) / 2));
 }
@@ -18369,15 +18374,15 @@ main.docked-pulse.pulse-page {
 }
 
 /* The brand is in one place: the rail's top, or the title bar while a banner holds the island down. */
-.app:not(:has(> .banner)) > .titlebar.bare > .brand,
-.app:has(> .banner) .rail-brand {
+.titlebar.bare:not(:has(~ .banner)) > .brand,
+.banner ~ .body .rail-brand {
   display: none;
 }
 
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chats-section > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .list-keeper > .chatlist,
-.app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .chatlist {
+.titlebar.bare ~ .body:not(.banner ~ .body) > .rail,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chats-section > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .list-keeper > .chatlist,
+.titlebar.bare ~ .body:not(.banner ~ .body) > .chatlist {
   margin-top: calc(var(--shell-gap) - 44px);
   -webkit-app-region: no-drag;
 }
@@ -18442,15 +18447,15 @@ button.rail-brand-button:hover {
 }
 
 /* The traffic lights sit at the island's top corner on a Mac: the brand starts below them. */
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   /* 38px to the mark's top edge once the brand's -15px margin is taken: under the lights (centred at y 30, ending near y 36), not level with All. */
   padding-top: 40px;
 }
-[data-platform='darwin'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail > .rail-brand {
+[data-platform='darwin'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail > .rail-brand {
   margin-top: -17px;
 }
 /* macOS 26's and later traffic lights reach y 37: the rail starts 8px lower, so its first face and badge clear them (desktop issue 1576). */
-[data-platform='darwin'][data-window-buttons='large'] .app:has(> .titlebar.bare):not(:has(> .banner)) > .body > .rail {
+[data-platform='darwin'][data-window-buttons='large'] .titlebar.bare ~ .body:not(.banner ~ .body) > .rail {
   padding-top: 48px;
 }
 
@@ -18612,7 +18617,7 @@ button.rail-brand-button:hover {
   display: grid;
   pointer-events: none;
 }
-.rail-brand-mark:has(.rail-brand-orb) > :first-child {
+.rail-brand-mark.connecting > :not(.rail-brand-orb) {
   opacity: 0.3;
 }
 .brand-orb {
@@ -22356,7 +22361,7 @@ html[data-window='pet'][data-platform='linux'] body {
   top: -16px;
 }
 /* A popped-out pet's bubble sits centered over it: the tail points straight down, room left for it and the shadow. */
-.pet-window:has(.pet-look:not([data-bubble='plain'])) {
+.pet-window[data-bubble]:not([data-bubble='plain']) {
   padding: 10px 12px 4px;
   gap: 26px;
 }

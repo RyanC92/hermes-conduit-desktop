@@ -9,7 +9,7 @@ import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { attributedState, type CoordinatorReceipt, editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
+import { attributedState, type CoordinatorReceipt, editTurns, emptyTranscript, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -1822,12 +1822,19 @@ const JUMP_MS = 1500
 
 /**
  * The open chat's transcript, from its store: only this runs as a reply
- * streams, not the window around it (desktop#212).
+ * streams, not the window around it (desktop#212). `switching`: the store
+ * still holds the last chat's rows, which are never drawn as this one's (useChat).
  */
-export function LiveTranscript({ store, coordinatorRows, ...props }: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[] }) {
-  const state = useTranscript(store)
+export function LiveTranscript({
+  store,
+  coordinatorRows,
+  switching = false,
+  ...props
+}: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[]; switching?: boolean }) {
+  const held = useTranscript(store)
+  const state = switching ? emptyTranscript : held
   const drawn = useMemo(() => attributedState(state, coordinatorRows), [state, coordinatorRows])
-  return <Transcript state={drawn} stored={state.items} {...props} />
+  return <Transcript {...props} state={drawn} stored={state.items} loading={props.loading || switching} error={switching ? null : props.error} />
 }
 
 export function Transcript({

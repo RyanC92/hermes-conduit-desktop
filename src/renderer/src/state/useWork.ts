@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
 import { WORK, botDoing, parseWork, readWork, sameWork, workPath, type WorkItem, type WorkSnapshot } from './work'
+import { chatsOpened } from './chatOpens'
 import { everyWhileVisible, readOnChanges } from './visibility'
 import { dashboardHost } from './dashboardProfile'
 import { workChats, type WorkChat } from './workSide'
@@ -27,6 +28,8 @@ export function useWork(profile: string | undefined, connected: boolean, live: b
   const load = useCallback(async (): Promise<WorkSnapshot | null> => {
     const mine = generation.current
     try {
+      await chatsOpened()
+      if (generation.current !== mine) return null
       const answer = parseWork(await readGatewayWork(workPath(WORK, bot)))
       if (generation.current !== mine) return null
       setLoaded({ bot, snapshot: answer })
@@ -160,6 +163,8 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
         let next = 0
         const readNext = async () => {
           while (live && next < targets.length) {
+            await chatsOpened()
+            if (!live) return
             const profile = targets[next++]!
             const answer = await readGatewayWork(workPath(WORK, profile))
               .then(answer => parseWork(answer))
@@ -178,7 +183,7 @@ export function useWorkSessions(profiles: string[], connected: boolean): { sessi
             }
           }
         }
-        // Don't compete with a chat open by starting a full fleet's work reads at once.
+        // Two at a time, each behind a chat that's opening: a fleet's work reads never compete with it.
         await Promise.all(targets.length === 1 ? [readNext()] : [readNext(), readNext()])
         if (!live) return
         const byBot = new Map<string, BotWork>()

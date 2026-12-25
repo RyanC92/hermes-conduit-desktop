@@ -109,7 +109,7 @@ import { useComputerInUse } from './state/computerInUse'
 import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
-import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
+import { $petsOut, $petsShown, dockPet, takeDropPoint, usePetHosts, useStore as usePetStore } from './state/pets'
 import { $petsRoam } from './state/petRoam'
 import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetsOutWhileShellGone } from './state/petsOutShell'
@@ -334,6 +334,7 @@ import { loadPins, newPin, pinsOfChat, savePins, type PinnedReply } from './stat
 import { PinnedRepliesSheet, type PinControls } from './components/PinnedReplies'
 import { botSeenKey, botUnread as isBotUnread, roomUnread as isRoomUnread, seeBot, seeRoom, seedRooms, useBotsSeen, useSeesBotChat } from './state/botsUnread'
 import { loadMarks, saveMarksSoon, toggleStar, isStarred, isUnread as isRowUnread, showsUnread, projectChatUnread as projectChatUnreadIn, type ChatMarks } from './state/chatMarks'
+import { chatsOpened } from './state/chatOpens'
 import { CHAT_SYNC_CAPABILITY, useChatSync } from './state/chatSync'
 import { BADGE_MODE_EVENT, badgeCount, badgeImage, badgeWaitingIds, loadBadgeMode, type BadgeMode } from './state/appBadge'
 import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree } from './state/listedChats'
@@ -507,10 +508,9 @@ export function App() {
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
     forgetCardState(hostList ? hostList.split('\n') : [])
-    forgetPets()
   }, [hostList])
   // Another dashboard shown: the pets on screen are its bots', not the last one's.
-  useEffect(() => forgetPets(''), [url])
+  usePetHosts(url, hostList)
 
   // Connection shows only when something's wrong, on the dashboard button (Eric, 2026-11-26), worked out here so
   // the title bar's brand, which stands in for the rail's while a banner is up, shows it too (desktop#594).
@@ -838,6 +838,7 @@ function Shell({
     chat,
     loading,
     chatOpening,
+    switching,
     error,
     send,
     stop,
@@ -1726,13 +1727,16 @@ function Shell({
     const id = selected.id
     if (!id || calling) return
     let live = true
-    // By the id its resume stored too: a compressed chat can be picked by one id and stored under another.
-    const read = () =>
-      void loadChatCalls(selected.profile, [id, chat.storedId]).then(calls => {
-        if (live) setChatCallList(calls)
-      })
-    read()
-    const later = window.setTimeout(read, 3000)
+    // By the id its resume stored too: a compressed chat can be picked by one id and stored under another. Once it's
+    // open, so the read for the id it's picked by gives way to the one for both.
+    const read = async () => {
+      await chatsOpened()
+      if (!live) return
+      const calls = await loadChatCalls(selected.profile, [id, chat.storedId])
+      if (live) setChatCallList(calls)
+    }
+    void read()
+    const later = window.setTimeout(() => void read(), 3000)
     return () => {
       live = false
       window.clearTimeout(later)
@@ -2629,8 +2633,8 @@ function Shell({
     if (!filterTreeKey || !treeWanted) return
     let live = true
     const profile = filterProfile && filterProfile !== 'default' ? filterProfile : undefined
-    gateway
-      .rpc('projects.tree', profile ? { preview_limit: 3, profile } : { preview_limit: 3 })
+    void chatsOpened()
+      .then(() => (live ? gateway.rpc('projects.tree', profile ? { preview_limit: 3, profile } : { preview_limit: 3 }) : null))
       .then(response => live && setFilterTree({ key: filterTreeKey, list: parseProjects(response, filterProfile ?? undefined) }))
       // A Hermes without projects offers none.
       .catch(() => live && setFilterTree({ key: filterTreeKey, list: [] }))
@@ -4638,15 +4642,23 @@ function Shell({
   })
   readContext.current = { section, dockedChat, selected, chat, waitingRows: waiting.rows, connected, host: statusUrl }
   const readOpenChat = useCallback(async () => {
-    const ctx = readContext.current
-    if (ctx.section !== 'chats' || ctx.dockedChat) return
-    if (document.visibilityState !== 'visible' || !document.hasFocus()) return
-    const base = [ctx.selected.id, ctx.chat.storedId, ctx.chat.liveId].filter((id): id is string => !!id)
-    if (!base.length) return
-    const list = chatReadIds(base, ctx.waitingRows)
-    const profile = ctx.selected.profile
-    closeCompletionNotificationsForSessions(list, notificationScope(ctx.host, profile))
-    if (!ctx.connected) return
+    /** The chat being read now and the ids it goes by, its notifications closed. */
+    const readNow = () => {
+      const ctx = readContext.current
+      if (ctx.section !== 'chats' || ctx.dockedChat) return null
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return null
+      const base = [ctx.selected.id, ctx.chat.storedId, ctx.chat.liveId].filter((id): id is string => !!id)
+      if (!base.length) return null
+      const list = chatReadIds(base, ctx.waitingRows)
+      closeCompletionNotificationsForSessions(list, notificationScope(ctx.host, ctx.selected.profile))
+      return ctx.connected ? { ctx, list, profile: ctx.selected.profile } : null
+    }
+    if (!readNow()) return
+    // Told once the chat is open, under the ids it settles on, rather than at each id its open learns.
+    await chatsOpened()
+    const reading = readNow()
+    if (!reading) return
+    const { ctx, list, profile } = reading
     const key = `${normalizeHost(ctx.host)}\u0000${profileKey(profile)}\u0000${ctx.selected.id ?? ''}\u0000${ctx.chat.storedId ?? ''}\u0000${ctx.chat.liveId ?? ''}`
     if (reportedRead.current === key || reportingRead.current === key) return
     reportingRead.current = key
@@ -5083,7 +5095,7 @@ function Shell({
           <KeptPane away={section !== 'chats' && !codeRoot} onShown={() => botSideScroll.opened()}>
             {/* The side pane's Bots list opens at the spot it shares with a group chat page's, which may have moved it meanwhile (desktop#256). */}
             {/* Hidden, the list stays mounted, so its search and an open project are there when it comes back. */}
-            <div className="list-keeper" ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
+            <div className={`list-keeper${chatsListMotion.present ? ' shown' : ''}`} ref={chatsListMotion.holder} hidden={!chatsListMotion.present} inert={chatsListMotion.leaving || undefined}>
               {projectsOpen ? (
                 <ProjectsPane
                   host={status.url ?? ''}
@@ -5281,6 +5293,7 @@ function Shell({
                       coordinatorRows={workItem?.coordinatorRows}
                       chatId={selected.id || undefined}
                       keepsPlace={keepsPlace}
+                      switching={switching}
                       loading={loading}
                       error={error}
                       requests={openRequests}
@@ -5646,7 +5659,7 @@ function Shell({
         {/* A group chat, New Bot and Edit Bot keep the bots beside them, as an open Bot Chat does, hidden and shown with it (its « and the rail's »). */}
         {/* Hidden, it stays mounted, so a group chat being started in it keeps its picked bots and name. */}
         {section === 'room' || section === 'bots' ? (
-          <div className="list-keeper" ref={botsListMotion.holder} hidden={!botsListMotion.present} inert={botsListMotion.leaving || undefined}>
+          <div className={`list-keeper${botsListMotion.present ? ' shown' : ''}`} ref={botsListMotion.holder} hidden={!botsListMotion.present} inert={botsListMotion.leaving || undefined}>
             <BotsHome
               {...botsHomeProps}
               side={{ openRoomId: section === 'room' ? (shownCopy?.roomId ?? openRoom?.roomId ?? dockedRoom?.roomId) : undefined, openHost: section === 'room' && !shownCopy && !openRoom ? dockedRoom?.host : undefined, openProfile: editingBot?.name }}

@@ -20,6 +20,7 @@ import { askedInChat, rowCards } from '../state/needsYou'
 import { useCommands } from '../state/useCommands'
 import { useAgents } from '../state/useAgents'
 import { useChatTasks } from '../state/useChatTasks'
+import { chatsOpened } from '../state/chatOpens'
 import type { ChatTask } from '../state/chatTasks'
 import { useReplySpeeds } from '../state/useReplySpeeds'
 import { useFollowUps, usePredictions } from '../state/usePredictions'
@@ -245,6 +246,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     chat,
     loading,
     chatOpening,
+    switching,
     error,
     chatGone,
     send,
@@ -923,12 +925,14 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
       }
     } else visible = document.hasFocus()
     if (!visible) return
-    const ref = chatRef.current
-    const base = [ref.liveId, ref.storedId, request.id].filter((id): id is string => !!id)
-    if (!base.length) return
-    const list = chatReadIds(base, waitingRowsRef.current)
-    closeCompletionNotificationsForSessions(list, notificationScope(host, profile))
+    const idsNow = () => [chatRef.current.liveId, chatRef.current.storedId, request.id].filter((id): id is string => !!id)
+    if (!idsNow().length) return
+    closeCompletionNotificationsForSessions(chatReadIds(idsNow(), waitingRowsRef.current), notificationScope(host, profile))
     if (!connected) return
+    // Told once the chat is open, under the ids it settles on, rather than at each id its open learns.
+    await chatsOpened()
+    const base = idsNow()
+    const list = chatReadIds(base, waitingRowsRef.current)
     const key = `${normalizeHost(host)}\u0000${profileKey(profile)}\u0000${base.slice().sort().join('\u0000')}`
     if (reportedRead.current === key || reportingRead.current === key) return
     reportingRead.current = key
@@ -1293,6 +1297,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
                 coordinatorRows={workItem?.coordinatorRows}
                 store={transcriptStore}
                 chatId={request.id || undefined}
+                switching={switching}
                 loading={loading}
                 error={error}
                 requests={openRequests}

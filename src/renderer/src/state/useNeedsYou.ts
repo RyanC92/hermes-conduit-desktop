@@ -3,6 +3,7 @@ import { gateway } from '../gateway'
 import { isNeedsYouRequest, type PendingRequest } from '../../../shared/ipc'
 import { noteRequests, takeCancel } from './expiredQuestions'
 import { WAITING_CHANGED } from './lockAnswer'
+import { chatsOpened } from './chatOpens'
 import { WAITING_POLL_MS, applyWaitingProfileRead, isMissingList, listAvailable, missingPollDelay, noteChatGone, rowAnsweredHere, rowGone, rowSettled, settlementRevision, waitingFromResponse, waitingPath, waitingPollDelay, type WaitingRow } from './needsYou'
 
 /** The same requests, as each IPC read brings fresh objects: keep the array already drawn when nothing changed. */
@@ -99,6 +100,7 @@ export function useWaiting(connected: boolean, profiles: readonly string[]) {
   /** Reads the profiles that are due (all of them when `all`); each is timed from its own rows and failures. */
   const read = useCallback(
     async (all = true) => {
+      await chatsOpened()
       const names = profileKey ? profileKey.split('\n') : ['']
       const now = Date.now()
       // A profile whose list is missing waits out its own, longer pace even when everything else is read (a turn

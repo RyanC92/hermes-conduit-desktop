@@ -186,18 +186,33 @@ export function clockText(seconds: number): string {
   return hours ? `${hours}:${two(minutes)}:${two(total % 60)}` : `${minutes}:${two(total % 60)}`
 }
 
+type DurationFormat = { format(d: object): string }
+/** Making one takes longer than using it hundreds of times, and a chat of long runs says a time on each. */
+const durationFormats = new Map<string, DurationFormat | null>()
+
+/** A duration in the locale's words, or null where the platform can't say it. */
+export function durationWords(parts: object, style: 'narrow' | 'short', locale?: string): string | null {
+  const key = `${style}\n${locale ?? ''}`
+  let format = durationFormats.get(key)
+  try {
+    if (format === undefined) {
+      const Format = (Intl as unknown as { DurationFormat?: new (locale?: string, options?: object) => DurationFormat }).DurationFormat
+      format = Format ? new Format(locale, { style }) : null
+      durationFormats.set(key, format)
+    }
+    return format?.format(parts) ?? null
+  } catch {
+    durationFormats.set(key, null)
+    return null
+  }
+}
+
 /** "12s", "1m 5s"; null under a second, which reads as no time at all. */
 export function spanText(seconds: number | null, locale?: string): string | null {
   if (seconds === null || !Number.isFinite(seconds) || seconds < 1) return null
   const total = Math.round(seconds)
   const parts = { hours: Math.floor(total / 3600), minutes: Math.floor((total % 3600) / 60), seconds: total % 60 }
-  const Format = (Intl as unknown as { DurationFormat?: new (locale?: string, options?: object) => { format(d: object): string } }).DurationFormat
-  if (Format) {
-    try {
-      return new Format(locale, { style: 'narrow' }).format(Object.fromEntries(Object.entries(parts).filter(([, v]) => v > 0)))
-    } catch {
-      // The plain form below.
-    }
-  }
+  const words = durationWords(Object.fromEntries(Object.entries(parts).filter(([, v]) => v > 0)), 'narrow', locale)
+  if (words) return words
   return [parts.hours ? `${parts.hours}h` : '', parts.minutes ? `${parts.minutes}m` : '', parts.seconds ? `${parts.seconds}s` : ''].filter(Boolean).join(' ')
 }
