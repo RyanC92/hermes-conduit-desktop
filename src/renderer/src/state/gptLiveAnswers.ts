@@ -128,6 +128,11 @@ export class GptLiveAnswers {
     }
   }
 
+  /** Nobody is speaking, or about to answer something just given to the model. */
+  quiet(now = Date.now()): boolean {
+    return now >= this.userUntil && now >= this.modelUntil
+  }
+
   reconnect() {
     this.userUntil = this.modelUntil = 0
     this.interrupted = true
@@ -136,7 +141,7 @@ export class GptLiveAnswers {
   }
 
   flush(send: (text: string, delegation: string | null) => boolean, now = Date.now()) {
-    if (now < this.userUntil || now < this.modelUntil) return
+    if (!this.quiet(now)) return
     const next = this.answers.find(item => item.attempts < 2)
     if (!next || now < next.due) return
     // A failed write may already have appended part of a chunked result.

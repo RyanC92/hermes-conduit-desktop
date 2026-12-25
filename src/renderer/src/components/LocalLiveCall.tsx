@@ -31,6 +31,7 @@ import {
   withCard,
   type ScreenCard
 } from '../state/liveCall'
+import { ASK_THREAD_CLAIM_NOTE, LiveWorkClaim } from '../state/liveWorkClaim'
 import {
   ANSWERED_WITHOUT_HERMES,
   BUSY_LINE,
@@ -298,6 +299,7 @@ export function LocalLiveCall({
     const heard = reply.current.ended()
     if (!heard) return
     keep('assistant', heard)
+    claim.current.said(heard)
     closeReplyLine()
   }
   const ended = useRef(false)
@@ -322,6 +324,9 @@ export function LocalLiveCall({
   const userSpeaking = useRef(false)
   const userSpokeAt = useRef(0)
   const updates = useRef<string[]>([])
+  // The user's request the model talks about but never hands over (hermes-conduit issue 5324).
+  const claim = useRef(new LiveWorkClaim())
+  const userStoppedAt = useRef(0)
   // Coordinator reports from the Bot Chat, relayed once the conversation is quiet.
   // Reports need a quiet, server-initiated text turn: agent mode has one; non-agent Local only speaks in a
   // turn the server opened, so it leaves them unspoken. They relay if agent mode becomes active in this same
@@ -475,6 +480,7 @@ export function LocalLiveCall({
       // Dropped again while Hermes transcribed: the words go once the call is back.
       if (!ready.current) return gap.current.carry(words)
       keep('user', words)
+      claim.current.heard(words)
       userLine(null, words, true)
       send(textTurn(gapNote(words)))
       respond()
@@ -528,6 +534,7 @@ export function LocalLiveCall({
     answered.current.add(event.id)
     callConnection.current.set(event.id, connection.current)
     trace.current?.step(`Tool call: ${event.name}`)
+    claim.current.acted(event.name)
     // A workstream's chat: its session takes the request, never a chat turn or job queued behind its question.
     const routeWorkstream = async (request: string, said: string[]): Promise<boolean> => {
       const routed = await live.current.sendToCallWorkstream?.(request)
@@ -881,12 +888,17 @@ export function LocalLiveCall({
         trace.current?.speechStopped()
         userSpeaking.current = false
         userSpokeAt.current = Date.now()
+        userStoppedAt.current = Date.now()
         return
       case 'input':
         userSpokeAt.current = Date.now()
         askFirst.current.heard(event.text, true)
         userLine(event.itemId, event.text, event.final)
-        if (event.final) keep('user', event.text)
+        if (event.final) {
+          keep('user', event.text)
+          // The transcript can come after the call it asked for.
+          claim.current.heard(event.text, { saidAt: userStoppedAt.current || undefined })
+        }
         return
       case 'audio':
         if (!checking.current && !ended.current && gate.current.audio(responding.current)) play(event.pcm)
@@ -902,7 +914,10 @@ export function LocalLiveCall({
         // Cut (Interrupt, or the server heard the user): the line and the saved call keep what was heard of it,
         // not the words nobody played, and a response that ended first has saved it already.
         const turn = reply.current.transcript(event.text)
-        if (turn) keep('assistant', turn.keep)
+        if (turn) {
+          keep('assistant', turn.keep)
+          claim.current.said(turn.keep)
+        }
         if (turn?.whole) assistantLine(event.text, true)
         else closeReplyLine()
         return
@@ -920,8 +935,14 @@ export function LocalLiveCall({
       setPhase(current => (current === 'failed' ? current : speaking ? 'speaking' : 'listening'))
       // Agent mode: Hermes' replies and what it waits on go to the fast model once the conversation is quiet.
       const quiet = !responding.current && !speaking && !userSpeaking.current && Date.now() - userSpokeAt.current > USER_QUIET_MS
+      // Without a fast model Hermes answers every turn itself, with its own tools.
+      if (agent.current && quiet && !ending.current && !turn.current && !updates.current.length && claim.current.take()) {
+        trace.current?.step('The model spoke of work it never handed over: told nothing ran')
+        updates.current.push(ASK_THREAD_CLAIM_NOTE)
+      }
       if (agent.current && quiet && !ending.current && !turn.current && updates.current.length) {
         const update = updates.current.shift()!
+        if (update !== ASK_THREAD_CLAIM_NOTE) claim.current.told()
         reportSent(update)
         send(textTurn(update))
         respond()
