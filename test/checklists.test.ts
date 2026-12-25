@@ -216,6 +216,9 @@ describe('a checklist card', () => {
     await draw(packing, null)
     await act(async () => boxes()[0]!.click())
     expect(boxes()[0]!.checked).toBe(true)
+    // Another list drawn in its place has none of them, though it has the same item.
+    await draw({ ...packing, title: 'After the trip' }, null)
+    expect(boxes().some(box => box.checked)).toBe(false)
     expect(http).not.toHaveBeenCalled()
   })
 })

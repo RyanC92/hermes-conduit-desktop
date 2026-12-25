@@ -145,7 +145,9 @@ export function useChecklist(card: Card): { ticked: Ticks; toggle: ((item: strin
   const context = useContext(CardChatContext)
   const chat = context?.page ? null : context
   const key = checklistKey(card)
-  const [own, setOwn] = useState<Ticks>(NONE)
+  // Another checklist drawn in this one's place starts with none.
+  const [own, setOwn] = useState<{ key: string; ticked: Ticks }>({ key, ticked: NONE })
+  const ownTicked = own.key === key ? own.ticked : NONE
   const inChat = useSyncExternalStore(subscribe, () => (chat ? ticksOf(chat, key) : NONE), () => NONE)
   const latest = useRef({ chat, card })
   latest.current = { chat, card }
@@ -160,7 +162,7 @@ export function useChecklist(card: Card): { ticked: Ticks; toggle: ((item: strin
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [saves, chat?.chat, key])
-  if (!chat) return { ticked: own, toggle: item => setOwn(ticks => toggled(ticks, item)) }
+  if (!chat) return { ticked: ownTicked, toggle: item => setOwn(now => ({ key, ticked: toggled(now.key === key ? now.ticked : NONE, item) })) }
   return { ticked: inChat, toggle: saves ? item => void toggleTick(chat, card, item) : null }
 }
 
