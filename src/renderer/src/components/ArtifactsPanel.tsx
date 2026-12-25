@@ -699,9 +699,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const deleteItems = async (batch: ArtifactItem[]) => {
     if (deleting || !batch.length) return
     const names = batch.slice(0, 3).map(i => i.name).join(', ') + (batch.length > 3 ? ' …' : '')
+    const title = batch.length === 1 ? t('Delete this artifact?') : t('Delete these artifacts?')
     if (
       !(await dialogs.ask(
-        `${t(batch.length === 1 ? 'Delete this artifact?' : 'Delete these artifacts?')}\n\n${t('This permanently deletes the selected artifact')}: ${names}.`,
+        `${title}\n\n${t('This permanently deletes the selected artifact')}: ${names}.`,
         { confirm: t('Delete'), destructive: true }
       ))
     )
