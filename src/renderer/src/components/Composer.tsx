@@ -616,12 +616,11 @@ export function Composer({
       event.preventDefault()
       const paste = stagePaste(pasted, crypto.randomUUID())
       if (paste.size > attachmentLimitBytes()) {
-        // Too big to go as a file: it goes in the field after all.
-        const el = event.currentTarget
-        const start = el.selectionStart
-        setText(current => current.slice(0, start) + pasted + current.slice(el.selectionEnd))
+        // Too big to go as a file, and megabytes in the field stall every key: it's left out, and the notice says why.
+        setNotice(tooLargeMessage([displayName(paste.name)]))
         return
       }
+      setNotice(null)
       setAttachments(current => [...current, paste])
     }
   }
