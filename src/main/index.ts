@@ -74,7 +74,7 @@ import { hostSpellings, isThisComputer, localSpelling, showOnComputerLabel } fro
 import { copyFile, readFile, stat, writeFile } from 'node:fs/promises'
 import { checkClientCertificate, readClientCertificate } from './clientCertificates'
 import { homedir, hostname } from 'node:os'
-import { hostFileName, hostFilePath, dataUrlBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
+import { hostFileName, hostFilePath, dataUrlBytes, sentBytes, streamToFile, isDashboardPage, kanbanAttachmentPath, chatExportPath, chatExportName, copyDown } from './hostFiles'
 import { Connection, DISPLAY_SOCKET_PATH } from './connection'
 import { handlePairing, Pairing } from './pairing'
 import { GuestAccessStore } from './guestAccess'
@@ -1804,8 +1804,7 @@ function registerIpc(): void {
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
     if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
-    const data = bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    const image = nativeImage.createFromBuffer(data)
+    const image = nativeImage.createFromBuffer(sentBytes(bytes))
     if (image.isEmpty()) return false
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
     return true
@@ -2271,7 +2270,7 @@ function registerIpc(): void {
     const file = hostFileName(name)
     const picked = owner ? await dialog.showSaveDialog(owner, { defaultPath: file }) : await dialog.showSaveDialog({ defaultPath: file })
     if (picked.canceled || !picked.filePath) return false
-    await writeFile(picked.filePath, bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from((bytes as ArrayBufferView).buffer))
+    await writeFile(picked.filePath, sentBytes(bytes))
     return true
   })
   // Save a Kanban task's attachment (the board's own download link) where the person picks.

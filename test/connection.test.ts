@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Connection, type SavedConnection } from '../src/main/connection'
-import type { Fetch } from '../src/main/auth'
+import { SESSION_TOKEN_HEADER, type Fetch } from '../src/main/auth'
 import { createHostList } from '../src/main/hosts'
 import type { ConnectionStatus, PendingRequest } from '../src/shared/ipc'
 import type { WebSocketLike } from '../src/vendor/hermes-shared/json-rpc-gateway'
@@ -2112,5 +2112,50 @@ describe('a dashboard signed in through the sign-in window', () => {
   it('says so when this build has no sign-in window', async () => {
     const connection = new Connection({ fetch: async () => json({}), store: createHostList(() => {}, { hosts: [], active: null }), createSocket: () => { throw new Error('none') }, onStatus: () => {}, onEvent: () => {} })
     expect(await connection.signIn({ url, method: 'browser' })).toEqual({ ok: false, error: 'Browser sign-in is unavailable.' })
+  })
+})
+
+describe('a redirect of a signed-in request', () => {
+  // Desktop issue 2516: fetch takes any header but Authorization and cookies along to wherever a redirect points.
+  it.each(['token', 'open', 'password'] as const)('is followed on the dashboard only, so a %s sign-in and a proxy’s headers never leave it', async method => {
+    const seen: { url: string; method: string; token: string | null; cookie: string | null; proxy: string | null }[] = []
+    const moved = (to: string, status = 302) => new Response(null, { status, headers: { Location: to } })
+    const fetchImpl: Fetch = async (input, init = {}) => {
+      const url = String(input)
+      const headers = new Headers(init.headers)
+      seen.push({ url, method: init.method ?? 'GET', token: headers.get(SESSION_TOKEN_HEADER), cookie: headers.get('cookie'), proxy: headers.get('cf-access-client-secret') })
+      const { origin, pathname } = new URL(url)
+      if (origin !== 'https://h') return json({ took: true })
+      // Fetch's own following, with the headers it keeps: what the request must not ask for.
+      const answer = (location: string, status?: number): Promise<Response> | Response => (init.redirect === 'manual' ? moved(location, status) : fetchImpl(new URL(location, url).href, init))
+      if (pathname === '/') return new Response('<script>window.__HERMES_SESSION_TOKEN__="tok"</script>', { headers: { 'Content-Type': 'text/html' } })
+      if (pathname === '/auth/password-login') return new Response('{}', { headers: { 'Set-Cookie': 'session=s1; Path=/' } })
+      if (pathname === '/api/auth/ws-ticket') return json({ ticket: 'T' })
+      if (pathname === '/api/elsewhere') return answer('https://other.example/take')
+      if (pathname === '/api/moved') return answer('/api/here')
+      if (pathname === '/api/kept') return answer('/api/here', 307)
+      return json({ ok: true })
+    }
+    const connection = new Connection({
+      fetch: fetchImpl,
+      store: { load: () => null, save: () => {}, clear: () => {} },
+      createSocket: () => new FakeSocket('wss://h/ws', {}, true) as unknown as WebSocketLike,
+      onStatus: () => {},
+      onEvent: () => {},
+      setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clearTimeout: () => undefined
+    })
+    const signIn = { url: 'https://h', method, headers: { 'CF-Access-Client-Id': 'id', 'CF-Access-Client-Secret': 'proxy' }, ...(method === 'token' ? { token: 'tok' } : {}), ...(method === 'password' ? { username: 'eva', password: 'pw' } : {}) }
+    expect(await connection.signIn(signIn as Parameters<typeof connection.signIn>[0])).toMatchObject({ ok: true })
+    seen.length = 0
+
+    await expect(connection.http('GET', '/api/elsewhere')).rejects.toMatchObject({ code: 302 })
+    expect(seen.map(s => s.url)).toEqual(['https://h/api/elsewhere'])
+
+    const carried = method === 'password' ? { token: null, cookie: 'session=s1' } : { token: 'tok', cookie: null }
+    expect(await connection.http('GET', '/api/moved')).toEqual({ ok: true })
+    expect(seen.at(-1)).toEqual({ url: 'https://h/api/here', method: 'GET', proxy: 'proxy', ...carried })
+    expect(await connection.http('POST', '/api/kept', { a: 1 })).toEqual({ ok: true })
+    expect(seen.at(-1)).toEqual({ url: 'https://h/api/here', method: 'POST', proxy: 'proxy', ...carried })
   })
 })
