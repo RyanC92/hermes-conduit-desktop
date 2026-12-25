@@ -746,10 +746,13 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
       throw Object.assign(new Error('Not Found'), { code: 404 })
     }, () => ({ id: 'pc-1', name: 'Asuka' }))
     expect(await asks.read(HOST, 'atlas', 'p1')).toBe('gone')
+    // A copy that's gone already, or a plugin without the route, needs no take-back either.
+    await expect(asks.withdraw(HOST, 'atlas', 'p1')).resolves.toBeUndefined()
     const down = pluginPhoneAsks(async () => {
       throw Object.assign(new Error('Bad Gateway'), { code: 502 })
     }, () => ({ id: 'pc-1', name: 'Asuka' }))
     await expect(down.read(HOST, 'atlas', 'p1')).rejects.toThrow('Bad Gateway')
+    await expect(down.withdraw(HOST, 'atlas', 'p1')).rejects.toThrow('Bad Gateway')
   })
 
   it('lets the phone’s answer stand when the window answered before the copy was kept', async () => {
@@ -810,10 +813,36 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
   })
 
-  it('gives up on taking the copy back after three failed attempts', async () => {
+  it('takes the copy back after an outage longer than the three quick tries', async () => {
+    const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    let clock = 1_000_000
+    let tries = 0
+    const side = {
+      ...phone(['gone'], calls),
+      settle: async (_h: string, _p: string, _id: string, answer: AskAnswer) => (calls.settled.push(answer), Promise.reject(new Error('Bad Gateway'))),
+      withdraw: async () => {
+        tries++
+        // The dashboard comes back a minute after the outage began.
+        if (clock < 1_060_000) throw new Error('Bad Gateway')
+        calls.withdrawn++
+      }
+    }
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => ((clock += ms), Promise.resolve()), () => clock)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(clock).toBe(1_001_000) // the poll's first wait
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    for (let i = 0; i < 10 && calls.withdrawn === 0; i++) await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tries).toBeGreaterThan(3)
+    expect(calls.withdrawn).toBe(1)
+  })
+
+  it('stops taking the copy back once the phone’s copy would have run out', async () => {
     const calls: Calls = { kept: 0, settled: [], withdrawn: 0 }
     const here = pending()
     const delays: number[] = []
+    let clock = 1_000_000
     let tries = 0
     const side = {
       ...phone(['gone'], calls),
@@ -823,13 +852,22 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
         throw new Error('Bad Gateway')
       }
     }
-    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), Promise.resolve()))
+    const asked = askHereAndOnPhone(here.local, side, where, new AbortController().signal, ms => (delays.push(ms), (clock += ms), Promise.resolve()), () => clock)
     await new Promise(resolve => setTimeout(resolve, 0))
+    // The ask ran for eight and a half minutes before it settled: only half a minute of the copy's life is left.
+    clock = 1_000_000 + 8.5 * 60_000
     here.answer('chat')
     expect(await asked).toBe('chat')
+    for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tries).toBeGreaterThan(1)
+    expect(tries).toBeLessThan(10)
+    // Retries stop before the copy has run out (nine minutes after the plugin kept it).
+    expect(clock).toBeGreaterThanOrEqual(1_000_000 + 9 * 60_000 - phonePollDelay(99))
+    expect(clock).toBeLessThan(1_000_000 + 9 * 60_000)
+    expect(delays.every(ms => ms <= phonePollDelay(99))).toBe(true)
+    const stopped = tries
     await new Promise(resolve => setTimeout(resolve, 20))
-    expect(tries).toBe(3)
-    expect(delays.slice(-2)).toEqual([phonePollDelay(0), phonePollDelay(1)])
+    expect(tries).toBe(stopped)
     expect(calls.withdrawn).toBe(0)
   })
 
@@ -888,6 +926,70 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     const answer = await h.authority.authorize(HOST, 'hermes', 'r1', { ...(authorize('atlas') as object), tool_call_id: 'call-9' } as never)
     expect(answer.ok && 'grant' in answer.result && answer.result.scope).toBe('once')
     expect(kept).toEqual([{ request: 'r1', bot: 'atlas', session: 's1', call: 'call-9', summary: 'Run a command: ls', detail: 'ls' }])
+  })
+
+  it('takes the old ask back once the dashboard is back after a longer outage, leaving the new ask and another chat’s alone', async () => {
+    const h = harness(on('atlas'))
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    // A fake plugin's store: the asks it still offers the phone, by id, with another chat's ask waiting.
+    const store = new Map<string, { profile: string; request: string }>([['p-other', { profile: 'atlas', request: 'other' }]])
+    const deleted: string[] = []
+    let down = true
+    let tries = 0
+    let virtual = 0
+    let kept = 0
+    let askCount = 0
+    const windows: ((answer: AskAnswer) => void)[] = []
+    deps.ask = (_ask, signal) => {
+      const nth = ++askCount
+      return new Promise<AskAnswer>(resolve => {
+        if (nth === 1) signal.addEventListener('abort', () => resolve('deny'))
+        else windows.push(resolve)
+      })
+    }
+    deps.wait = ms => {
+      virtual += ms
+      // The dashboard comes back half a minute into the outage, well after the three quick tries.
+      if (virtual >= 30_000) down = false
+      h.tick(ms)
+      return Promise.resolve()
+    }
+    deps.phone = {
+      keep: async (_host, profile, body) => {
+        const id = `p${++kept}`
+        store.set(id, { profile, request: body.request })
+        return id
+      },
+      read: () => new Promise<never>(() => undefined),
+      settle: async (_host, _profile, id, answer) => {
+        store.delete(id)
+        return answer
+      },
+      withdraw: async (_host, _profile, id) => {
+        tries++
+        if (down) throw new Error('Bad Gateway')
+        deleted.push(id)
+        store.delete(id)
+      }
+    }
+    const first = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas', 's1'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect([...store.keys()].sort()).toEqual(['p-other', 'p1'])
+    // The dashboard's socket closes for a restart: the ask is withdrawn while every DELETE fails.
+    h.authority.closeAsksOf(HOST)
+    expect(await first).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(tries).toBeGreaterThan(3)
+    expect(deleted).toEqual(['p1'])
+    expect([...store.keys()]).toEqual(['p-other'])
+    // Hermes asks again on the reconnected socket: the phone shows only the new ask beside the other chat's.
+    const again = h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas', 's1'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect([...store.keys()].sort()).toEqual(['p-other', 'p2'])
+    windows[0]('chat')
+    const answer = await again
+    expect(answer.ok && 'grant' in answer.result).toBe(true)
+    expect([...store.keys()]).toEqual(['p-other'])
   })
 
   it('scrubs the phone copy’s cut text so no cut ends in half a character', async () => {

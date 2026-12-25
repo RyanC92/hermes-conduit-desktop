@@ -200,7 +200,12 @@ export function pluginPhoneAsks(
         })
       ),
     withdraw: async (host, profile, id) => {
-      await http(host, 'DELETE', phonePath('/ask', profile, { computer: computer().id, id }))
+      try {
+        await http(host, 'DELETE', phonePath('/ask', profile, { computer: computer().id, id }))
+      } catch (error) {
+        // The plugin forgot the copy, or has no such route: there is none left to take back.
+        if ((error as { code?: unknown } | null)?.code !== 404) throw error
+      }
     }
   }
 }
@@ -213,13 +218,19 @@ const answered = (status: PhoneStatus): status is AskAnswer => status === 'once'
  * copy once the plugin kept one. The phone's answer closes the window; the window's goes to the plugin, which says
  * whether the phone got there first. A copy that ran out or was taken back leaves the window to decide. Hermes
  * withdrawing the ask (`signal`) takes the copy back too.
+ *
+ * Taking the copy back can land in the outage that also refused the answer (a dashboard restart closes the
+ * socket and its HTTP routes): it is tried with the poll's backoff until the copy would have run out
+ * (`ASK_TIMEOUT_MS` after the plugin kept it), so a longer outage doesn't leave the old ask on the phone
+ * beside the new one Hermes asks once the dashboard is back (issue 2522).
  */
 export async function askHereAndOnPhone(
   local: (signal: AbortSignal) => Promise<AskAnswer>,
   phone: PhoneAsks | undefined,
   where: { host: string; profile: string; body: PhoneAskBody },
   signal: AbortSignal,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now: () => number = Date.now
 ): Promise<AskAnswer> {
   const here = new AbortController()
   const abort = () => here.abort()
@@ -229,20 +240,30 @@ export async function askHereAndOnPhone(
   if (!phone) return mine.finally(() => signal.removeEventListener('abort', abort))
   const { host, profile, body } = where
   let kept = ''
+  /** When the plugin kept the copy: it runs out `ASK_TIMEOUT_MS` later, and the take-back retries end there. */
+  let keptAt = 0
   let settled = false
-  // Taking the copy back can land in the same outage that refused the answer: try a few times, less often
-  // while the dashboard stays down, and give up so the ask doesn't wait on it forever.
-  const takeCopyBack = (id: string | undefined, attempts = 3) => {
+  const takeCopyBack = (id: string | undefined) => {
     if (!id) return
+    const deadline = (keptAt || now()) + ASK_TIMEOUT_MS
     const attempt = (failures: number): void => {
       void phone.withdraw(host, profile, id).catch(() => {
-        if (failures + 1 >= attempts) return
-        void wait(phonePollDelay(failures)).then(() => attempt(failures + 1))
+        const delay = phonePollDelay(failures)
+        // No point retrying for a copy that will have run out before the next attempt.
+        if (now() + delay >= deadline) return
+        void wait(delay).then(() => attempt(failures + 1))
       })
     }
     attempt(0)
   }
-  const keeping = phone.keep(host, profile, body).then(id => (kept = id), () => '')
+  const keeping = phone.keep(host, profile, body).then(
+    id => {
+      kept = id
+      keptAt = now()
+      return id
+    },
+    () => ''
+  )
   const fromPhone = (async (): Promise<AskAnswer> => {
     const id = await keeping
     if (!id) return never()
@@ -429,7 +450,7 @@ export class DeviceAuthority {
       summary: scrubbed(shown.summary.slice(0, ASK_SUMMARY_MAX)),
       detail: scrubbed(shown.detail.slice(0, PHONE_DETAIL_MAX))
     }
-    const asked = askHereAndOnPhone(signal => this.deps.ask(shown, signal), this.deps.phone, { host, profile: who.profile, body: copy }, close.signal, this.deps.wait)
+    const asked = askHereAndOnPhone(signal => this.deps.ask(shown, signal), this.deps.phone, { host, profile: who.profile, body: copy }, close.signal, this.deps.wait, this.now)
       .catch((): AskAnswer => 'deny')
       .finally(() => {
         clearTimeout(timer)
