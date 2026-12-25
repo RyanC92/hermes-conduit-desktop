@@ -171,14 +171,14 @@ describe('what a stored tool call returned', () => {
     expect(readableResult('terminal', JSON.stringify({ output: '1 failed\n', exit_code: 1, error: null }))).toBe('exit_code: 1\n1 failed')
     expect(readableResult('terminal', JSON.stringify({ output: '3 passed', exit_code: 0 }))).toBe('3 passed')
     expect(readableResult('read_file', JSON.stringify({ error: 'File not found' }))).toBe('File not found')
-    expect(readableResult('terminal', JSON.stringify({ output: '', exit_code: 2 }))).toBe('{\n  "output": "",\n  "exit_code": 2\n}')
+    expect(readableResult('terminal', JSON.stringify({ output: '', exit_code: 127 }))).toBe('exit_code: 127')
+    expect(readableResult('terminal', JSON.stringify({ output: '', exit_code: 0 }))).toBe('{\n  "output": "",\n  "exit_code": 0\n}')
     // Hermes cuts a long `process_manage` result mid-string, sometimes inside an escape.
     const long = JSON.stringify({ session_id: 'p1', output: 'one\n"two" \\ three' })
     for (let end = long.indexOf('one') + 3; end < long.length - 2; end++) {
       const shown = readableResult('process_manage', long.slice(0, end)) ?? ''
       expect('one\n"two" \\ three'.startsWith(shown) && shown.startsWith('one')).toBe(true)
     }
-    expect(readableResult('process_manage', '{"processes":[{"output_preview":"one pro')).toBe('{"processes":[{"output_preview":"one pro')
     // Another tool's error leaves its data in place, and indenting never cuts what fitted.
     expect(readableResult('my_tool', '{"error":"Partial success","records":[1]}')).toContain('records')
     const zeroes = JSON.stringify(Array(500).fill(0))
@@ -192,6 +192,43 @@ describe('what a stored tool call returned', () => {
     expect(readableResult('terminal', '  ')).toBeUndefined()
     expect(readableResult('terminal', undefined)).toBeUndefined()
     expect(Array.from(readableResult('terminal', '😀'.repeat(TOOL_PREVIEW_CHARS + 5)) ?? '')).toHaveLength(TOOL_PREVIEW_CHARS)
+  })
+})
+
+describe('a stored tool result Hermes cut (hermes-conduit#5357)', () => {
+  const list = JSON.stringify({
+    processes: [
+      { session_id: 'p1', command: 'npm run dev', status: 'running', output_preview: 'listening on 3000\n' },
+      { session_id: 'p2', command: 'make', status: 'exited', exit_code: 2, output_preview: 'one problem' }
+    ]
+  })
+
+  it('lists background processes as a person reads them, a cut list up to the cut', () => {
+    const whole = 'npm run dev (running)\nlistening on 3000\n\nmake (exited)\nexit_code: 2\none problem'
+    expect(readableResult('process_manage', list)).toBe(whole)
+    expect(readableResult('process_manage', list.slice(0, list.indexOf('blem')))).toBe(whole.slice(0, -'blem'.length))
+    // Whatever the cut left, it never opens to raw JSON once a process is named.
+    for (let end = list.indexOf('npm') + 3; end < list.length; end++) expect(readableResult('process_manage', list.slice(0, end))).toMatch(/^npm/)
+    expect(readableResult('process_manage', '{"processes":[]}')).toBe('{\n  "processes": []\n}')
+  })
+
+  it('reads the output before a cut that fell outside a string, leaving out a number that may have gone on', () => {
+    for (const cut of ['{"output":"ok"', '{"output":"ok",', '{"output":"ok","exit_co', '{"output":"ok","exit_code":', '{"output":"ok","exit_code":1', '{"output":"ok","notify":tru', '{"output":"ok","tags":["a",'])
+      expect(readableResult('terminal', cut), cut).toBe('ok')
+    expect(readableResult('terminal', '{"output":"ok","exit_code":12,"pid":4')).toBe('exit_code: 12\nok')
+    expect(readableResult('read_file', '{"content":"abc","ok":false')).toBe('abc')
+  })
+
+  it('shows JSON that is broken rather than cut as it came', () => {
+    for (const broken of ['{"output":"ok","code":nope}', '{"output":"ok"} and more', '{"output":ok', '{"output":"ok"]', '{"output":"a\\q","x":"'])
+      expect(readableResult('terminal', broken), broken).toBe(broken)
+    // Nothing readable before the cut.
+    expect(readableResult('terminal', '{"session_id":"p1","pid":4')).toBe('{"session_id":"p1","pid":4')
+  })
+
+  it('never ends on half an emoji', () => {
+    const text = '{"output":"\\\\ud83d hi \\ud83d\\ude00"}'
+    for (let end = text.indexOf('hi') + 2; end < text.length; end++) expect(['\\ud83d hi', '\\ud83d hi ', '\\ud83d hi 😀']).toContain(readableResult('terminal', text.slice(0, end)))
   })
 })
 

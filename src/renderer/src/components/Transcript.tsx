@@ -1454,8 +1454,8 @@ const Item = memo(function Item({
     case 'tool': {
       const done = item.status === 'done'
       if (item.board) return <BoardView board={item.board} onFollowUp={onFollowUp} />
-      // A message to a teammate reads as one: "Messaged Atlas" and what was said.
-      const sent = delivery(item.name, item.args)
+      // A message to a teammate reads as one: "Messaged Atlas" and what was said; one that failed is the plain step it was.
+      const sent = delivery(item.name, item.args, item.result)
       const sentTo = sent ? teammateName(sent.target, teammates) : null
       const head = (
         <>

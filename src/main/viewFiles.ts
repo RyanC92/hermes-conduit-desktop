@@ -5,7 +5,7 @@
  * folder and served from the file scheme, which answers byte ranges so a
  * player can seek. A video or a sound plays as it arrives instead, where
  * Hermes answers ranges: the scheme asks the host for each stretch the
- * player wants, and nothing is copied down (Eric 2026-12-16). The last six copies are kept and the rest removed; the
+ * player wants, and nothing is copied down (Eric 2026-12-16). The six copies used last are kept and the rest removed; the
  * folder is emptied as Conduit starts and as it quits. A page opened in the
  * browser is copied there too. The rules are in
  * src/shared/viewFileRules.ts.
@@ -55,7 +55,7 @@ export function serveViewedFiles(): void {
     const url = new URL(request.url)
     // The background pictures' addresses (wallpaper.ts): the Everywhere copy and bots' own, apart from the temporary copies.
     const wallpaper = wallpaperRequestFile(url)
-    const view: View | undefined = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : (views.get(url.hostname) ?? guestViews.get(url.hostname))
+    const view: View | undefined = wallpaper ? { file: join(wallpaperFolder(), wallpaper), type: 'image/png' } : (servedView(url.hostname) ?? guestViews.get(url.hostname))
     if (view?.stream) return streamed(view.type, view.stream, request)
     const size = view ? await stat(view.file).then(s => s.size, () => null) : null
     if (!view || size === null) return new Response('Not found', { status: 404 })
@@ -211,15 +211,28 @@ export function viewGuestFile(file: string, name: string): string {
   return viewedFileUrl(id, name)
 }
 
-/** Serves a copy (or a stream) under `id`, removing the oldest past the six kept. */
+/**
+ * Serves a copy (or a stream) under `id`, removing the copies asked for longest ago past the six kept. A stream has
+ * nothing on disk to remove, so it stays: a video left paused plays on, however many files open meanwhile (desktop#2532).
+ */
 function keepView(id: string, view: View, path: string): string {
   views.set(id, view)
-  while (views.size > KEPT_VIEWS) {
-    const [oldest, gone] = views.entries().next().value!
+  const copies = [...views].filter(([, kept]) => kept.file)
+  for (const [oldest, gone] of copies.slice(0, Math.max(0, copies.length - KEPT_VIEWS))) {
     views.delete(oldest)
-    if (gone.file) void rm(gone.file, { force: true }).catch(() => undefined)
+    void rm(gone.file, { force: true }).catch(() => undefined)
   }
   return viewedFileUrl(id, path)
+}
+
+/** The view a player asks for, now the last used, so opening others doesn't remove the one still playing (desktop#2532). */
+function servedView(id: string): View | undefined {
+  const view = views.get(id)
+  if (view) {
+    views.delete(id)
+    views.set(id, view)
+  }
+  return view
 }
 
 /**

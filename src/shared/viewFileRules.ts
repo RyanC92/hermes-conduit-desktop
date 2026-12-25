@@ -138,5 +138,5 @@ export function streamsType(type: string): boolean {
   return type.startsWith('video/') || type.startsWith('audio/')
 }
 
-/** The copies kept at once: opening another removes the oldest. */
+/** The copies kept at once: opening another removes the one used longest ago. */
 export const KEPT_VIEWS = 6

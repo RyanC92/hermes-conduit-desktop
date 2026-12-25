@@ -29,7 +29,12 @@ describe("a scheduled job's preview (hermes-conduit issue 5309)", () => {
     ['Use `handlers[name](event)` and `## Notes`', 'Use handlers[name](event) and ## Notes'],
     ['**Run `make **all**` now**', 'Run make **all** now'],
     ['| A | B | |:-:|--| | 1 | **2** |', 'A · B · 1 · 2'],
-    ['| A | |---| | - | - |', 'A · - · -']
+    ['| A | |---| | - | - |', 'A · - · -'],
+    // Code as written (hermes-conduit#5350): a backtick in it, a pipe beside a table, a fence closed by a longer one.
+    ["```python print('`'); x = 2**3 + 4**5 ``` **Done**", "print('`'); x = 2**3 + 4**5 Done"],
+    ['Run ``echo `2**3` 4**5`` **now**', 'Run echo `2**3` 4**5 now'],
+    ['| A | |---| | `cat a | grep b` |', 'A · cat a | grep b'],
+    ['~~~text x ~~~~ **Done**', 'x Done']
   ])('draws %j as plain text', (raw, plain) => {
     expect(inboxPreview(raw)).toBe(plain)
   })
@@ -68,5 +73,6 @@ describe("a scheduled job's preview (hermes-conduit issue 5309)", () => {
 
   it("keeps the code in a feed report's row too", () => {
     expect(plainPreview('Failed:\n```python\nx = 2**3 + 4**5\n```\n*see* `__init__`')).toBe('Failed: x = 2**3 + 4**5 see __init__')
+    expect(plainPreview("~~~python\nprint('`', 2**3 + 4**5)\n~~~~\n**Done**")).toBe("print('`', 2**3 + 4**5) Done")
   })
 })

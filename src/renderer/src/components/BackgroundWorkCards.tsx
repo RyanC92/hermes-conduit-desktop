@@ -105,13 +105,27 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
 }
 
 /**
- * A row's React key: its id, and for a row Hermes kept without one (`index-`) what it shows too, so an opened
- * row's state never passes to the neighbour that takes its index when the window shifts (#4739's review).
+ * A row's React key: its id, and for a row Hermes kept without one (`index-`), or whose id another row has too
+ * (`shared`), what it shows as well, so an opened row's state never passes to the neighbour that takes its index
+ * when the window shifts (#4739's review).
  */
-export function tailRowKey(entry: TailEntry): string {
-  if (!entry.key.startsWith('index-')) return entry.key
+export function tailRowKey(entry: TailEntry, shared = false): string {
+  if (!shared && !entry.key.startsWith('index-')) return entry.key
   const shown = entry.kind === 'said' ? entry.text : `${entry.name}\n${entry.preview ?? ''}`
   return `${entry.key}:${Array.from(shown).slice(0, 80).join('')}`
+}
+
+/** Each row's key, no two the same: rows alike in id and words (a provider can repeat a call's id) are counted apart. */
+function tailRowKeys(entries: TailEntry[]): string[] {
+  const rows = new Map<string, number>()
+  for (const { key } of entries) rows.set(key, (rows.get(key) ?? 0) + 1)
+  const given = new Map<string, number>()
+  return entries.map(entry => {
+    const key = tailRowKey(entry, rows.get(entry.key)! > 1)
+    const before = given.get(key) ?? 0
+    given.set(key, before + 1)
+    return before ? `${key}#${before}` : key
+  })
 }
 
 /**
@@ -119,21 +133,22 @@ export function tailRowKey(entry: TailEntry): string {
  * done title and what it was given, opening to the tool's name, that in full and what it returned (issue 4544).
  */
 export function TailRows({ entries, older }: { entries: TailEntry[]; older: boolean }) {
+  const keys = tailRowKeys(entries)
   return (
     <div className="agent-output agent-output-rows">
       {older ? <div className="meta">…</div> : null}
-      {entries.map(entry => {
-        if (entry.kind === 'said') return <p key={tailRowKey(entry)} className="agent-said">{entry.text}</p>
+      {entries.map((entry, index) => {
+        if (entry.kind === 'said') return <p key={keys[index]} className="agent-said">{entry.text}</p>
         const title = toolTitle(entry.name, true)
         if (!entry.preview && !entry.result) {
           return (
-            <div key={tailRowKey(entry)} className="agent-tool">
+            <div key={keys[index]} className="agent-tool">
               <span className="agent-tool-title">{title}</span>
             </div>
           )
         }
         return (
-          <details key={tailRowKey(entry)} className="agent-tool">
+          <details key={keys[index]} className="agent-tool">
             <summary>
               <span className="agent-tool-title">{title}</span>
               {entry.preview ? <span className="agent-tool-about">{entry.preview.trim().split('\n')[0]}</span> : null}

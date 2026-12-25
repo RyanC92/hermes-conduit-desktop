@@ -37,6 +37,7 @@ import { usePageDialogs } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { NO_TABS, closeTab, closeTabsUnder, renameTabs, showTab, updateTab, type FolderTabs } from '../state/folderTabs'
 import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
+import { hasUnsavedWords, readBack, saveOutcome, saveRefused } from '../state/artifactEditing'
 
 interface Props {
   /** The chat's working folder: the tree never goes above it. */
@@ -79,6 +80,8 @@ type OpenFile = {
   stale?: boolean
   /** The file changed on the host while its changes were being typed: the editor says so, and Save asks first. */
   changedOnHost?: boolean
+  /** The text of a save that failed without a refusal, while the host may hold it (hermes-conduit#5372). */
+  unsettled?: string
 }
 
 type Menu = { entry: WorkspaceEntry; x: number; y: number }
@@ -202,7 +205,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       }
     }
     // Being edited with changes: kept, and told when the file moved on.
-    if (shown.draft !== undefined && shown.draft !== shown.preview.text) {
+    if (hasUnsavedWords(shown.draft, shown.preview.text, shown.unsettled)) {
       if (mine === generation.current && dated.mtime !== undefined && dated.mtime !== shown.entry.mtime) {
         // Saved meanwhile: the save's own date stands, and the file is the user's.
         setTab(path, tab => (tab.draft !== undefined && tab.saveID === shown.saveID && tab.entry.mtime === shown.entry.mtime ? { ...tab, changedOnHost: true } : tab))
@@ -222,7 +225,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         const newer = dated.mtime !== undefined && tab.entry.mtime !== undefined && dated.mtime > tab.entry.mtime
         if (tab.entry.mtime !== shown.entry.mtime && !newer) return tab
         // Typed into meanwhile: the changes stay, on the text they began from.
-        if (tab.draft !== undefined && tab.draft !== tab.preview.text) return tab
+        if (hasUnsavedWords(tab.draft, tab.preview.text, tab.unsettled)) return tab
         // Text and date both current again: a save no longer asks, so the notice goes.
         // Without a date read just now the save still checks the old one, and asks.
         const changedOnHost = dated.mtime === undefined ? tab.changedOnHost : undefined
@@ -485,15 +488,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     setTab(entry.path, current => ({ ...current, saving: true, saveID }))
     setNote(null)
     const owns = () => filesRef.current.files.find(f => f.entry.path === entry.path)?.saveID === saveID
-    try {
-      const answer = (await gateway.http('POST', changePath('save', profile), {
-        root,
-        path: entry.path,
-        content: draft,
-        ...(replace || entry.mtime === undefined ? {} : { expected_mtime: entry.mtime / 1000 })
-      })) as { entry?: { mtime?: unknown } } | null
-      const mtime = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
-      // Text typed while the save ran stays as changes on the saved file, as on the phone.
+    // Text typed while the save ran stays as changes on the saved file, as on the phone.
+    const landed = (mtime: number | undefined) => {
       setTab(entry.path, current => current.saveID !== saveID ? current : ({
         ...current,
         // Never pair this text with a later listing's date: another writer
@@ -502,11 +498,30 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
         preview: current.preview && { ...current.preview, text: draft },
         draft: current.draft === draft ? undefined : current.draft,
         changedOnHost: undefined,
+        unsettled: undefined,
         saving: false
       }))
       void list(parentPath(entry.path))
+    }
+    try {
+      const answer = (await gateway.http('POST', changePath('save', profile), {
+        root,
+        path: entry.path,
+        content: draft,
+        ...(replace || entry.mtime === undefined ? {} : { expected_mtime: entry.mtime / 1000 })
+      })) as { entry?: { mtime?: unknown } } | null
+      landed(typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined)
     } catch (e) {
-      setTab(entry.path, current => current.saveID !== saveID ? current : { ...current, saving: false })
+      const refused = saveRefused(e)
+      const now = refused ? null : await readBack(gateway.http, root, entry.path, profile)
+      const outcome = refused ? 'refused' : saveOutcome(draft, target.preview?.text, now?.text)
+      if (outcome === 'landed') return landed(now?.version)
+      setTab(entry.path, current =>
+        current.saveID !== saveID
+          ? current
+          : // A refusal says nothing of an earlier save that may have landed.
+            { ...current, saving: false, unsettled: outcome === 'refused' ? current.unsettled : outcome === 'unknown' ? draft : undefined }
+      )
       // A late failure for a tab that changed meanwhile (or another save) is
       // not this tab's to ask about or write.
       if (!owns()) return
@@ -562,8 +577,8 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
   }
   /** Cancel: the file as read, asking first when the words typed would go. */
   const cancelEdit = async (file: OpenFile) => {
-    if (file.draft !== file.preview?.text && !(await ask(t('Discard unsaved changes?')))) return
-    setTab(file.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined }))
+    if (hasUnsavedWords(file.draft, file.preview?.text, file.unsettled) && !(await ask(t('Discard unsaved changes?')))) return
+    setTab(file.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined, unsettled: undefined }))
   }
   const closeFile = async (file: OpenFile) => {
     if (file.draft !== undefined && !(await ask(t('Discard unsaved changes?')))) return

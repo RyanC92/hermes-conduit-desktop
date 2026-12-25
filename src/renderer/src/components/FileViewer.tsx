@@ -5,7 +5,7 @@ import { isPagePath, stagedViewName, viewedType } from '@shared/viewFileRules'
 import { isPastedTextName, type StagedAttachment } from '../state/attachments'
 import { changePath, listPath, parseListing, parsePreview, readTextPath } from '../state/workspace'
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
-import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, isConfiguration } from '../state/artifactEditing'
+import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
@@ -110,6 +110,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
   const [version, setVersion] = useState<number | undefined>(undefined)
   const [saving, setSaving] = useState(false)
   const pendingSave = useRef<string | null>(null)
+  /** The text of a save that failed without a refusal, while the host may hold it (hermes-conduit#5372). */
+  const unsettledSave = useRef<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -222,6 +224,13 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     setSaving(true)
     setNote(null)
     const root = editRoot(path)
+    const landed = (dated: number | undefined) => {
+      unsettledSave.current = null
+      setVersion(dated ?? version)
+      setShown({ text: content })
+      // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.
+      if (draftRef.current === content) setDraft(null)
+    }
     try {
       const answer = (await gateway.http('POST', changePath('save', profile), {
         root,
@@ -236,14 +245,17 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
           .http('GET', listPath(root, root, profile))
           .then(raw => editVersion(path, parseListing(raw)))
           .catch(() => undefined)
-      setVersion(dated ?? version)
-      setShown({ text: content })
-      // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.
-      if (draftRef.current === content) setDraft(null)
+      landed(dated)
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e)
+      const refused = saveRefused(e)
+      const now = refused ? null : await readBack(gateway.http, root, path, profile)
+      const outcome = refused ? 'refused' : saveOutcome(content, shown && 'text' in shown ? shown.text : undefined, now?.text)
       pendingSave.current = null
       setSaving(false)
+      if (outcome === 'landed') return landed(now?.version)
+      // A refusal says nothing of an earlier save that may have landed.
+      if (outcome !== 'refused') unsettledSave.current = outcome === 'unknown' ? content : null
       if ((e as { code?: unknown }).code === 409 && (await askOnce(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
       setNote(text)
       return
@@ -251,16 +263,14 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
     pendingSave.current = null
     setSaving(false)
   }
+  /** Whether leaving the editor drops words typed here. */
+  const dropsWords = () =>
+    hasUnsavedWords(draftRef.current ?? undefined, shown && 'text' in shown ? shown.text : undefined, pendingSave.current ?? undefined, unsettledSave.current ?? undefined)
   /** Done and Escape, asking first when the words typed here would go. */
   const close = useCallback(async () => {
     // An ask is up: Escape belongs to its dialog, which cancels it.
     if (asking.current) return
-    const typed = draftRef.current
-    const read = shown && 'text' in shown ? shown.text : null
-    // Undo can restore the opening text while a different version is still on its way to the host.
-    const pending = pendingSave.current
-    const changed = typed !== read || (pending !== null && typed !== pending)
-    if (typed !== null && changed && !(await askOnce(t('Discard unsaved changes?')))) return
+    if (dropsWords() && !(await askOnce(t('Discard unsaved changes?')))) return
     setDraft(null)
     onClose()
   }, [shown, onClose])
@@ -351,8 +361,8 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
                 className="secondary"
                 disabled={saving}
                 onClick={async () => {
-                  const read = shown && 'text' in shown ? shown.text : null
-                  if (draftRef.current !== read && !(await askOnce(t('Discard unsaved changes?')))) return
+                  if (dropsWords() && !(await askOnce(t('Discard unsaved changes?')))) return
+                  unsettledSave.current = null
                   setDraft(null)
                   setNote(null)
                 }}

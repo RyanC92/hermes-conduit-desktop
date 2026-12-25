@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   pendingRead: null as Promise<void> | null,
   listings: 0,
   saveCode: 0,
+  /** The failing save writes the file all the same, as a host that answers too late does. */
+  landsAnyway: false,
   hold: false,
   release: null as null | (() => void),
   asked: [] as string[],
@@ -43,7 +45,12 @@ vi.mock('../src/renderer/src/gateway', () => ({
         if (state.saveCode) {
           const code = state.saveCode
           state.saveCode = 0
-          throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
+          if (state.hold) await new Promise<void>(resolve => (state.release = resolve))
+          if (state.landsAnyway) {
+            state.texts.set('/r/notes.txt', (body as { content: string }).content)
+            state.hostMtime += 1
+          }
+          throw Object.assign(new Error(code === 504 ? 'The host took too long to answer.' : 'This file changed on your Hermes host.'), { code })
         }
         const saved = body as { path: string; content: string; expected_mtime?: number }
         const profile = url.searchParams.get('profile')
@@ -78,6 +85,7 @@ beforeEach(() => {
   state.listings = 0
   state.saves = []
   state.saveCode = 0
+  state.landsAnyway = false
   state.hold = false
   state.release = null
   state.asked = []
@@ -341,6 +349,91 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     act(() => button('Save')!.click())
     await settle()
     expect(state.saves.map(s => [s.content, s.expected_mtime])).toEqual([['', 1], ['first line', 2]])
+  })
+
+  /** Saves `edited`, undoes it to the original while the save runs, and lets the host answer `code`. */
+  const saveThenUndo = async (code: number, landsAnyway: boolean) => {
+    const viewer = await mount({ path: '/r/notes.txt' })
+    act(() => viewer.button('Edit')!.click())
+    await settle()
+    type('edited')
+    state.hold = true
+    state.saveCode = code
+    state.landsAnyway = landsAnyway
+    act(() => viewer.button('Save')!.click())
+    await settle()
+    type('first line')
+    state.hold = false
+    return { ...viewer, answer: async () => { act(() => state.release!()); await settle() } }
+  }
+
+  it('keeps an undo unsaved when the save timed out but landed, and saves it over what landed (hermes-conduit#5372)', async () => {
+    const { button, closed, answer } = await saveThenUndo(504, true)
+    await answer()
+    state.answer = false
+    act(() => button('Cancel')!.click())
+    await settle()
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?', 'Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves.map(s => [s.content, s.expected_mtime])).toEqual([['first line', 2]])
+  })
+
+  it('asks nothing about an undo once the host shows the timed-out save never landed', async () => {
+    const { button, closed, answer } = await saveThenUndo(504, false)
+    await answer()
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual([])
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('still asks about an undo when the file can’t be read again after a timed-out save', async () => {
+    const { button, closed, answer } = await saveThenUndo(504, true)
+    state.listFails = true
+    await answer()
+    expect(document.body.textContent).toContain('The host took too long to answer.')
+    state.answer = false
+    act(() => button('Cancel')!.click())
+    await settle()
+    act(() => button('Done')!.click())
+    await settle()
+    expect(state.asked).toEqual(['Discard unsaved changes?', 'Discard unsaved changes?'])
+    expect(closed).not.toHaveBeenCalled()
+    expect(document.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('first line')
+  })
+
+  it('asks nothing about an undo after a save the host refused', async () => {
+    const { button, answer } = await saveThenUndo(403, false)
+    const listed = state.listings
+    await answer()
+    act(() => button('Cancel')!.click())
+    await settle()
+    expect(state.asked).toEqual([])
+    expect(document.querySelector('.ws-editor')).toBeNull()
+    expect(state.listings).toBe(listed)
+  })
+
+  it('counts a timed-out save that landed as saved when nothing was typed since', async () => {
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    type('edited')
+    state.saveCode = 504
+    state.landsAnyway = true
+    act(() => button('Save')!.click())
+    await settle()
+    expect(document.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('edited')
+    expect(document.body.textContent).not.toContain('The host took too long to answer.')
+    act(() => button('Edit')!.click())
+    await settle()
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.saves.map(s => s.expected_mtime)).toEqual([2])
   })
 
   it('closes without a discard question when the pending save and draft both match the original', async () => {

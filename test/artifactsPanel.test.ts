@@ -1552,6 +1552,65 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 
+  it('keeps an undo unsaved when the save timed out but landed (hermes-conduit#5372)', async () => {
+    let text = 'before'
+    let mtime = 100
+    let answer: (() => void) | null = null
+    const saves: { content: string; expected_mtime?: number }[] = []
+    const { host, root } = await draw([{ ...row('/r/notes.txt', 5_000), kind: 'document' }], (_method, path, body) => {
+      if (path.includes('/workspace/list')) return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime }] }
+      if (path.includes('/workspace/save')) {
+        saves.push(body as { content: string; expected_mtime?: number })
+        const land = () => {
+          text = saves.at(-1)!.content
+          mtime += 100
+          return { ok: true, entry: { mtime } }
+        }
+        if (saves.length > 1) return land()
+        return new Promise((_, reject) => {
+          answer = () => {
+            land()
+            reject(Object.assign(new Error('The host took too long to answer.'), { code: 504 }))
+          }
+        })
+      }
+      if (path.includes('read-text')) return { text }
+      return undefined
+    })
+    const type = (words: string) => {
+      const editor = host.querySelector<HTMLTextAreaElement>('textarea.ws-editor')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, words)
+        editor.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    }
+    try {
+      await openRow(host, 'notes.txt')
+      act(() => button(host, 'Edit')!.click())
+      await settle()
+      type('after')
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      type('before')
+      act(() => answer!())
+      await settle()
+      for (const leave of ['Cancel', '‹']) {
+        act(() => button(host, leave)!.click())
+        await settle()
+        act(() => { expect(cancelFrontDialog()).toBe(true) })
+        await settle()
+        expect(host.querySelector<HTMLTextAreaElement>('textarea.ws-editor')?.value).toBe('before')
+      }
+      act(() => button(host, 'Save')!.click())
+      await settle()
+      expect(saves.map(s => [s.content, s.expected_mtime])).toEqual([['after', 100], ['before', 200]])
+      expect(text).toBe('before')
+      expect(host.querySelector('textarea.ws-editor')).toBeNull()
+    } finally {
+      act(() => root.unmount())
+    }
+  })
+
   it('keeps the first Markdown edit when Edit is triggered twice during a slow read', async () => {
     const content = '# Notes'
     const reads: ((value: { text: string }) => void)[] = []

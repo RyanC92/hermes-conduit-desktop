@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The host's file: its text and date move on as a scheduled job rewrites it.
 let version = 1
+// The text a save wrote, or null while the file reads `version <n>`.
+let written: string | null = null
+// While set, a save that fails writes the file all the same, as a host that answers too late does.
+let landsAnyway = false
+// While set, the file's text can't be read.
+let readFails = false
 let dateless = false
 let saveCode = 0
 const saves: unknown[] = []
@@ -34,7 +40,8 @@ vi.mock('../src/renderer/src/gateway', () => ({
       if (url.pathname.endsWith('/read-text')) {
         const file = url.searchParams.get('path')!
         reads.push(file)
-        const text = `version ${version}`
+        if (readFails) throw new Error('Could not read the file.')
+        const text = written ?? `version ${version}`
         if (holdReads) await new Promise<void>(resolve => (held = resolve))
         return { path: file, text }
       }
@@ -44,6 +51,10 @@ vi.mock('../src/renderer/src/gateway', () => ({
         if (saveCode) {
           const code = saveCode
           saveCode = 0
+          if (landsAnyway) {
+            written = (body as { content: string }).content
+            version += 1
+          }
           throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
         }
         return dateless ? {} : { entry: { mtime: 100 } }
@@ -69,6 +80,9 @@ beforeEach(() => {
   heldSave = null
   saveCode = 0
   version = 1
+  written = null
+  landsAnyway = false
+  readFails = false
   dateless = false
   saves.length = 0
   reads.length = 0
@@ -470,6 +484,53 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     expect(host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value).toBe('replacement draft')
     await click(button('Save'))
     expect(saves[1]).toMatchObject({ content: 'replacement draft', expected_mtime: 2 })
+    act(() => root.unmount())
+  })
+
+  /** Saves `edited`, undoes it while the save runs, and has the host answer 504 after writing it. */
+  const undoTimedOutSave = async () => {
+    const folder = await mountFolder()
+    await folder.click(folder.row('notes.txt'))
+    await folder.click(folder.button('Edit'))
+    await folder.type('edited')
+    holdSaves = true
+    saveCode = 504
+    landsAnyway = true
+    await folder.click(folder.button('Save'))
+    await folder.type('version 1')
+    holdSaves = false
+    return { ...folder, answer: async () => { act(() => heldSave!()); await settle() } }
+  }
+  const editor = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>('.ws-editor')?.value
+
+  it('keeps an undo unsaved when the save timed out but landed (hermes-conduit#5372)', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    await answer()
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(editor(host)).toBe('version 1')
+    await click(button('Save'))
+    expect(saves.at(-1)).toMatchObject({ content: 'version 1' })
+    act(() => root.unmount())
+  })
+
+  it('keeps an undo through a refresh when the file couldn’t be read after the timed-out save', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    readFails = true
+    await answer()
+    readFails = false
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(editor(host)).toBe('version 1')
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    // Discarded: the next refresh takes the host's text again.
+    askAnswer = true
+    await click(button('Cancel'))
+    await click(host.querySelector('.ws-head [aria-label="Refresh"]'))
+    expect(shown(host)).toContain('edited')
     act(() => root.unmount())
   })
 

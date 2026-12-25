@@ -6,18 +6,19 @@
 
 /**
  * `text`, on one line, with `change` made to its prose only: what's in code is the
- * report's own text (`2**3`), so just its backticks go, or its fence and language.
+ * report's own text (`2**3`), a backtick in it too, so just the ones around it go, or its fence and language.
  */
 export function outsideCode(text: string, change: (prose: string) => string): string {
   const code: string[] = []
   const hold = (inside: string) => `\uE000${code.push(inside) - 1}\uE001`
   const prose = text
     .replace(/[\uE000\uE001]/g, '')
-    // A block the preview cut short runs to the end.
-    .replace(/(?<!\S)(`{3,}|~{3,})[^ `]*(?!\S) *(.*?) *(?:(?<!\S)\1(?!\S)|$)/g, (_all, _fence, inside: string) => hold(inside))
-    .replace(/`([^`]*)`/g, (_all, inside: string) => hold(inside))
+    // Closed by a fence at least as long (hermes-conduit#5350); a block the preview cut short runs to the end.
+    .replace(/(?<!\S)((`|~)\2{2,})[^ `]*(?!\S) *(.*?) *(?:(?<!\S)\1\2*(?!\S)|$)/g, (_all, _fence, _mark, inside: string) => hold(inside))
+    // Closed by as many backticks as opened it, so fewer inside are its text.
+    .replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, (_all, _ticks, inside: string) => hold(inside))
     .replace(/`/g, '')
-  return change(prose).replace(/\uE000(\d+)\uE001/g, (_all, index: string) => code[Number(index)]!.replace(/`/g, ''))
+  return change(prose).replace(/\uE000(\d+)\uE001/g, (_all, index: string) => code[Number(index)]!)
 }
 
 const TABLE_DASHES = /\|(?: ?(?::-+:?|-+:|-{2,}) ?\|)+/g

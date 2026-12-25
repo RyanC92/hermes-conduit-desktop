@@ -11,8 +11,8 @@ vi.mock('electron', () => ({
   shell: {}
 }))
 
-import { viewHostFile, serveViewedFiles, watched } from '../src/main/viewFiles'
-import { rangeTotal, streamsType } from '../src/shared/viewFileRules'
+import { viewHostFile, viewStagedFile, serveViewedFiles, watched } from '../src/main/viewFiles'
+import { KEPT_VIEWS, rangeTotal, streamsType } from '../src/shared/viewFileRules'
 
 const FILM = Buffer.from('0123456789abcdefghij')
 
@@ -78,6 +78,40 @@ describe('a video the chat’s file card opens plays as it arrives (Eric 2026-12
     const host = rangedHost()
     await viewHostFile('/srv/out/report.pdf', host.download, async () => null)
     expect(host.asked).toEqual([undefined])
+  })
+})
+
+describe('the copies kept at once (desktop#2532)', () => {
+  const stretch = (url: string) => handler!(new Request(url, { headers: { range: 'bytes=10-14' } })).then(answer => answer.status)
+  const openOther = async (count: number) => {
+    const opened: string[] = []
+    for (let i = 0; i < count; i++) opened.push((await viewStagedFile(`note-${i}.png`, 'image/png', 'AAAA'))!)
+    return opened
+  }
+
+  it('keeps a streamed video left paused, which has no copy to remove, however many open', async () => {
+    serveViewedFiles()
+    const url = await viewHostFile('/srv/out/clip.mp4', rangedHost().download, async () => null)
+    await openOther(KEPT_VIEWS + 1)
+    expect(await stretch(url!)).toBe(206)
+  })
+
+  it('keeps a copied video that is still playing while others open', async () => {
+    serveViewedFiles()
+    const url = await viewHostFile('/srv/out/clip.mp4', rangedHost(false).download, async () => null)
+    for (let i = 0; i < KEPT_VIEWS + 1; i++) {
+      await openOther(1)
+      expect(await stretch(url!)).toBe(206)
+    }
+  })
+
+  it('removes the one asked for longest ago past the six', async () => {
+    serveViewedFiles()
+    const [first, second] = await openOther(KEPT_VIEWS)
+    expect((await handler!(new Request(first))).status).toBe(200)
+    await openOther(1)
+    expect((await handler!(new Request(first))).status).toBe(200)
+    expect((await handler!(new Request(second))).status).toBe(404)
   })
 })
 

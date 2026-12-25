@@ -6,6 +6,7 @@
  * reconnected while they work. Steer, Stop and the live tail act on one.
  */
 import { t } from '../../../shared/i18n'
+import { closedCutJson } from './cutJson'
 
 export type AgentStatus = 'queued' | 'running' | 'completed' | 'failed' | 'interrupted'
 
@@ -271,21 +272,47 @@ const RESULT_BODY: Record<string, string[]> = {
   vision_analyze: ['analysis']
 }
 
-/**
- * A stored result as JSON. `cut`: Hermes cuts a long one of some tools (`process_manage`) mid-string, so its last
- * string is closed where the cut fell, a few characters earlier when that split an escape.
- */
+const PROCESS_TOOLS = new Set(['process_manage', 'process'])
+
+/** A stored result as JSON; `cut`, one Hermes may have cut by length, closed where the cut fell. */
 function resultJson(text: string, cut: boolean): Row | undefined {
-  const parsed = (words: string): Row | undefined => {
+  for (const words of [text, cut ? closedCutJson(text) : undefined]) {
+    if (words === undefined) continue
     try {
       return JSON.parse(words) as Row
     } catch {
-      return undefined
+      // Cut, or not JSON.
     }
   }
-  let json = parsed(text)
-  for (let dropped = 0; cut && !json && dropped <= 12; dropped++) json = parsed(`${text.slice(0, text.length - dropped)}"}`)
-  return json
+  return undefined
+}
+
+/** A whole JSON result indented, while that fits what a row shows. */
+function indented(text: string): string | undefined {
+  const json = resultJson(text, false)
+  const pretty = json && JSON.stringify(json, null, 2)
+  return pretty && Array.from(pretty).length <= TOOL_PREVIEW_CHARS ? pretty : undefined
+}
+
+const failingCode = (json: Row): string => (typeof json.exit_code === 'number' && json.exit_code !== 0 ? `exit_code: ${json.exit_code}` : '')
+
+const words = (value: unknown): string => {
+  const text = typeof value === 'string' ? value.replace(/^\n+|\n+$/g, '') : ''
+  return text.trim() ? text : ''
+}
+
+/** A `process_manage` list as a person reads it: each command with its state, then the end of what it printed. */
+function processList(json: Row): string {
+  if (!Array.isArray(json.processes)) return ''
+  return (json.processes as unknown[])
+    .map(entry => {
+      const process = entry && typeof entry === 'object' ? (entry as Row) : {}
+      const status = words(process.status)
+      const command = [words(process.command), status && `(${status})`].filter(Boolean).join(' ')
+      return [command, failingCode(process), words(process.output_preview)].filter(Boolean).join('\n')
+    })
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /**
@@ -303,18 +330,14 @@ export function readableResult(name: string, stored: string | undefined): string
     text = text.slice(body).trim().replace(/<\/untrusted_tool_result>$/, '').trim()
   }
   if (/^[[{]/.test(text)) {
-    const keys = RESULT_BODY[name.trim().toLowerCase()]
+    const tool = name.trim().toLowerCase()
+    const keys = RESULT_BODY[tool]
     const json = resultJson(text, !!keys)
-    if (json) {
-      const said = (key: string) => (typeof json[key] === 'string' ? (json[key] as string).replace(/^\n+|\n+$/g, '') : '')
-      const body = (keys ?? []).map(said).find(part => part.trim())
-      const error = said('error')
-      const code = json.exit_code
-      const pretty = JSON.stringify(json, null, 2)
-      // Another tool's error can come with data, so its result stays whole.
-      if (keys && (body || error)) text = [typeof code === 'number' && code !== 0 ? `exit_code: ${code}` : '', error, body].filter(Boolean).join('\n')
-      else if (Array.from(pretty).length <= TOOL_PREVIEW_CHARS) text = pretty
-    }
+    // Another tool's error can come with data, so its result stays whole.
+    const body = json && keys ? keys.map(key => words(json[key])).find(Boolean) || (PROCESS_TOOLS.has(tool) ? processList(json) : '') : ''
+    const read = json && keys ? [failingCode(json), words(json.error), body].filter(Boolean).join('\n') : ''
+    if (read) text = read
+    else text = indented(text) ?? text
   }
   return text ? Array.from(text).slice(0, TOOL_PREVIEW_CHARS).join('') : undefined
 }

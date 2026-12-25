@@ -34,6 +34,17 @@ describe('teammate messages', () => {
     }
   })
 
+  it('makes no delivery of a call that failed (hermes-conduit#5368)', () => {
+    const args = JSON.stringify({ target: 'atlas', message: 'hi' })
+    const command = JSON.stringify({ command: 'hermes -p atlas chat -Q -q "Message from 🤖 Scout (@scout): hi"' })
+    for (const failed of ['{"error":"No bot named atlas"}', '{"output":"","exit_code":127,"error":null}', '{\n  "output": "usage:",\n  "exit_code": 2,\n  "more": "cut he…']) {
+      expect(delivery('message_agent', args, failed), failed).toBeNull()
+      expect(delivery('terminal', command, failed), failed).toBeNull()
+    }
+    for (const sent of [undefined, '', 'sent', '{"output":"on it","exit_code":0,"error":null}', '{"output":"{\\"exit_code\\": 2}","error":""}', '{\n  "output": "on it",\n  "exit_code": 0,\n  "more": "cut he…'])
+      expect(delivery('message_agent', args, sent), sent).toEqual({ target: 'atlas', message: 'hi' })
+  })
+
   it('names a teammate from the roster, and previews a delivery as its words', () => {
     const roster = [
       { name: 'default', title: 'Hermes' },
@@ -62,6 +73,9 @@ describe('teammate replies', () => {
   it('leaves the report open when the bot messaged that teammate first, and a reply still streaming', () => {
     const asked = [user('u1', 'Ask Atlas'), sent('t1', 'atlas'), reply('a1'), user('u2', 'Message from 🤖 Atlas (@atlas): done'), reply('a2')]
     expect(teammateReplies(asked).size).toBe(0)
+    // A message that failed asked for nothing: what Atlas writes next is unasked (hermes-conduit#5368).
+    const failed = asked.map(item => (item.kind === 'tool' ? { ...item, result: '{"error":"No bot named atlas"}' } : item))
+    expect([...teammateReplies(failed)]).toEqual([['a2', 'Atlas']])
     // Messaging someone else doesn't count.
     const other = [user('u1', 'Ask Iris'), sent('t1', 'iris'), user('u2', 'Message from 🤖 Atlas (@atlas): hello'), reply('a2'), reply('a3', '…', true)]
     expect([...teammateReplies(other)]).toEqual([['a2', 'Atlas']])

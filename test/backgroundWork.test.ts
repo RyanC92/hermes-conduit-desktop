@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { backgroundWorkLine } from '../src/renderer/src/state/backgroundWork'
@@ -182,6 +182,33 @@ describe("an agent's Live output (issue 4544)", () => {
     expect(box.querySelector('pre.agent-output')?.textContent).toBe('Live text from the tail')
     expect(box.querySelector('.agent-tool')).toBeNull()
     act(() => root.unmount())
+  })
+
+  it('gives two calls with one id a key each, by what they show, so an opened one never passes to the other (hermes-conduit#5357)', async () => {
+    const path = '../src/renderer/src/components/BackgroundWorkCards.tsx'
+    const { TailRows } = (await import(/* @vite-ignore */ path)) as { TailRows: unknown }
+    const box = document.createElement('div')
+    const root = createRoot(box)
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const call = (preview: string) => ({ kind: 'tool', key: 'call-c1', name: 'terminal', preview })
+    const draw = (entries: unknown[]) => act(() => root.render(createElement(TailRows as never, { entries, older: false } as never)))
+    try {
+      draw([call('make a'), call('make b'), call('make b')])
+      const rows = [...box.querySelectorAll('details')]
+      expect(rows).toHaveLength(3)
+      rows[1]!.open = true
+      // The first leaves as the window moves on: the opened one is still the call it was.
+      draw([call('make b'), call('make c'), call('make b')])
+      expect([...box.querySelectorAll('details')].map(row => [row.textContent?.includes('make b'), row.open])).toEqual([
+        [true, true],
+        [false, false],
+        [true, false]
+      ])
+      expect(said.mock.calls.filter(([line]) => String(line).includes('same key'))).toEqual([])
+    } finally {
+      said.mockRestore()
+      act(() => root.unmount())
+    }
   })
 
   it("keys a row Hermes kept without an id by what it shows, so an opened row never passes to a neighbour", async () => {
