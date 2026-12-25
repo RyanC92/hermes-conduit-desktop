@@ -134,6 +134,9 @@ export function SortableList({
   )
 }
 
+/** dnd kit's own transition, set on the element, with a press's easing beside it (styles/press.css), which it would replace. */
+const withPress = (transition: string | undefined) => (transition ? `${transition}, var(--press-ease)` : undefined)
+
 /**
  * What a sortable item spreads on its element: the ref, the pointer listener
  * and the transform that slides it. dnd kit's own role and tabindex are left
@@ -144,7 +147,7 @@ export function useSortableItem(id: UniqueIdentifier, disabled = false) {
   const css = CSS.Translate.toString(transform)
   // One object while nothing changes, so a memoized row that takes it doesn't redraw with its list.
   return useMemo(() => {
-    const style: CSSProperties = { transform: css, transition, ...(isDragging ? { position: 'relative', zIndex: 5 } : null) }
+    const style: CSSProperties = { transform: css, transition: withPress(transition), ...(isDragging ? { position: 'relative', zIndex: 5 } : null) }
     return { ref: setNodeRef, listeners: disabled ? undefined : listeners, style, isDragging, isSorting }
   }, [css, transition, isDragging, isSorting, setNodeRef, listeners, disabled])
 }
@@ -197,7 +200,7 @@ export function SortableButton({
     <button
       ref={setNodeRef}
       className={isDragging ? `${className ?? ''} dragging`.trim() : className}
-      style={{ ...style, transform: CSS.Translate.toString(transform), transition, ...(isDragging ? { position: 'relative', zIndex: 5 } : null) }}
+      style={{ ...style, transform: CSS.Translate.toString(transform), transition: withPress(transition), ...(isDragging ? { position: 'relative', zIndex: 5 } : null) }}
       {...rest}
       {...(disabled ? null : listeners)}
     >

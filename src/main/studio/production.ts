@@ -3111,7 +3111,7 @@ export class Production extends EventEmitter {
   approveCut(key?: string): number {
     const seen = this.cutSeen('working', key)
     // the cut the person watched is no longer kept: never approve the newer one in its place
-    if (!seen) throw new EditError('That cut is gone now. Show the newer cut, then approve it.')
+    if (!seen) throw new EditError(t('That cut is gone now. Show the newer cut, then approve it.'))
     const items = seen.items ?? []
     let n = 0
     for (const it of items) {
@@ -3974,12 +3974,14 @@ export class Production extends EventEmitter {
 
   // ---- shelf
 
-  approveAsset(id: string, slot?: string, version?: number): void {
+  /** Whether it was approved: false when that version isn't on the shelf (any more), or has no file. */
+  approveAsset(id: string, slot?: string, version?: number): boolean {
     // Older callers name only the file ID. The Shelf names the exact version, even
     // when the same file also appears in another slot.
     const byId = slot === undefined && version === undefined
     const e = this.s.shelf.find(x => x.id === id && (byId || (x.slot === slot && x.version === version && x.bytes > 0)))
     if (e) this.approveVersion(e)
+    return !!e
   }
 
   private approveVersion(e: ShelfItem): void {

@@ -4912,7 +4912,7 @@ html[data-window='quick'] body {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: background-color 0.12s, color 0.12s;
+  transition: background-color 0.12s, color 0.12s, var(--press-ease);
 }
 
 .reasoning-step:hover:not(:disabled):not(.on) {
@@ -20545,7 +20545,7 @@ button.rail-brand-button:hover {
 .model-chip {
   gap: 5px;
   /* The outline eases in and out, as the phone's does (hermes-conduit#3790): a color fade, so Reduce Motion keeps it. */
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, var(--press-ease);
 }
 .model-chip-name {
   min-width: 0;

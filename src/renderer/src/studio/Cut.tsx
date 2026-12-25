@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { EXPORT_STOPPED, STUDIO_FPS, clipFrame, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
+import { ApprovalNote, ApproveButton, sceneApproval, useApproval } from './approvals'
 import { Compose } from './Compose'
 import { carry, useReportShown, useShownCut } from './shownCut'
 import { Ic } from './icons'
@@ -251,7 +252,7 @@ export function Cut({
 
   const here = c ? itemAt(c, frame) : null
   const item = here?.item
-  const sc = item ? v.scenes[item.id] : undefined
+  const sceneOk = useApproval(v, item ? sceneApproval(v, item) : null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -607,15 +608,14 @@ export function Cut({
           {t('Open on Stage')}
         </button>
         {v.home ? null : (
-          <button disabled={!item || sc?.approved === item.hash} onClick={() => item && void host().act(v.id, { op: 'approve-scene', id: item.id, hash: item.hash })}>
-            {item && sc?.approved === item.hash ? t('v{v} approved', { v: item.version }) : t('Approve this version')}
-          </button>
+          <ApproveButton a={sceneOk} disabled={!item} label={t('Approve this version')} done={item ? t('v{v} approved', { v: item.version }) : undefined} />
         )}
         <button title="n" disabled={!c?.file} onClick={() => (setRng(null), setSrcPick(null), compose('change'))}>
           {t('Note this frame')}
         </button>
         </div>
       </div>
+      <ApprovalNote a={sceneOk} />
       {ex && exportBusy ? (
         <div className="hint export-note dim" role="status">
           {ex.stopping ? (

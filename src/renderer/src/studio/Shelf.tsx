@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, isTechnicalRole, markBox, shelfState, studioFileUrl, studioStillUrl, type FrameMark, type MarkTool, type Need, type ShelfApproval, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
+import { ApprovalNote, ApproveButton, canApprove, shelfApproval, useApproval } from './approvals'
 import { Ic, type StudioIcon } from './icons'
 import { markPng, marksPng, pinOf, Shape } from './Held'
 import { Thread } from './Side'
@@ -186,19 +187,20 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
 // Keep a delayed receipt with the button for the exact set that was clicked.
 function ConfirmSaid({ production, targets, who }: { production: string; targets: ShelfApproval[]; who: string }) {
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState('')
   const confirm = async () => {
     if (busy) return
     setBusy(true)
-    setFailed(false)
-    const r = await host().act(production, { op: 'confirm-said', targets }).catch(() => null)
+    setFailed('')
+    const r = await host().act(production, { op: 'confirm-said', targets }).catch(() => ({ ok: null, error: t('Studio didn’t answer. Try again.') }))
     setBusy(false)
-    setFailed(r?.ok !== targets.length)
+    // all of them or none: one that changed since it was shown here keeps the rest from being confirmed unseen
+    setFailed(r.ok === targets.length ? '' : t('Not approved: {why}', { why: r.error || t('It changed since it was shown here. Look at it again, then approve it.') }))
   }
   return (
     <div className="said-banner" role="status">
       <span className="grow">{t('{who} says you approved {n} of these in chat.', { who, n: targets.length })}</span>
-      {failed ? <span className="stale">{t('Try again')}</span> : null}
+      {failed ? <span className="stale" role="alert">{failed}</span> : null}
       <button className="on" disabled={busy} onClick={() => void confirm()}>
         {t('Confirm all {n}', { n: targets.length })}
       </button>
@@ -331,6 +333,7 @@ function Review({
   onLook: (f: ShelfFocus) => void
   onStage: (scene: string) => void
 }) {
+  const approval = useApproval(v, shelfApproval(v, e))
   const [compare, setCompare] = useState<string | null>(null)
   // a note not sent yet comes back as it was left when the person looks at another version and returns
   const entry = getDraft()
@@ -718,14 +721,7 @@ function Review({
         </div>
       ) : (
         <div className="review-actions">
-          <button
-            className="on gold"
-            disabled={e.approved || !url || !e.bytes || (!!v.home && v.shelf.some(x => x.id === e.id && x.slot !== e.slot))}
-            onClick={() => void host().act(v.id, { op: 'approve-asset', id: e.id, ...(v.home ? {} : { slot: e.slot, version: e.version }) })}
-          >
-            <Ic n="check" s={14} />
-            {e.approved ? t('Approved') : shelfState(e) === 'said' ? t('Confirm approval') : t('Approve')}
-          </button>
+          <ApproveButton a={approval} icon className="on gold" disabled={!url || !canApprove(v, e)} label={shelfState(e) === 'said' ? t('Confirm approval') : t('Approve')} />
           {e.mine ? null : (
             <>
               <button onClick={() => setAsking('changes')}>{t('Ask for changes')}</button>
@@ -736,6 +732,7 @@ function Review({
           )}
           <span className="grow" />
           <UseIt v={v} e={e} audio={AUDIO.test(e.kind)} />
+          <ApprovalNote a={approval} />
         </div>
       )}
       {notes.length ? (

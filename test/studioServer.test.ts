@@ -1855,9 +1855,10 @@ describe('the shelf', () => {
     const sky = p.publish('Artist', file, { title: 'Sky' })
     const sea = p.publish('Artist', file, { title: 'Sea' })
     const request = { op: 'approve-asset' as const, id: sky.id, slot: sky.slot, version: sky.version }
-    await actOn(p, { ...request, version: 2 })
+    // a version that isn't there says so, rather than pass for approved
+    expect(await actOn(p, { ...request, version: 2 })).toBe(false)
     expect(p.shelfItems().some(e => e.approved)).toBe(false)
-    await actOn(p, request)
+    expect(await actOn(p, request)).toBe(true)
     expect(sky.approved).toBe(true)
     expect(sea.approved).toBe(false)
     await actOn(p, { op: 'approve-asset', id: sea.id })
