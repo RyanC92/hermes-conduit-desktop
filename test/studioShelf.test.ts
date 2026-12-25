@@ -189,6 +189,23 @@ describe('the Shelf, drawn', () => {
     }
   })
 
+  it('says why Confirm all didn’t confirm them, and clears it once they are', async () => {
+    draw(view([shelf[2]]))
+    const why = () => element.querySelector('.said-banner .stale')?.textContent
+    act$.mockResolvedValueOnce({ ok: 0 })
+    await act(async () => button('Confirm all 1').click())
+    expect(why()).toBe('Not approved: It changed since it was shown here. Look at it again, then approve it.')
+    act$.mockResolvedValueOnce({ error: 'The disk is full.' })
+    await act(async () => button('Confirm all 1').click())
+    expect(why()).toBe('Not approved: The disk is full.')
+    act$.mockRejectedValueOnce(new Error('gone'))
+    await act(async () => button('Confirm all 1').click())
+    expect(why()).toBe('Not approved: Studio didn’t answer. Try again.')
+    act$.mockResolvedValueOnce({ ok: 1 })
+    await act(async () => button('Confirm all 1').click())
+    expect(why()).toBeUndefined()
+  })
+
   it('keeps a delayed confirmation response with its original visible cards', async () => {
     let finish!: (r: { ok: number }) => void
     act$.mockImplementationOnce(() => new Promise(r => { finish = r }))

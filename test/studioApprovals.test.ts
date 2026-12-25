@@ -120,6 +120,28 @@ it('says a version wasn’t approved when Studio answered without approving it, 
   expect(notes()).toEqual([])
 })
 
+it('approves one shot in the Cut once, says why it wasn’t, and shows it approved after another press', async () => {
+  await tab('Cut')
+  let done = (_: Answer) => {}
+  answer = () => new Promise(r => (done = r))
+  const b = button('Approve this version')!
+  await press(b)
+  await press(b)
+  expect(sent).toEqual([{ op: 'approve-scene', id: 'a', hash: 'a' }])
+  await wait(200)
+  expect(b.textContent).toBe('Approving…')
+  await act(async () => done({ error: 'The disk is full.' }))
+  expect(notes()).toEqual(['Not approved: The disk is full.'])
+  answer = async () => (approveIn.shot('a'), { ok: true })
+  await press(b)
+  await refresh()
+  expect(notes()).toEqual([])
+  expect(b.textContent).toBe('v1 approved')
+  expect(sent).toHaveLength(2)
+  // one shot of two: the whole cut still isn't
+  expect(button('Approve cut')).toBeTruthy()
+})
+
 it('counts one press on the Shelf and in the Room, and tells how it went where it was pressed', async () => {
   await tab('Shelf')
   let done = (_: Answer) => {}

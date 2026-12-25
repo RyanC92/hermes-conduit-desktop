@@ -14,7 +14,7 @@
   transition: scale 0.16s ease-out;
 }
 button:active:not(:disabled, [aria-disabled='true'], [draggable='true'], .dragging, .pet-grab, .voice-call-round.on),
-[role='button']:active:not([aria-disabled='true'], :has(button:active)) {
+[role='button']:active:not([aria-disabled='true'], [draggable='true'], .dragging, .pet-grab, :has(button:active)) {
   --press-ease: opacity 0s;
   opacity: 0.7;
   transition-duration: 0s;

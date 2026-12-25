@@ -17,7 +17,16 @@ it('never moves or shrinks the button itself: a click from its edge would miss, 
 })
 
 it('leaves out a button that is off, one being dragged, and one held to talk', () => {
-  for (const { on } of pressed) for (const out of [':disabled', "[aria-disabled='true']", "[draggable='true']", '.dragging', '.pet-grab', '.voice-call-round.on']) expect(on).toContain(out)
+  // each of a rule's selectors by itself: one that has them doesn't answer for the one beside it
+  const each = pressed.flatMap(({ on }) => {
+    let depth = 0
+    return [...on].map(c => ((depth += c === '(' ? 1 : c === ')' ? -1 : 0), c === ',' && !depth ? '\n\n' : c)).join('').split('\n\n').map(s => s.trim())
+  })
+  expect(each).toHaveLength(3)
+  for (const on of each) {
+    const outs = ["[aria-disabled='true']", "[draggable='true']", '.dragging', '.pet-grab', ...(on.startsWith('button') ? [':disabled', '.voice-call-round.on'] : [':has(button:active)'])]
+    for (const out of outs) expect(on).toContain(out)
+  }
 })
 
 it('under Reduce Motion only dims: no icon draws in, and nothing eases', () => {
