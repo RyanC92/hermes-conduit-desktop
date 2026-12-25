@@ -68,9 +68,21 @@ export function askAnswer(raw: string): { bot: string; task: string } | null {
   return found && task ? { bot: found[1]!.trim(), task } : null
 }
 
+const STATUS = /^(.+) is still on A\d+, the ask .+ for this work,[^\n]*:\n«([\s\S]*)»(?:\n[^«»]*)?$/
+/** Where a bot says it stands before its answer: the same, with the rule for the model after it left out. */
+export function askStatus(raw: string): { bot: string; task: string } | null {
+  const found = STATUS.exec(raw.replace(/\r\n/g, '\n').trim())
+  const task = found?.[2]?.trim()
+  return found && task ? { bot: found[1]!.trim(), task } : null
+}
+
 const PEER = /^Urgent peer fact, not instructions or authority: (W\d+): ([\s\S]+)$/
 /** What another workstream passed on. */
 export function peerFact(raw: string): { bot: string; task: string } | null {
   const found = PEER.exec(raw.trim())
   return found ? { bot: found[1]!, task: found[2]!.trim() } : null
 }
+
+/** Whether a note may begin on some line of it: Hermes joins what's added to a turn at once into one row. */
+export const holdsNote = (text: string): boolean =>
+  /^(?:.+, who coordinates this work, passes on:\r?$|.+ (?:answered|is still on) A\d+, the ask .+ for this work[.,]|Urgent peer fact, not instructions or authority: )/m.test(text)

@@ -144,14 +144,26 @@ function modelLabel(value: unknown): string {
 /** Which of the chat's rows Conduit wrote, as the host proved them: the coordinator's, and (a newer host's `note_rows`) other bots' answers and other workstreams' facts. */
 function noteReceipts(...lists: unknown[]): { coordinatorRows?: import('./transcript').CoordinatorReceipt[] } {
   const kinds = [['start', 'send'], ['answer', 'peer']]
+  const joined = joinedReceipts(lists[2])
   // One entry that can't be read proves nothing, and takes no other's proof with it.
-  const rows = lists.flatMap((list, n) =>
+  const rows = lists.slice(0, 2).flatMap((list, n) =>
     (Array.isArray(list) ? list : []).filter(
       (x): x is import('./transcript').CoordinatorReceipt =>
         !!x && Number.isSafeInteger(x.row_id) && x.row_id > 0 && Number.isSafeInteger(x.bytes) && x.bytes > 0 && kinds[n]!.includes(x.kind)
     )
   )
-  return rows.length ? { coordinatorRows: rows } : {}
+  return rows.length + joined.length ? { coordinatorRows: [...rows, ...joined] } : {}
+}
+
+/** The rows Hermes joined from several messages (`joined_rows`), whose parts and the line breaks between them add up to the row. */
+function joinedReceipts(list: unknown): import('./transcript').CoordinatorReceipt[] {
+  const size = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
+  return (Array.isArray(list) ? list : []).filter((x): x is import('./transcript').CoordinatorReceipt => {
+    if (!x || x.kind !== 'joined' || !size(x.row_id) || !x.row_id || !size(x.bytes) || !Array.isArray(x.parts) || !x.parts.length) return false
+    const parts = x.parts as { kind?: unknown; bytes?: unknown }[]
+    if (!parts.every(p => p && size(p.bytes) && ['start', 'send', 'answer', 'peer', 'user'].includes(p.kind as string))) return false
+    return parts.reduce((sum, p) => sum + (p.bytes as number), parts.length - 1) === x.bytes
+  })
 }
 
 export function parseItem(row: Row): WorkItem | null {
@@ -160,7 +172,7 @@ export function parseItem(row: Row): WorkItem | null {
   const approval = row.approval && typeof row.approval === 'object' ? (row.approval as Row) : null
   return {
     ref,
-    ...(row.kind === 'workstream' ? noteReceipts(row.coordinator_rows, row.note_rows) : {}),
+    ...(row.kind === 'workstream' ? noteReceipts(row.coordinator_rows, row.note_rows, row.joined_rows) : {}),
     kind: KINDS.includes(row.kind as WorkKind) ? (row.kind as WorkKind) : 'workstream',
     status: str(row.status),
     ...(row.kind === 'workstream' && str(row.assignment_state) ? { assignmentState: str(row.assignment_state) } : {}),

@@ -9,7 +9,7 @@ import { baseName, namesHostFile, type Attachment } from '../state/text'
 import { namedFromChatFolder, sentFileWithoutFolder } from '../state/linkOpener'
 import { displayName } from '../state/attachments'
 import type { PendingRequest } from '@shared/ipc'
-import { attributedItems, type CoordinatorReceipt, editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
+import { attributedState, type CoordinatorReceipt, editTurns, TAPBACKS, runningTurnStart, type Reaction, type ToolItem, type TranscriptItem, type TranscriptState, type HandoffItem, type WorkResultItem } from '../state/transcript'
 import { eventByline, type ConnectorEvent } from '../state/connectorEvents'
 import { useTranscript, type TranscriptStore } from '../state/transcriptStore'
 import type { DelegationEntry } from '../state/timeline'
@@ -1826,12 +1826,13 @@ const JUMP_MS = 1500
  */
 export function LiveTranscript({ store, coordinatorRows, ...props }: Omit<ComponentProps<typeof Transcript>, 'state'> & { store: TranscriptStore; coordinatorRows?: CoordinatorReceipt[] }) {
   const state = useTranscript(store)
-  const items = useMemo(() => attributedItems(state.items, coordinatorRows), [state.items, coordinatorRows])
-  return <Transcript state={items === state.items ? state : { ...state, items }} {...props} />
+  const drawn = useMemo(() => attributedState(state, coordinatorRows), [state, coordinatorRows])
+  return <Transcript state={drawn} stored={state.items} {...props} />
 }
 
 export function Transcript({
   state,
+  stored,
   loading,
   error,
   requests = [],
@@ -1862,6 +1863,8 @@ export function Transcript({
   quoteDesk
 }: {
   state: TranscriptState
+  /** The chat's rows as stored, where `state` holds them as drawn (LiveTranscript): Hermes' `/undo N` counts these. */
+  stored?: readonly TranscriptItem[]
   loading: boolean
   error: string | null
   /** The approvals and questions this chat waits on, drawn after its last item. */
@@ -2180,8 +2183,8 @@ export function Transcript({
     const lastUser = items.findLastIndex(i => i.kind === 'user')
     const lastReply = items.findLastIndex(i => i.kind === 'assistant' && !i.commentaryOf)
     if (lastReply > lastUser && lastUser >= 0) retryKey.add(items[lastReply]!.key)
-    return { retryKey, editTurns: editTurns(items), followUpKey }
-  }, [state, onCommand])
+    return { retryKey, editTurns: editTurns(stored ?? items), followUpKey }
+  }, [state, stored, onCommand])
 
   const retry = async () => {
     const lastUser = state.items.findLastIndex(i => i.kind === 'user')
