@@ -197,6 +197,7 @@ import { inboxProfileLabel, inboxProfilesFor } from './state/inbox'
 import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
 import { ControlDock } from './components/ControlDock'
+import { DockMotion } from './components/DockMotion'
 import { useAgents } from './state/useAgents'
 import { chatPlan } from './state/plan'
 import { BotEditor } from './components/BotEditor'
@@ -5260,7 +5261,9 @@ function Shell({
                 menu={headerMenu}
               />
               {/* A question the bot asked here that waits past its turn. */}
-              <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+              <DockMotion chatKey={selected.id ?? 'new'}>
+                <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+              </DockMotion>
               <FileLinks.Provider value={fileLinks}>
                 <ReviewChatContext.Provider value={reviewChat}>
                 <CardChatContext.Provider value={cardChat}>
@@ -5388,51 +5391,53 @@ function Shell({
                   </>
                 ) : null}
               </div>
-              <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
-              <BackgroundWorkDock
-                agents={delegates.agents}
-                running={running}
-                chatKey={selected.id ?? 'new'}
-                steer={delegates.steer}
-                stop={delegates.stop}
-                tail={delegates.tail}
-                processes={delegates.processes}
-                kill={delegates.kill}
-                tasks={chatTasks.tasks}
-                bots={roster.bots}
-                onTasksChanged={() => void chatTasks.refresh()}
-                onOpenTask={task => {
-                  setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
-                  setSection('tasks')
-                }}
-              />
-              <PlanDock plan={shownPlan} running={running} chatKey={selected.id ?? 'new'} />
-              {takeover ? (
-                <div className="takeover-offer" role="status">
-                  <span>{openElsewhereMessage(owner(takeover.surface))}</span>
-                  <button
-                    className="primary"
-                    disabled={takeover.busy || !connected}
-                    onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
-                  >
-                    {t('Take over this chat')}
-                  </button>
-                </div>
-              ) : null}
-              {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
-              <LiveWorkDock work={liveWork} running={running} />
-              <ChatQueueDock
-                rows={queue}
-                chatKey={selected.id ?? 'new'}
-                busyMode={running ? busyMode : undefined}
-                onSendNow={sendQueuedNow}
-                onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
-                onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
-                onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
-                onCancel={cancelQueued}
-                onDiscard={discardLost}
-                onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
-              />
+              <DockMotion chatKey={selected.id ?? 'new'}>
+                <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
+                <BackgroundWorkDock
+                  agents={delegates.agents}
+                  running={running}
+                  chatKey={selected.id ?? 'new'}
+                  steer={delegates.steer}
+                  stop={delegates.stop}
+                  tail={delegates.tail}
+                  processes={delegates.processes}
+                  kill={delegates.kill}
+                  tasks={chatTasks.tasks}
+                  bots={roster.bots}
+                  onTasksChanged={() => void chatTasks.refresh()}
+                  onOpenTask={task => {
+                    setTaskFocus(focus => ({ slug: task.board, id: task.id, n: (focus?.n ?? 0) + 1 }))
+                    setSection('tasks')
+                  }}
+                />
+                <PlanDock plan={shownPlan} running={running} chatKey={selected.id ?? 'new'} />
+                {takeover ? (
+                  <div className="takeover-offer" role="status">
+                    <span>{openElsewhereMessage(owner(takeover.surface))}</span>
+                    <button
+                      className="primary"
+                      disabled={takeover.busy || !connected}
+                      onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
+                    >
+                      {t('Take over this chat')}
+                    </button>
+                  </div>
+                ) : null}
+                {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
+                <LiveWorkDock work={liveWork} running={running} />
+                <ChatQueueDock
+                  rows={queue}
+                  chatKey={selected.id ?? 'new'}
+                  busyMode={running ? busyMode : undefined}
+                  onSendNow={sendQueuedNow}
+                  onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+                  onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
+                  onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, selected.profile ?? 'default'))}
+                  onCancel={cancelQueued}
+                  onDiscard={discardLost}
+                  onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
+                />
+              </DockMotion>
               <Composer
                 stageFiles={petFiles}
                 chooseBusyMode

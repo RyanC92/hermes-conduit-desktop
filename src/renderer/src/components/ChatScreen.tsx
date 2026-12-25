@@ -52,6 +52,7 @@ import { PlanDock } from './PlanDock'
 import { chatPlan } from '../state/plan'
 import { BackgroundWorkDock } from './BackgroundWorkDock'
 import { ControlDock } from './ControlDock'
+import { DockMotion } from './DockMotion'
 import { ChatQueueDock } from './ChatQueueDock'
 import { LiveWorkDock } from './LiveWorkDock'
 import { useLiveWork } from '../state/useLiveWork'
@@ -1274,7 +1275,9 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           }
         />
         )}
-        <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+        <DockMotion chatKey={request.id}>
+          <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
+        </DockMotion>
         <FileLinks.Provider value={fileLinks}>
           <ReviewChatContext.Provider value={reviewChat}>
           <CardChatContext.Provider value={cardChat}>
@@ -1338,48 +1341,50 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
           />
         ) : null}
         {calls ? chatCall.view({ requests: openRequests, everyRequest: requests, onSend }) : null}
-        <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
-        <BackgroundWorkDock
-          agents={delegates.agents}
-          running={running}
-          chatKey={request.id}
-          steer={delegates.steer}
-          stop={delegates.stop}
-          tail={delegates.tail}
-          processes={delegates.processes}
-          kill={delegates.kill}
-          tasks={chatTasks.tasks}
-          bots={roster.bots}
-          onTasksChanged={() => void chatTasks.refresh()}
-          onOpenTask={place?.onOpenTask}
-        />
-        <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
-        {takeover ? (
-          <div className="takeover-offer" role="status">
-            <span>{openElsewhereMessage(owner(takeover.surface))}</span>
-            <button
-              className="primary"
-              disabled={takeover.busy || !connected}
-              onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
-            >
-              {t('Take over this chat')}
-            </button>
-          </div>
-        ) : null}
-        {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
-        <LiveWorkDock work={liveWork} running={running} />
-        <ChatQueueDock
-          rows={queue}
-          chatKey={request.id}
-          busyMode={running ? busyMode : undefined}
-          onSendNow={sendQueuedNow}
-          onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
-          onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
-          onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
-          onCancel={cancelQueued}
-          onDiscard={discardLost}
-          onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
-        />
+        <DockMotion chatKey={request.id}>
+          <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
+          <BackgroundWorkDock
+            agents={delegates.agents}
+            running={running}
+            chatKey={request.id}
+            steer={delegates.steer}
+            stop={delegates.stop}
+            tail={delegates.tail}
+            processes={delegates.processes}
+            kill={delegates.kill}
+            tasks={chatTasks.tasks}
+            bots={roster.bots}
+            onTasksChanged={() => void chatTasks.refresh()}
+            onOpenTask={place?.onOpenTask}
+          />
+          <PlanDock plan={chatPlan(openWorkItem, plan)} running={running} chatKey={request.id} />
+          {takeover ? (
+            <div className="takeover-offer" role="status">
+              <span>{openElsewhereMessage(owner(takeover.surface))}</span>
+              <button
+                className="primary"
+                disabled={takeover.busy || !connected}
+                onClick={() => void takeOver().then(ready => ready && setSendNow(n => n + 1))}
+              >
+                {t('Take over this chat')}
+              </button>
+            </div>
+          ) : null}
+          {/* A turn running in the gateway, on hermes dashboard, with its subagents' own steps (liveWork.ts). */}
+          <LiveWorkDock work={liveWork} running={running} />
+          <ChatQueueDock
+            rows={queue}
+            chatKey={request.id}
+            busyMode={running ? busyMode : undefined}
+            onSendNow={sendQueuedNow}
+            onSteer={row => giveBackQueueWords(composerDraftKey, () => steerQueued(row), botTitle)}
+            onInterrupt={row => giveBackQueueWords(composerDraftKey, () => interruptQueued(row), botTitle)}
+            onEdit={(row, text) => editQueued(row, withMentionNote(text, roster.bots, profile ?? 'default'))}
+            onCancel={cancelQueued}
+            onDiscard={discardLost}
+            onResend={row => giveBackQueueWords(composerDraftKey, () => resendLost(row), botTitle)}
+          />
+        </DockMotion>
         <Composer
           pluginSessions={[chat.liveId ?? '', storedId ?? '']}
           pluginPrimary={!embedded}

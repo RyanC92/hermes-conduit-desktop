@@ -9,6 +9,7 @@ import { backgroundWorkLine } from '../state/backgroundWork'
 import { AgentCard, ProcessCard } from './BackgroundWorkCards'
 import { ChatTaskPanel } from './ChatTaskPanel'
 import { Icon } from './icons'
+import { Unfold } from './Unfold'
 import { Orb } from './Orb'
 
 interface Props {
@@ -79,7 +80,7 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
 
   return (
     <div className={`plan-dock agents-dock background-work-dock${open ? ' open' : ''}${line.blocked ? ' blocked' : ''}`}>
-      {open ? (
+      <Unfold open={open}>
         <ul className="plan-items agent-cards" aria-label={t('Background work')}>
           {agents.length ? (
             <>
@@ -117,7 +118,7 @@ export function BackgroundWorkDock({ agents, running, chatKey, steer, stop, tail
             </li>
           ))}
         </ul>
-      ) : null}
+      </Unfold>
       <div className="plan-line">
         <button className="plan-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           {line.working ? <Orb state="working" /> : null}

@@ -39,9 +39,11 @@ import { askedInOf, type AskedIn, type OpenChat } from '../state/expiredQuestion
 import { useFittedMenu } from '../state/menuFit'
 import { useScrollReach } from '../state/scrollReach'
 import type { WaitingRow } from '../state/needsYou'
+import { useListMotion } from '../state/listMotion'
 import { Orb } from './Orb'
 import { $petsShown, usePet, useStore } from '../state/pets'
 import { PetSprite } from './PetSprite'
+import { Unfold } from './Unfold'
 
 interface Props {
   profile?: string
@@ -62,6 +64,10 @@ interface Props {
   /** The chat the panel sits beside, so a dismissed question's kept card leaves the chat that asked and no other. */
   openChat?: OpenChat
 }
+
+/** What a card just did for the user, shown on it for a moment. */
+type WorkDone = 'sent' | 'copied'
+const DONE_MS = 2500
 
 type WorkCardAction = WorkAction | WorkManage | 'approve' | 'deny'
 const nativeMenuTarget = 'input, textarea, a[href]'
@@ -93,6 +99,9 @@ function WorkCard({
   profile,
   busy,
   problem,
+  opened,
+  onExpand,
+  done,
   onAct,
   onCopyBranch,
   onOpenChat,
@@ -106,13 +115,19 @@ function WorkCard({
   profile?: string
   busy: boolean
   problem: string | null
+  /** Opened or folded by the user, kept by the panel: a card that changes section is drawn anew there. */
+  opened?: boolean
+  onExpand: (ref: string, open: boolean) => void
+  done: WorkDone | null
   onAct: (ref: string, action: WorkCardAction, body?: Record<string, unknown>) => Promise<boolean>
   onCopyBranch: (item: WorkItem) => Promise<void>
   onOpenChat: (item: WorkItem) => void
   onReadAhead?: (item: WorkItem) => void
   onOpenMenu: (item: WorkItem, x: number, y: number, opener: HTMLElement | null) => void
 }) {
-  const [expanded, setExpanded] = useState(needsYou(item))
+  const [opens] = useState(needsYou(item))
+  const expanded = opened ?? opens
+  const setExpanded = (open: boolean) => onExpand(item.ref, open)
   const [reply, setReply] = useState('')
   const cardRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -146,6 +161,7 @@ function WorkCard({
   return (
     <div
       ref={cardRef}
+      data-motion-key={item.ref}
       className={`work-card tone-${tone}`}
       onContextMenu={e => {
         if (!hasMenu) return
@@ -248,7 +264,7 @@ function WorkCard({
           </div>
         </div>
       ) : null}
-      {expanded ? (
+      <Unfold open={expanded} gap={10}>
         <div id={`work-details-${item.ref}`} className="work-details">
           {detailActivity ? (
             <div>
@@ -275,7 +291,7 @@ function WorkCard({
             <div className="meta work-branch">
               {t('Branch {name}', { name: item.branch })}{' '}
               <button className="link" onClick={() => void onCopyBranch(item)}>
-                {t('Copy Branch')}
+                {done === 'copied' ? t('Copied') : t('Copy Branch')}
               </button>
             </div>
           ) : null}
@@ -290,12 +306,17 @@ function WorkCard({
               <input
                 value={reply}
                 onChange={e => setReply(e.target.value)}
-                placeholder={t('Reply to {ref}…', { ref: item.ref })}
+                placeholder={done === 'sent' ? t('Sent') : t('Reply to {ref}…', { ref: item.ref })}
                 aria-label={t('Reply to {ref}…', { ref: item.ref })}
                 disabled={busy}
               />
-              <button type="submit" className="round send" aria-label={t('Send to {ref}', { ref: item.ref })} disabled={busy || !reply.trim()}>
-                <Icon name="send" />
+              <button
+                type="submit"
+                className={`round send${done === 'sent' && !reply ? ' sent' : ''}`}
+                aria-label={t('Send to {ref}', { ref: item.ref })}
+                disabled={busy || !reply.trim()}
+              >
+                <Icon name={done === 'sent' && !reply ? 'check' : 'send'} />
               </button>
             </form>
           ) : null}
@@ -333,7 +354,10 @@ function WorkCard({
             </div>
           ) : null}
         </div>
-      ) : null}
+      </Unfold>
+      <span className="sr-only" role="status">
+        {done === 'sent' ? t('Sent') : done === 'copied' ? t('Copied') : ''}
+      </span>
       {file ? (
         <button className="secondary work-file" disabled={busy} onClick={() => void act(file)}>
           <Icon name={file === 'resolve' ? 'check' : 'undo'} />
@@ -394,7 +418,7 @@ export function QuestionCard({
   }
 
   return (
-    <div className="work-card tone-needs work-question">
+    <div className="work-card tone-needs work-question" data-motion-key={`question:${question.id}`}>
       <div className="work-question-top">
         <span className="work-question-head">{questionHeadline(question)}</span>
         {question.at ? <span className="meta row-time">{timeLabel(question.at)}</span> : null}
@@ -523,6 +547,24 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
   // A refusal is kept with what its card looked like, and drops once a refresh changes the card.
   const [problemByRef, setProblemByRef] = useState<Record<string, { text: string; stamp: string | null }>>({})
   const busyRefs = useRef(new Set<string>())
+  const [openByRef, setOpenByRef] = useState<Record<string, boolean>>({})
+  const [doneByRef, setDoneByRef] = useState<Record<string, WorkDone>>({})
+  const doneTimers = useRef(new Map<string, number>())
+  useEffect(() => {
+    const timers = doneTimers.current
+    return () => timers.forEach(timer => window.clearTimeout(timer))
+  }, [])
+  const showDone = (ref: string, done: WorkDone) => {
+    window.clearTimeout(doneTimers.current.get(ref))
+    setDoneByRef(current => ({ ...current, [ref]: done }))
+    doneTimers.current.set(
+      ref,
+      window.setTimeout(() => {
+        doneTimers.current.delete(ref)
+        setDoneByRef(({ [ref]: _shown, ...rest }) => rest)
+      }, DONE_MS)
+    )
+  }
   const [menu, setMenu] = useState<{ ref: string; x: number; y: number } | null>(null)
   const menuFit = useFittedMenu<HTMLDivElement>(menu)
   const openerRef = useRef<HTMLElement | null>(null)
@@ -580,6 +622,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     clearProblem(item.ref)
     try {
       await navigator.clipboard.writeText(item.branch)
+      showDone(item.ref, 'copied')
     } catch (e) {
       refuse(item.ref, e, null)
     }
@@ -596,6 +639,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
     try {
       await gateway.http('POST', workPath(`${WORK}/${encodeURIComponent(ref)}/${action}`, profile), body)
       changed()
+      if (action === 'send') showDone(ref, 'sent')
       // One that needed the user isn't waiting on them any more, or is again.
       if (action === 'resolve' || action === 'reopen') onAnswered?.()
       return true
@@ -678,6 +722,9 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
       profile={profile}
       busy={!!busyByRef[item.ref]}
       problem={problemOf(item)}
+      opened={openByRef[item.ref]}
+      onExpand={(ref, open) => setOpenByRef(current => ({ ...current, [ref]: open }))}
+      done={doneByRef[item.ref] ?? null}
       onAct={act}
       onCopyBranch={copyBranch}
       onOpenChat={onOpenChat}
@@ -685,6 +732,11 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
       onOpenMenu={openMenu}
     />
   )
+
+  // A card glides to its new section; another list (Resolved, or the first one read) is drawn afresh, still.
+  const body = useRef<HTMLDivElement>(null)
+  useListMotion(body, { enter: true, exit: true, resizes: true })
+  const view = resolved ? 'resolved' : coordinating ? 'coordination' : snapshot ? 'work' : 'unread'
 
   return (
     <aside ref={panelRef} className="ws-panel work-panel" style={hidden ? { display: 'none' } : undefined} aria-hidden={hidden || undefined} aria-label={t('{bot}’s work', { bot: botName })}>
@@ -713,7 +765,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
           <Icon name="close" />
         </button>
       </div>
-      <div className="work-body" onScroll={() => (menu ? setMenu(null) : undefined)}>
+      <div key={view} ref={body} className="work-body" onScroll={() => (menu ? setMenu(null) : undefined)}>
         {resolved ? (
           <>
             {resolvedError ? <p className="error-text">{resolvedError}</p> : null}

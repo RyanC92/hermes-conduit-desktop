@@ -126,7 +126,7 @@ describe('WorkPanel right-click context menu', () => {
     expect(menuLabels()).toContain('Mark as resolved')
     const row = snapshot.items.find(i => i.ref === 'A94')!
     await renderPanel({ snapshot: { ...snapshot, items: [...['A1', 'A2', 'A3'].map(ref => ({ ...row, ref })), row] } })
-    expect([...host.querySelectorAll('.work-ref')].map(el => el.textContent)).not.toContain('A94')
+    expect([...host.querySelectorAll('.work-card:not([inert]) .work-ref')].map(el => el.textContent)).not.toContain('A94')
     expect(host.querySelector('[role="menu"]')).toBeNull()
   })
 
@@ -520,5 +520,43 @@ describe('WorkPanel empty state with background processes (hermes-conduit-deskto
     expect(bodyText()).not.toContain('does everything in its Bot Chat itself')
     expect(bodyText()).not.toContain('No work yet')
     expect(host.querySelector('.work-chip.tone-background')?.textContent).toContain('1')
+  })
+
+  it('says a reply was sent, for a moment, and nothing when it was refused', async () => {
+    vi.useFakeTimers()
+    try {
+      await renderPanel()
+      const card = () => cardByRef('W37')
+      act(() => card().querySelector<HTMLButtonElement>('.work-card-more')!.click())
+      const reply = async () => {
+        const field = card().querySelector<HTMLInputElement>('.work-reply input')!
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Go on')
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        await act(async () => void field.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+        return field
+      }
+      const field = await reply()
+      expect(field.value).toBe('')
+      expect(field.placeholder).toBe('Sent')
+      expect(card().querySelector('[role="status"]')!.textContent).toBe('Sent')
+      act(() => vi.advanceTimersByTime(3000))
+      expect(field.placeholder).toContain('W37')
+      httpMock.mockRejectedValueOnce(new Error('no'))
+      expect((await reply()).value).toBe('Go on')
+      expect(card().querySelector('[role="status"]')!.textContent).toBe('')
+      expect(card().querySelector('[role="alert"]')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a card the user opened open as it moves to another section', async () => {
+    await renderPanel()
+    act(() => cardByRef('W37').querySelector<HTMLButtonElement>('.work-card-more')!.click())
+    await renderPanel({ snapshot: { ...snapshot, items: snapshot.items.map(i => (i.ref === 'W37' ? { ...i, status: 'done' } : i)) } })
+    expect(cardByRef('W37').closest('section')!.querySelector('h3')!.textContent).toBe('Recent')
+    expect(cardByRef('W37').querySelector('.work-details')).not.toBeNull()
   })
 })

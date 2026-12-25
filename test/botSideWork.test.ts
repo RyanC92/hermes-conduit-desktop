@@ -19,6 +19,7 @@ const work = new Map([['herta', herta], ['raiden', raiden]])
 
 let root: Root
 let host: HTMLElement
+const realAnimate = Element.prototype.animate
 
 beforeEach(() => {
   localStorage.clear()
@@ -26,9 +27,12 @@ beforeEach(() => {
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy({ platform: 'linux' } as Record<string, unknown>, { get: (target, key: string) => (key in target ? target[key] : () => () => {}) })
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
+  // happy-dom's own rejects a promise nobody holds for each one cancelled.
+  Element.prototype.animate = () => ({ cancel() {}, onfinish: null }) as unknown as Animation
 })
 afterEach(() => {
   act(() => root.unmount())
+  Element.prototype.animate = realAnimate
   host.remove()
 })
 
@@ -54,9 +58,10 @@ async function draw(over: Record<string, unknown> = {}) {
   return calls
 }
 const block = (key: string) => host.querySelector<HTMLElement>(`[data-motion-key="${key}"]`)!
-const names = (inside: Element = host) => [...inside.querySelectorAll('.bot-side-kid-name')].map(el => el.textContent)
+// One that just went is still there, fading, for no one to click or hear.
+const names = (inside: Element = host) => [...inside.querySelectorAll('.bot-side-kid:not([inert]) .bot-side-kid-name')].map(el => el.textContent)
 const kid = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.bot-side-kid')].find(el => el.textContent!.includes(name))!
-const current = () => [...host.querySelectorAll('[aria-current="true"]')].map(el => el.querySelector('.bot-side-kid-name, .row-title')?.textContent?.trim())
+const current = () => [...host.querySelectorAll('[aria-current="true"]:not([inert])')].map(el => el.querySelector('.bot-side-kid-name, .row-title')?.textContent?.trim())
 const search = async (text: string) => {
   const field = host.querySelector<HTMLInputElement>('.bot-side-search input')!
   act(() => {
@@ -156,5 +161,26 @@ describe("a bot's workstreams in the Bots list", () => {
     expect(host.querySelector('.bot-side-kids')).toBeNull()
     await draw({ draft: null, onDraft: () => {}, onOpenWork: undefined })
     expect(host.querySelector('.bot-side-kids')).toBeNull()
+  })
+
+  it('settle a finished one’s dot into its check, in the row it had', async () => {
+    const real = Element.prototype.animate
+    const moved: Element[] = []
+    Element.prototype.animate = function (this: Element) {
+      moved.push(this)
+      return { cancel() {}, onfinish: null } as unknown as Animation
+    } as typeof real
+    try {
+      const side = { openProfile: 'raiden', openIds: ['botchat'] }
+      await draw({ side })
+      const was = kid('iPad build')
+      moved.length = 0
+      await draw({ side, work: new Map([['herta', herta], ['raiden', read([row('W7', 'done', 'iPad build')])]]) })
+      expect(kid('iPad build')).toBe(was)
+      expect(was.querySelector('.bot-side-kid-mark svg')).not.toBeNull()
+      expect(moved).toContain(was.querySelector('.bot-side-kid-mark'))
+    } finally {
+      Element.prototype.animate = real
+    }
   })
 })

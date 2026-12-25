@@ -9911,6 +9911,17 @@ a.code-link code {
 .work-progress .usage-meter > span {
   background: var(--working);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .work-progress .usage-meter > span {
+    transition: width 0.24s ease-out;
+  }
+}
+/* A reply that went: the button says so for a moment. */
+.work-reply .round.send.sent:disabled {
+  background: var(--success);
+  color: #fff;
+  opacity: 1;
+}
 
 /* Open chat with Pin on one row (Eric 2026-11-20); Keep {bot} out of
    this on its own row under them (Eric 2026-11-21). */
@@ -17352,8 +17363,12 @@ button.ghost:disabled {
 }
 
 /* The opened card's details: a box for the chevron's aria-controls, laid out as the card's own rows. */
+/* Its own column, the card's gap in it: it folds open as one (Unfold). */
 .work-details {
-  display: contents;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .work-activity-full {
@@ -20196,7 +20211,8 @@ button.rail-brand-button:hover {
 }
 
 /* A panel's slide holder (PanelMotion.tsx): out of the layout, so the panel keeps its place in the row. */
-.panel-motion {
+.panel-motion,
+.dock-motion {
   display: contents;
 }
 
@@ -20283,6 +20299,13 @@ button.rail-brand-button:hover {
   padding-inline: 4px;
 }
 .bot-side-kids.with-face::before {
+  content: none;
+}
+/* Between jobs: the box waits, so the next row fades in and the last one could fade out. */
+.bot-side-kids.between-jobs {
+  margin-block: 0;
+}
+.bot-side-kids.between-jobs::before {
   content: none;
 }
 .bot-side-kid {

@@ -1305,6 +1305,7 @@ export function BotsHome({
         openIds={tileOpen(tile) ? (side.openIds ?? []) : []}
         onOpen={(chat) => onOpenWork?.(tile, chat)}
         onAll={() => onAllWork?.(tile)}
+        motionKey={withFace ? `work:${tile.key}` : undefined}
       />
     ) : null;
   };
