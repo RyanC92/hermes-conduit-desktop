@@ -1838,3 +1838,79 @@ describe('editing an artifact from In This Chat and the Artifacts page (desktop 
     act(() => root.unmount())
   })
 })
+
+describe('deleting artifacts (artifact-delete)', () => {
+  const drawDelete = async (capabilities: string[], onDelete?: (path: string) => void) => {
+    let alive = [{ ...row('/r/a.png', 5_000) }, { ...row('/r/b.png', 4_000) }]
+    http.mockImplementation(async (method: string, path: string) => {
+      if (path.includes('/capabilities')) return { ok: true, version: '0.250.1', capabilities }
+      if (path.includes('/artifacts/pins')) return { ok: true, pins: [] }
+      if (method === 'DELETE' && path.includes('/artifacts?')) {
+        onDelete?.(path)
+        const gone = decodeURIComponent(new URLSearchParams(path.split('?')[1]).get('id') ?? '')
+        alive = alive.filter(i => i.path !== gone)
+        return { ok: true, deleted: true, unsaved: false }
+      }
+      return { ok: true, items: alive, next_before: null }
+    })
+    const path = '../src/renderer/src/components/ArtifactsPanel.tsx'
+    const { ArtifactsPanel } = (await import(/* @vite-ignore */ path)) as { ArtifactsPanel: unknown }
+    const dialogsPath = '../src/renderer/src/components/Dialogs.tsx'
+    const { DialogHost } = (await import(/* @vite-ignore */ dialogsPath)) as { DialogHost: unknown }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => {
+      root.render(
+        createElement(
+          'div',
+          null,
+          createElement(ArtifactsPanel as never, { page: true, sessionIds: [] } as never),
+          createElement(DialogHost as never)
+        )
+      )
+    })
+    await settle()
+    return { host, root }
+  }
+  const confirmDelete = async (host: HTMLElement) => {
+    await settle()
+    const ok = [...host.querySelectorAll('button')].find(b => b.textContent === 'Delete')!
+    expect(ok).toBeTruthy()
+    act(() => ok.click())
+    await settle()
+  }
+
+  it('hides Delete and Select until the host reports artifact-delete', async () => {
+    const { host, root } = await drawDelete(['artifacts'])
+    expect(host.querySelector('button[aria-label="Delete"]')).toBeNull()
+    act(() => root.unmount())
+  })
+
+  it('deletes one artifact from the host after confirming', async () => {
+    const deleted: string[] = []
+    const { host, root } = await drawDelete(['artifacts', 'artifact-delete'], p => deleted.push(p))
+    const rowEl = [...host.querySelectorAll('.artifact-row')].find(r => r.querySelector('.artifact-name')?.textContent === 'a.png')!
+    act(() => rowEl.querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!.click())
+    await confirmDelete(host)
+    expect(deleted.some(p => decodeURIComponent(new URLSearchParams(p.split('?')[1]).get('id') ?? '') === '/r/a.png')).toBe(true)
+    expect(host.textContent).not.toContain('a.png')
+    expect(host.textContent).toContain('b.png')
+    act(() => root.unmount())
+  })
+
+  it('deletes the selected artifacts, Select All included', async () => {
+    const deleted: string[] = []
+    const { host, root } = await drawDelete(['artifacts', 'artifact-delete'], p => deleted.push(p))
+    const byText = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent === text)!
+    act(() => byText('Select').click())
+    await settle()
+    act(() => byText('Select All').click())
+    await settle()
+    act(() => [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Delete'))!.click())
+    await confirmDelete(host)
+    expect(deleted.length).toBe(2)
+    expect(host.textContent).not.toContain('a.png')
+    expect(host.textContent).not.toContain('b.png')
+    act(() => root.unmount())
+  })
+})

@@ -9,6 +9,10 @@ import { t } from '../../../shared/i18n'
 
 export const ARTIFACTS_PATH = '/api/plugins/conduit_push/artifacts'
 export const PINS_PATH = '/api/plugins/conduit_push/artifacts/pins'
+/** The host deletes an artifact's file itself (`DELETE /artifacts`). */
+export const DELETE_CAPABILITY = 'artifact-delete'
+export const deletePath = (item: ArtifactItem, profile?: string | null) =>
+  withProfile(`${ARTIFACTS_PATH}?id=${encodeURIComponent(item.path ?? '')}`, profile)
 export const PAGE_SIZE = 60
 export const MAX_NOTE = 200
 

@@ -3,7 +3,9 @@ import { formatDate, t } from '@shared/i18n'
 import { GatewayError, gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import {
+  DELETE_CAPABILITY,
   VIDEO_AUDIO_CAPABILITY,
+  deletePath,
   days,
   filterTitle,
   filtersFor,
@@ -388,6 +390,9 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   // hides the chips until the new profile answers (desktop#1419).
   const [ownVideoAudioOf, setOwnVideoAudioOf] = useState<{ profile: string | undefined; on: boolean } | null>(null)
   const ownVideoAudio = !!ownVideoAudioOf && ownVideoAudioOf.profile === profile && ownVideoAudioOf.on
+  // Whether this host's plugin deletes artifacts (`artifact-delete`), kept with the profile it was asked for.
+  const [ownDeleteOf, setOwnDeleteOf] = useState<{ profile: string | undefined; on: boolean } | null>(null)
+  const ownDelete = !!ownDeleteOf && ownDeleteOf.profile === profile && ownDeleteOf.on
   const [farVideoAudioOn, setFarVideoAudioOn] = useState<Record<string, boolean>>({})
   // The other stores' saved sets, by profile: one that couldn't be read keeps what it read last, or lists none.
   const [otherPins, setOtherPins] = useState<Record<string, ArtifactItem[]>>({})
@@ -404,6 +409,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   useEffect(() => setFullPage(false), [viewedId])
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  // Selecting artifacts to delete: the ids picked, and a delete in flight.
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [deleting, setDeleting] = useState(false)
   const [reload, setReload] = useState(0)
   const ids = sessionIds.join('\n')
   const load = useRef(0)
@@ -419,6 +428,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
     openRun.current++
     setViewer(null)
     setNote(null)
+    setSelecting(false)
+    setSelected(new Set())
   }, [profile, ids])
 
   // The search, a moment after typing stops.
@@ -460,6 +471,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           return
         }
         setOwnVideoAudioOf({ profile, on: serves(status, [VIDEO_AUDIO_CAPABILITY]) })
+        setOwnDeleteOf({ profile, on: serves(status, [DELETE_CAPABILITY]) })
         setEditsFilesOf({ profile, on: serves(status, [WORKSPACE_FILES_CAPABILITY]) })
       })
     ask(0)
@@ -679,6 +691,59 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   shownNow.current = `${shownStoreNow.current}\u0000${ids}`
 
   const elsewhere = (item: ArtifactItem): KeptArtifact | null => ('dashboard' in item && typeof item.dashboard === 'string' ? (item as KeptArtifact) : null)
+  // Whether this row can be deleted here: a file still on its host (its kept copy goes with its pin),
+  // or a saved link (its pin goes). Another dashboard's row isn't deleted from here.
+  const canDelete = (item: ArtifactItem) => ownDelete && !elsewhere(item) && (item.path ? item.exists || !!item.keptPath || savedIds.has(item.id) : savedIds.has(item.id))
+
+  /** Delete: from the host itself, its saved copy and pin included; a saved link only unsaves. */
+  const deleteItems = async (batch: ArtifactItem[]) => {
+    if (deleting || !batch.length) return
+    const names = batch.slice(0, 3).map(i => i.name).join(', ') + (batch.length > 3 ? ' …' : '')
+    if (
+      !(await dialogs.ask(
+        `${t(batch.length === 1 ? 'Delete this artifact?' : 'Delete these artifacts?')}\n\n${t('This permanently deletes the selected artifact')}: ${names}.`,
+        { confirm: t('Delete'), destructive: true }
+      ))
+    )
+      return
+    const shown = shownNow.current
+    setDeleting(true)
+    try {
+      for (const item of batch) {
+        const itsProfile = item.storeProfile ?? profile
+        try {
+          if (item.path) await gateway.http('DELETE', deletePath(item, itsProfile), undefined, 30_000)
+          else await gateway.http('DELETE', unpinPath(item, itsProfile), undefined, 20_000)
+        } catch (e) {
+          if (shownNow.current === shown) setNote(failure(e))
+          console.warn(e)
+        }
+      }
+      if (shownNow.current === shown) {
+        setSelecting(false)
+        setSelected(new Set())
+      }
+    } finally {
+      setDeleting(false)
+      if (shownNow.current === shown) {
+        forgetPageCache()
+        previewFrames.clear()
+        previewLoads.clear()
+        setReload(n => n + 1)
+        readSaved()
+      }
+    }
+  }
+
+  const toggleSelected = (item: ArtifactItem) => {
+    if (!canDelete(item)) return
+    setSelected(current => {
+      const next = new Set(current)
+      if (next.has(item.id)) next.delete(item.id)
+      else next.add(item.id)
+      return next
+    })
+  }
   // Edit asks the plugin of the profile on screen whether it serves the workspace routes; another profile's row has a
   // home and a plugin of its own, so it isn't offered there.
   const sameStore = (item: ArtifactItem) => (item.storeProfile ?? profile ?? 'default') === (profile ?? 'default')
@@ -998,11 +1063,20 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
   const row = (item: ArtifactItem, stamp: number) => {
     const path = openablePath(item)
     return (
-      <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}`}>
+      <div key={item.id} className={`artifact-row${item.exists || item.keptPath ? '' : ' gone'}${selecting && selected.has(item.id) ? ' picked' : ''}`}>
+        {selecting && canDelete(item) ? (
+          <input
+            type="checkbox"
+            className="artifact-pick"
+            aria-label={item.name}
+            checked={selected.has(item.id)}
+            onChange={() => toggleSelected(item)}
+          />
+        ) : null}
         <button
           className="artifact-main"
           title={item.path ?? item.url}
-          onClick={() => void open(item)}
+          onClick={() => (selecting ? toggleSelected(item) : void open(item))}
         >
           <span className="artifact-thumb">
             {item.kind === 'image' && path ? (
@@ -1091,6 +1165,11 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
           >
             <Icon name="copy" />
           </button>
+          {canDelete(item) ? (
+            <button className="staged-remove" aria-label={t('Delete')} title={t('Delete')} disabled={busy === item.id || deleting} onClick={() => void deleteItems([item])}>
+              <Icon name="trash" />
+            </button>
+          ) : null}
         </span>
       </div>
     )
@@ -1370,6 +1449,50 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       ↻
     </button>
   )
+  // Selecting for a bulk delete: every visible row that can be deleted, picked at once.
+  const visibleNow = (): ArtifactItem[] => {
+    if (onlySaved) return ownSaved.filter(item => includes(filter, item.kind) && matches(item, query))
+    const hereRows = feed.stores.filter(s => !s.dashboard).flatMap(s => s.read)
+    return withoutCopies(feedItems(feed.stores), hereRows, item => !!elsewhere(item)).filter(item => includes(filter, item.kind))
+  }
+  const selectBar = ownDelete ? (
+    <div className="artifact-select-bar">
+      {selecting ? (
+        <>
+          <button
+            className="secondary"
+            onClick={() => setSelected(new Set(visibleNow().filter(canDelete).map(i => i.id)))}
+            disabled={!visibleNow().some(canDelete)}
+          >
+            {t('Select All')}
+          </button>
+          <button
+            className="primary"
+            disabled={!selected.size || deleting}
+            onClick={() => void deleteItems(visibleNow().filter(i => selected.has(i.id) && canDelete(i)))}
+          >
+            {deleting ? t('Deleting…') : `${t('Delete')} (${selected.size})`}
+          </button>
+          <button
+            className="secondary"
+            onClick={() => {
+              setSelecting(false)
+              setSelected(new Set())
+            }}
+          >
+            {t('Cancel')}
+          </button>
+        </>
+      ) : (
+        <button
+          className="secondary"
+          onClick={() => setSelecting(true)}
+        >
+          {t('Select')}
+        </button>
+      )}
+    </div>
+  ) : null
   const close = onClose ? (
     <button className="staged-remove" aria-label={t('Close')} title={t('Close')} onClick={onClose}>
       <Icon name="close" />
@@ -1460,6 +1583,7 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                   <Icon name="search" />
                   <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search names and chats')} spellCheck={false} />
                 </label>
+                {selectBar}
                 <div className="filter-chips artifact-chips" role="group" aria-label={t('Artifacts')}>
                   {filters.map(f => (
                     <button key={f} className={filter === f ? 'on' : ''} aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -1493,7 +1617,10 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
                 </div>
               </>
             ) : (
-              panelFilters
+              <>
+                {panelFilters}
+                {selectBar}
+              </>
             )}
             <div className="ws-tree artifact-list">{list()}</div>
           </>

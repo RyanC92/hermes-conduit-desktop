@@ -12580,6 +12580,22 @@ div.agent-tool {
   text-decoration: line-through;
 }
 
+.artifact-row.picked {
+  background: var(--accent-soft, var(--surface));
+}
+
+.artifact-pick {
+  margin: 0 2px 0 8px;
+  flex: none;
+}
+
+.artifact-select-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0;
+}
+
 .artifact-main {
   flex: 1;
   min-width: 0;
