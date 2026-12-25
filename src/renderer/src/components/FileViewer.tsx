@@ -5,7 +5,7 @@ import { isPagePath, stagedViewName, viewedType } from '@shared/viewFileRules'
 import { isPastedTextName, type StagedAttachment } from '../state/attachments'
 import { changePath, listPath, parseListing, parsePreview, readTextPath } from '../state/workspace'
 import { askPluginStatus, askAgainMs, serves, STATUS_PATH } from '../state/plugin'
-import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused } from '../state/artifactEditing'
+import { WORKSPACE_FILES_CAPABILITY, canEditPath, editRoot, editVersion, hasUnsavedWords, isConfiguration, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { PageFrame, pageAddress } from './PagePreview'
@@ -250,12 +250,12 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
       const text = e instanceof Error ? e.message : String(e)
       const refused = saveRefused(e)
       const now = refused ? null : await readBack(gateway.http, root, path, profile)
-      const outcome = refused ? 'refused' : saveOutcome(content, shown && 'text' in shown ? shown.text : undefined, now?.text)
+      const read = shown && 'text' in shown ? shown.text : undefined
+      const outcome = refused ? 'refused' : saveOutcome(content, read, now?.text)
       pendingSave.current = null
       setSaving(false)
       if (outcome === 'landed') return landed(now?.version)
-      // A refusal says nothing of an earlier save that may have landed.
-      if (outcome !== 'refused') unsettledSave.current = outcome === 'unknown' ? content : null
+      unsettledSave.current = unsettledAfter(outcome, content, read, unsettledSave.current ?? undefined) ?? null
       if ((e as { code?: unknown }).code === 409 && (await askOnce(`${text}\n\n${t('Replace it with your changes?')}`))) return save(true)
       setNote(text)
       return

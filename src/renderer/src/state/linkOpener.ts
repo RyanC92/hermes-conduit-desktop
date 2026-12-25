@@ -28,6 +28,8 @@ export interface FileLinkActions {
   open: (path: string) => void
   /** The link's right-click menu; `at`, the link's corner, for one opened from the keyboard. */
   menu: (path: string, at?: { x: number; y: number }) => void
+  /** The chat's folder, which a sent message can name its files from. */
+  folder: string
   /** Where a file a sent message names is on the host. */
   locate: (path: string) => Promise<string>
 }
@@ -140,6 +142,6 @@ export function useLinkOpener({ cwd, dashboard, profile, sessionIds, reveal, not
       const home = 'missing' in found ? sentFileWithoutFolder(path) : path
       return absolutePath(home, cwd)
     }
-    return { open, menu, locate }
+    return { open, menu, locate, folder: cwd }
   }, [cwd, look, idsKey, profile, servesFolders])
 }

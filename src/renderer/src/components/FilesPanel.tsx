@@ -37,7 +37,7 @@ import { usePageDialogs } from '../state/dialogs'
 import { useFittedMenu } from '../state/menuFit'
 import { NO_TABS, closeTab, closeTabsUnder, renameTabs, showTab, updateTab, type FolderTabs } from '../state/folderTabs'
 import { insertTwoSpaces, isIndentTab } from '../state/editorTab'
-import { hasUnsavedWords, readBack, saveOutcome, saveRefused } from '../state/artifactEditing'
+import { hasUnsavedWords, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 
 interface Props {
   /** The chat's working folder: the tree never goes above it. */
@@ -519,8 +519,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
       setTab(entry.path, current =>
         current.saveID !== saveID
           ? current
-          : // A refusal says nothing of an earlier save that may have landed.
-            { ...current, saving: false, unsettled: outcome === 'refused' ? current.unsettled : outcome === 'unknown' ? draft : undefined }
+          : { ...current, saving: false, unsettled: unsettledAfter(outcome, draft, target.preview?.text, current.unsettled) }
       )
       // A late failure for a tab that changed meanwhile (or another save) is
       // not this tab's to ask about or write.
@@ -567,12 +566,14 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     return listed.entries.map(entry => row(entry, depth))
   }
 
+  // Whether closing the file drops words: typed ones, or ones a save still carries to the host (or may have).
+  const dropsWords = (file: OpenFile) => hasUnsavedWords(file.draft, file.preview?.text, file.unsettled) || (!!file.saving && file.draft !== undefined)
   // Back: to the folder this was opened from, in the same tab; else to the tree, every tab kept with its changes.
   const closeViewer = async () => {
     const back = open?.back ?? []
     const previous = back.at(-1)
     if (!previous) return setFiles(current => ({ ...current, active: null }))
-    if (open?.draft !== undefined && !(await ask(t('Discard unsaved changes?')))) return
+    if (open && dropsWords(open) && !(await ask(t('Discard unsaved changes?')))) return
     void openFolder(previous, back.slice(0, -1), true)
   }
   /** Cancel: the file as read, asking first when the words typed would go. */
@@ -581,7 +582,7 @@ export function FilesPanel({ root, profile, refreshKey, reveal, onInsertPath, on
     setTab(file.entry.path, current => ({ ...current, draft: undefined, changedOnHost: undefined, unsettled: undefined }))
   }
   const closeFile = async (file: OpenFile) => {
-    if (file.draft !== undefined && !(await ask(t('Discard unsaved changes?')))) return
+    if (dropsWords(file) && !(await ask(t('Discard unsaved changes?')))) return
     setFiles(current => closeTab(current, file.entry.path))
   }
   const tabStrip =

@@ -181,6 +181,22 @@ describe('workstreams in the Chats search (Eric, 2026-12-23)', () => {
     expect(lines(group('Workstreams'))).toHaveLength(3)
   })
 
+  it('start short again once a filter was put on or taken off (hermes-conduit issue 5306)', async () => {
+    const press = (find: () => Element | null | undefined) => act(() => (find() as HTMLElement).click())
+    const unread = () => {
+      if (!host.querySelector('.filter-menu')) press(() => host.querySelector('.filter-button'))
+      press(() => [...host.querySelectorAll('.filter-menu .filter-item')].find(item => item.querySelector('.filter-label')?.textContent === 'Unread'))
+    }
+    await draw({ marks: { stars: [], seen: {}, baseline: 0, unread: [] } })
+    await search('login')
+    press(() => group('Workstreams')!.querySelector('.show-more'))
+    expect(lines(group('Workstreams'))).toHaveLength(5)
+    unread()
+    expect(group('Workstreams')).toBeNull()
+    unread()
+    expect(lines(group('Workstreams'))).toHaveLength(3)
+  })
+
   it('have their bot’s messages searched, though no chat of its is listed, on every dashboard', async () => {
     const far: WorkBot = { host: MAC, profile: 'atlas', botName: 'Atlas', chats: work([['W4', 'running', 'Login page', 1]]), sessions: ['s-W4'] }
     const idle: WorkBot = { host: MAC, profile: 'nova', botName: 'Nova', chats: [], sessions: [] }

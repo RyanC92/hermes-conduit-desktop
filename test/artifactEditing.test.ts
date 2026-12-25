@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditArtifact, canEditPath, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, saveOutcome, saveRefused } from '../src/renderer/src/state/artifactEditing'
+import { canEditArtifact, canEditPath, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, unsettledAfter, saveOutcome, saveRefused } from '../src/renderer/src/state/artifactEditing'
 
 // After the phone's WorkspaceDocumentPolicy (hermes-conduit #4046), for desktop issue 1043.
 describe('which artifact files can be edited', () => {
@@ -64,5 +64,12 @@ describe('a save that failed', () => {
     expect(saveOutcome('new', 'old', 'old')).toBe('lost')
     expect(saveOutcome('new', 'old', 'someone else’s')).toBe('unknown')
     expect(saveOutcome('new', 'old', undefined)).toBe('unknown')
+    // The words the host may still have: this save's when it can't be told, an earlier one's after a refusal, and that
+    // one's too while putting the original back can't be told either.
+    expect(unsettledAfter('unknown', 'new', 'old', undefined)).toBe('new')
+    expect(unsettledAfter('refused', 'newer', 'old', 'new')).toBe('new')
+    expect(unsettledAfter('unknown', 'old', 'old', 'new')).toBe('new')
+    expect(unsettledAfter('lost', 'newer', 'old', 'new')).toBeUndefined()
+    expect(unsettledAfter('landed', 'newer', 'old', 'new')).toBeUndefined()
   })
 })

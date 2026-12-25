@@ -10,7 +10,9 @@
  */
 export function outsideCode(text: string, change: (prose: string) => string): string {
   const code: string[] = []
-  const hold = (inside: string) => `\uE000${code.push(inside) - 1}\uE001`
+  const putBack = (held: string) => held.replace(/\uE000(\d+)\uE001/g, (_all, index: string) => code[Number(index)]!)
+  // Code held inside other code comes back as written with it (hermes-conduit#5350).
+  const hold = (inside: string) => `\uE000${code.push(putBack(inside)) - 1}\uE001`
   const prose = text
     .replace(/[\uE000\uE001]/g, '')
     // Closed by a fence at least as long (hermes-conduit#5350); a block the preview cut short runs to the end.
@@ -18,7 +20,7 @@ export function outsideCode(text: string, change: (prose: string) => string): st
     // Closed by as many backticks as opened it, so fewer inside are its text.
     .replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, (_all, _ticks, inside: string) => hold(inside))
     .replace(/`/g, '')
-  return change(prose).replace(/\uE000(\d+)\uE001/g, (_all, index: string) => code[Number(index)]!)
+  return putBack(change(prose))
 }
 
 const TABLE_DASHES = /\|(?: ?(?::-+:?|-+:|-{2,}) ?\|)+/g

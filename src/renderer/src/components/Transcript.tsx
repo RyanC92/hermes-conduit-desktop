@@ -25,7 +25,7 @@ import { WorkLinkCard, WorkLinks } from './WorkLinkCard'
 import { linkNamedRefs, linkSessionRefs, splitWorkLinks, workLinkTarget } from '../state/workLinks'
 import { FileLinks, Markdown, StreamingMarkdown } from './Markdown'
 import { useCronReportsOpenInFull } from '../state/cronReports'
-import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, gatewaySource, pictureFrom, useGatewaySources, usePicture, useSeen } from './Picture'
+import { GatewayPicture, PictureGallery, PictureImage, PictureMosaic, PictureProfile, chatSource, gatewaySource, pictureFrom, useGatewaySources, usePicture, useSeen } from './Picture'
 import { chatPictures } from '../state/chatPictures'
 import { isWebPicture, lookFailed } from '../state/lookedAt'
 import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia'
@@ -617,8 +617,9 @@ export function FileCard({ path, label, link }: { path: string; label?: string; 
  * opens it in the viewer, as the phone's chip opens it in Quick Look: from
  * the bytes still here for one this window just sent, otherwise read from the
  * host, with Download. A folder, a picture that wouldn't load and a bare name
- * with nothing to read stay a name. One Hermes named from the chat's folder is
- * found on the host first, or its read would fail (hermes-conduit 5111).
+ * with no chat folder to find it in stay a name. One Hermes named from the
+ * chat's folder is found on the host first, or its read would fail
+ * (hermes-conduit 5111), one in that folder itself by its bare name too (5366).
  */
 export function FileChip({ attachment: a }: { attachment: Attachment }) {
   const profile = useContext(PictureProfile)
@@ -636,7 +637,7 @@ export function FileChip({ attachment: a }: { attachment: Attachment }) {
       <span>{name}</span>
     </>
   )
-  if (a.kind !== 'file' || !(a.staged || namesHostFile(a.value))) {
+  if (a.kind !== 'file' || !(a.staged || namesHostFile(a.value) || (links && a.value.trim()))) {
     return (
       <span className="chip" title={a.value}>
         {label}
@@ -674,12 +675,20 @@ export function FileChip({ attachment: a }: { attachment: Attachment }) {
   )
 }
 
+/** A sent picture on the host, its name while it loads or if it won't. */
+function SentPicture({ attachment: a }: { attachment: Attachment }) {
+  const source = chatSource(a.value, baseName(a.value), useContext(PictureProfile), useContext(FileLinks))
+  const src = usePicture(source)
+  return src ? <PictureImage src={src} name={source.name} source={source} /> : <FileChip attachment={a} />
+}
+
 /**
  * A message's attachments: its pictures first, two or more as one mosaic
  * (desktop#1161), then its files and links as chips.
  */
-function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
+export function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
   const profile = useContext(PictureProfile)
+  const links = useContext(FileLinks)
   const pictures = attachments.filter(a => a.kind === 'image')
   const rest = attachments.filter(a => a.kind !== 'image')
   const mosaic = pictures.length > 1
@@ -689,7 +698,7 @@ function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
         <PictureMosaic
           className="sent-mosaic"
           pictures={pictures.map(a =>
-            a.preview ? pictureFrom(a.preview, baseName(a.value)) : gatewaySource(a.value, baseName(a.value), profile)
+            a.preview ? pictureFrom(a.preview, baseName(a.value)) : chatSource(a.value, baseName(a.value), profile, links)
           )}
         />
       ) : (
@@ -697,7 +706,7 @@ function AttachmentChips({ attachments }: { attachments: Attachment[] }) {
           a.preview ? (
             <PictureImage key={i} src={a.preview} name={baseName(a.value)} />
           ) : (
-            <GatewayPicture key={i} path={a.value} name={baseName(a.value)} fallback={<FileChip attachment={a} />} />
+            <SentPicture key={i} attachment={a} />
           )
         )
       )}
@@ -1941,11 +1950,12 @@ export function Transcript({
   const items = useMemo(() => withCurrentLiveCards(state.items), [state.items])
   const placement = useMemo(() => placeBoards(items), [items])
   // Every picture in the chat, oldest first, read when one is clicked: the viewer pages them all (desktop#1161).
+  const fileLinks = useContext(FileLinks)
   const pictureItems = useRef(state.items)
   pictureItems.current = state.items
   const pictureGallery = useCallback(
-    () => chatPictures(pictureItems.current).map(p => (p.kind === 'here' ? pictureFrom(p.src, p.name) : gatewaySource(p.path, p.name, profile))),
-    [profile]
+    () => chatPictures(pictureItems.current).map(p => (p.kind === 'here' ? pictureFrom(p.src, p.name) : chatSource(p.path, p.name, profile, fileLinks))),
+    [profile, fileLinks]
   )
   const shown = useMemo(
     () =>

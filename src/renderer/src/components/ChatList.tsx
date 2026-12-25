@@ -829,7 +829,7 @@ export function ChatList({
   const content = useContentSearch(knownId ? '' : query, searchTargets, searchHttp)
   // The workstreams found by name: the bots' this list shows chats of. A filter is about chats, and lists none.
   const [everyWork, setEveryWork] = useState(false)
-  useEffect(() => setEveryWork(false), [query, profile, otherProfile?.host, otherProfile?.name])
+  useEffect(() => setEveryWork(false), [query, profile, otherProfile?.host, otherProfile?.name, active.length > 0])
   const workFound = useMemo(() => {
     if (!work || exact || active.length || !query.trim()) return []
     const bots = work.bots.filter(bot =>

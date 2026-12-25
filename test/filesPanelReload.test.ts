@@ -487,6 +487,45 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     act(() => root.unmount())
   })
 
+  it('closing a tab asks only when words would go, as Cancel does', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    const closeShown = () => click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    expect(tabs()).toHaveLength(2)
+    askAnswer = false
+    await click(button('Edit'))
+    await type('half a thought')
+    await closeShown()
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    await type('version 1')
+    await closeShown()
+    expect(asked).toHaveLength(1)
+    expect(tabs()).toHaveLength(0)
+    act(() => root.unmount())
+  })
+
+  it('closing a tab still asks while a save runs', async () => {
+    const { host, root, row, button, tabs, click, type } = await mountFolder()
+    await click(row('notes.md'))
+    await click(host.querySelector('[data-back]'))
+    await click(row('notes.txt'))
+    await click(button('Edit'))
+    await type('edited')
+    holdSaves = true
+    await click(button('Save'))
+    await type('version 1')
+    askAnswer = false
+    await click(host.querySelector('.ws-tab.on .ws-tab-close'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(tabs()).toHaveLength(2)
+    holdSaves = false
+    act(() => heldSave!())
+    await settle()
+    act(() => root.unmount())
+  })
+
   /** Saves `edited`, undoes it while the save runs, and has the host answer 504 after writing it. */
   const undoTimedOutSave = async () => {
     const folder = await mountFolder()
@@ -513,6 +552,22 @@ describe('a Folder save that lands after its tab or draft changed', () => {
     expect(editor(host)).toBe('version 1')
     await click(button('Save'))
     expect(saves.at(-1)).toMatchObject({ content: 'version 1' })
+    act(() => root.unmount())
+  })
+
+  it('keeps an undo unsaved when saving it timed out too', async () => {
+    const { host, root, button, click, answer } = await undoTimedOutSave()
+    readFails = true
+    await answer()
+    // Putting the original back over words the host may have: nobody can say whether that landed either.
+    landsAnyway = false
+    saveCode = 504
+    await click(button('Save'))
+    readFails = false
+    askAnswer = false
+    await click(button('Cancel'))
+    expect(asked).toEqual(['Discard unsaved changes?'])
+    expect(editor(host)).toBe('version 1')
     act(() => root.unmount())
   })
 

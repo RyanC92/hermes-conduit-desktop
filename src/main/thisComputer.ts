@@ -20,7 +20,7 @@
  * command approvals still judge each command before it's sent.
  */
 import { BrowserWindow, nativeTheme, screen } from 'electron'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import os from 'node:os'
 import { t } from '../shared/i18n'
 import type { ThisComputerSettings, ThisComputerState } from '../shared/ipc'
@@ -126,6 +126,7 @@ export type PhoneStatus = AskAnswer | 'waiting' | 'closed' | 'gone'
 
 /** What the phone's copy shows: the bot, the chat and the action, as the window here does. */
 export interface PhoneAskBody {
+  /** The copy's own, as the plugin knows it too: Hermes numbers its requests from one again after a restart. */
   request: string
   bot: string
   session: string
@@ -140,7 +141,10 @@ export interface PhoneAskBody {
  * (Eric 2026-12-24). Every call may throw: a dashboard that's down, or a plugin without the routes.
  */
 export interface PhoneAsks {
-  /** Its id, or '' when no phone answers these there (an older plugin or phone, none connected lately). */
+  /**
+   * Its id, or '' when no phone answers these there (an older plugin or phone, none connected lately). Throws when
+   * the plugin may have kept it all the same: the copy then goes by its `request` (issue 2522).
+   */
   keep: (host: string, profile: string, ask: PhoneAskBody) => Promise<string>
   read: (host: string, profile: string, id: string) => Promise<PhoneStatus>
   /** This computer's answer: the one that stands comes back (the phone may have answered first). */
@@ -179,8 +183,15 @@ export function pluginPhoneAsks(
   return {
     keep: async (host, profile, ask) => {
       const me = computer()
-      const kept = (await http(host, 'POST', phonePath('/asks', profile), { computer: me.id, name: me.name, ...ask })) as { id?: unknown }
-      return str(kept?.id)
+      try {
+        const kept = (await http(host, 'POST', phonePath('/asks', profile), { computer: me.id, name: me.name, ...ask })) as { id?: unknown }
+        return str(kept?.id)
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code
+        // Refused, so nothing was kept; anything else can come after it was.
+        if (typeof code === 'number' && code >= 400 && code < 500 && code !== 408) return ''
+        throw error
+      }
     },
     read: async (host, profile, id) => {
       try {
@@ -223,6 +234,9 @@ const answered = (status: PhoneStatus): status is AskAnswer => status === 'once'
  * socket and its HTTP routes): it is tried with the poll's backoff until the copy would have run out
  * (`ASK_TIMEOUT_MS` after the plugin kept it), so a longer outage doesn't leave the old ask on the phone
  * beside the new one Hermes asks once the dashboard is back (issue 2522).
+ *
+ * A copy whose id never came (the plugin kept it and its reply was lost) goes by the `request` it was sent with,
+ * which the plugin takes in the id's place. A plugin that didn't keep it, or an older one, says it's gone.
  */
 export async function askHereAndOnPhone(
   local: (signal: AbortSignal) => Promise<AskAnswer>,
@@ -256,14 +270,14 @@ export async function askHereAndOnPhone(
     }
     attempt(0)
   }
-  const keeping = phone.keep(host, profile, body).then(
-    id => {
+  const keeping = phone
+    .keep(host, profile, body)
+    .catch(() => body.request)
+    .then(id => {
       kept = id
       keptAt = now()
       return id
-    },
-    () => ''
-  )
+    })
   const fromPhone = (async (): Promise<AskAnswer> => {
     const id = await keeping
     if (!id) return never()
@@ -443,7 +457,7 @@ export class DeviceAuthority {
     this.deps.changed()
     const shown: DeviceAsk = { bot: botName(who.profile) || who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }
     const copy: PhoneAskBody = {
-      request: requestId,
+      request: randomUUID(),
       bot: shown.bot,
       session: sessionId,
       call: str(params.tool_call_id),

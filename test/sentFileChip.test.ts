@@ -119,6 +119,72 @@ describe('a sent message’s file named from the chat’s folder (hermes-conduit
   })
 })
 
+describe('a sent picture, or a bare name, from the chat’s folder (hermes-conduit 5366)', () => {
+  const PICTURE = 'data:image/png;base64,iVBORw0KGgo='
+  /** Draws a sent message's attachments in a chat whose plugin finds `found`, and answers what was read from the host. */
+  async function sent(cwd: string | null, attachments: { kind: string; value: string }[], found: Record<string, string> = {}) {
+    calls.length = 0
+    const { gateway } = await import('../src/renderer/src/gateway')
+    const reads: (string | null)[] = []
+    const http = vi.spyOn(gateway, 'http').mockImplementation((async (_method: string, path: string) => {
+      const query = new URLSearchParams(path.split('?')[1])
+      if (path.startsWith('/api/plugins/conduit_push/capabilities') || path.includes('/status')) return { installed: true, capabilities: ['workspace-resolve-folders'] }
+      if (path.includes('/workspace/resolve')) return { path: found[query.get('path') ?? ''] ?? null, isDirectory: false }
+      if (path.includes('/api/fs/read-')) reads.push(query.get('path'))
+      if (path.includes('/api/fs/read-data-url') && !Object.values(found).includes(query.get('path') ?? '')) throw Object.assign(new Error('no such file'), { code: 404 })
+      return { text: 'stored', dataUrl: PICTURE }
+    }) as never)
+    const components = '../src/renderer/src/components'
+    const { AttachmentChips } = (await import(/* @vite-ignore */ `${components}/Transcript`)) as { AttachmentChips: never }
+    const { FileLinks } = (await import(/* @vite-ignore */ `${components}/Markdown`)) as { FileLinks: { Provider: never } }
+    const { useLinkOpener } = await import('../src/renderer/src/state/linkOpener')
+    const Chat = () => {
+      const links = useLinkOpener({ cwd, dashboard: 'h', profile: 'default', sessionIds: ['s1'], reveal: () => undefined, notice: () => undefined })
+      return createElement(FileLinks.Provider, { value: links }, createElement(AttachmentChips, { attachments } as never))
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    act(() => root.render(createElement(Chat)))
+    for (let i = 0; i < 4; i++) await settle()
+    return { host, reads, done: () => (act(() => root.unmount()), http.mockRestore()) }
+  }
+
+  it('draws the picture where the plugin finds it, one alone or several as a mosaic', async () => {
+    const one = '.hermes/attachments/still.png'
+    const alone = await sent('/srv/one', [{ kind: 'image', value: one }], { [one]: `/srv/one/${one}` })
+    expect(alone.reads).toEqual([`/srv/one/${one}`])
+    expect(alone.host.querySelector('img')?.getAttribute('src')).toBe(PICTURE)
+    alone.done()
+    const two = await sent('/srv/two', [{ kind: 'image', value: one }, { kind: 'image', value: 'plan.png' }], { [one]: `/srv/two/${one}`, 'plan.png': '/srv/two/plan.png' })
+    // The same name in another chat's folder is another picture: it's read there.
+    expect(two.reads).toEqual([`/srv/two/${one}`, '/srv/two/plan.png'])
+    expect(two.host.querySelectorAll('.sent-mosaic img')).toHaveLength(2)
+    two.done()
+  })
+
+  it('keeps its name for one the host doesn’t have', async () => {
+    const gone = await sent('/srv/gone', [{ kind: 'image', value: 'gone.png' }])
+    expect(gone.host.querySelector('img')).toBeNull()
+    expect(gone.host.querySelector('span.chip')?.textContent).toBe('gone.png')
+    gone.done()
+  })
+
+  it('reads a full path as it is', async () => {
+    const full = await sent('/srv/full', [{ kind: 'image', value: '/tmp/still.png' }], { full: '/tmp/still.png' })
+    expect(full.reads).toEqual(['/tmp/still.png'])
+    full.done()
+  })
+
+  it('opens a file by its bare name from the chat’s folder', async () => {
+    const bare = await sent('/srv/bare', [{ kind: 'file', value: 'notes.txt' }], { 'notes.txt': '/srv/bare/docs/notes.txt' })
+    act(() => bare.host.querySelector<HTMLButtonElement>('button.chip')!.click())
+    for (let i = 0; i < 3; i++) await settle()
+    expect(bare.reads).toEqual(['/srv/bare/docs/notes.txt'])
+    bare.done()
+  })
+})
+
 describe('a room message’s file is read from where it is kept', () => {
   it('reads a stored file through the plugin only when it reads any type, else Hermes’ attachment, else nothing', async () => {
     const { roomFileReader } = await import('../src/renderer/src/state/roomPictures')

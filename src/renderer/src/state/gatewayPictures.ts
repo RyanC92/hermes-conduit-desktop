@@ -16,6 +16,8 @@ const MAX_DATA_URL = Math.ceil((16 * 1024 * 1024) / 3) * 4 + 64
 const kept = new PictureCache()
 const reading = new Map<string, Promise<string | null>>()
 let keptHost = ''
+/** Where the pictures named from a chat's folder were found (readSentPicture). */
+const located = new Map<string, string>()
 
 /** The dashboard this window shows: another one's pictures (a room's too), or their absence, never draw here. */
 export function setPictureHost(host: string): void {
@@ -23,6 +25,7 @@ export function setPictureHost(host: string): void {
   keptHost = host
   kept.clear()
   reading.clear()
+  located.clear()
   forgetRoomPictures()
 }
 
@@ -115,4 +118,28 @@ export function readGatewayPicture(path: string, profile?: string, dashboard?: s
     reading.set(key, read)
   }
   return read
+}
+
+/** How a sent picture named from its chat's folder is found: the folder, and the lookup there (linkOpener's locate). */
+export interface PicturePlace {
+  folder: string
+  locate: (path: string) => Promise<string>
+}
+
+const locatedKey = (path: string, place: PicturePlace, profile?: string) => `${profile ?? ''}\0${place.folder}\0${path}`
+
+/** keptPicture for one readSentPicture found; undefined until it has. */
+export function keptSentPicture(path: string, place: PicturePlace, profile?: string): string | null | undefined {
+  const at = located.get(locatedKey(path, place, profile))
+  return at === undefined ? undefined : keptPicture(at, profile)
+}
+
+/** A sent picture named from its chat's folder: found on the host first, or its read would fail (hermes-conduit 5366). */
+export async function readSentPicture(path: string, place: PicturePlace, profile?: string): Promise<string | null> {
+  const host = keptHost
+  const at = await place.locate(path).catch(() => null)
+  // Found on the dashboard this window showed then: another one's file there is not this picture.
+  if (at === null || host !== keptHost) return null
+  located.set(locatedKey(path, place, profile), at)
+  return readGatewayPicture(at, profile)
 }

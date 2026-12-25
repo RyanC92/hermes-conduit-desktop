@@ -911,6 +911,49 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     expect(reads).toBe(0)
   })
 
+  it('knows a copy whose id never came by its request: the phone’s answer counts, and the window’s takes it back (issue 2522)', async () => {
+    const lost = { ...where, body: { ...where.body, request: 'the-copys-request' } }
+    const ids: string[] = []
+    const side = (reads: string[], calls: Calls) => ({
+      ...phone(reads, calls),
+      // The plugin kept it, but its reply never got back.
+      keep: async () => (calls.kept++, Promise.reject(new Error('socket hang up'))),
+      read: async (_h: string, _p: string, id: string) => (ids.push(id), reads.length > 1 ? reads.shift()! : reads[0]) as never,
+      settle: async (_h: string, _p: string, id: string, answer: AskAnswer) => (ids.push(id), calls.settled.push(answer), answer),
+      withdraw: async (_h: string, _p: string, id: string) => (ids.push(id), void calls.withdrawn++)
+    })
+    const tapped: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const onPhone = pending()
+    expect(await askHereAndOnPhone(onPhone.local, side(['waiting', 'once'], tapped), lost, new AbortController().signal, instant)).toBe('once')
+    expect(onPhone.closed()).toBe(true)
+
+    const answeredHere: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const here = pending()
+    const asked = askHereAndOnPhone(here.local, side(['waiting'], answeredHere), lost, new AbortController().signal, () => new Promise<void>(() => undefined))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    here.answer('chat')
+    expect(await asked).toBe('chat')
+    expect(answeredHere.settled).toEqual(['chat'])
+
+    const stopped: Calls = { kept: 0, settled: [], withdrawn: 0 }
+    const stop = new AbortController()
+    const withdrawn = askHereAndOnPhone(pending().local, side(['waiting'], stopped), lost, stop.signal, () => new Promise<void>(() => undefined))
+    stop.abort()
+    expect(await withdrawn).toBe('deny')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(stopped.withdrawn).toBe(1)
+    expect([...new Set(ids)]).toEqual(['the-copys-request'])
+  })
+
+  it('reads a refusal to keep the copy as no copy, and a lost reply as one that may be there', async () => {
+    const asks = (code?: number) =>
+      pluginPhoneAsks(async () => {
+        throw Object.assign(new Error('no'), code === undefined ? {} : { code })
+      }, () => ({ id: 'pc-1', name: 'Asuka' }))
+    for (const code of [400, 404, 429]) expect(await asks(code).keep(HOST, 'atlas', where.body)).toBe('')
+    for (const code of [408, 502, undefined]) await expect(asks(code).keep(HOST, 'atlas', where.body)).rejects.toThrow('no')
+  })
+
   it('mints the grant the phone chose, with the chat and tool call on its copy', async () => {
     const h = harness(on('atlas'))
     const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
@@ -925,7 +968,13 @@ describe('Run on this computer: the ask on the phone too (Eric 2026-12-24, the p
     }
     const answer = await h.authority.authorize(HOST, 'hermes', 'r1', { ...(authorize('atlas') as object), tool_call_id: 'call-9' } as never)
     expect(answer.ok && 'grant' in answer.result && answer.result.scope).toBe('once')
-    expect(kept).toEqual([{ request: 'r1', bot: 'atlas', session: 's1', call: 'call-9', summary: 'Run a command: ls', detail: 'ls' }])
+    expect(kept).toEqual([{ request: expect.any(String), bot: 'atlas', session: 's1', call: 'call-9', summary: 'Run a command: ls', detail: 'ls' }])
+    // Hermes numbers its requests from one again after a restart: each copy has a request of its own, so taking an old
+    // one back by it never takes a new one (issue 2522).
+    await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas', 's2'))
+    const requests = kept.map(body => (body as { request: string }).request)
+    expect(new Set(requests).size).toBe(2)
+    for (const request of requests) expect(request).toMatch(/^[A-Za-z0-9_-]{8,64}$/)
   })
 
   it('takes the old ask back once the dashboard is back after a longer outage, leaving the new ask and another chat’s alone', async () => {

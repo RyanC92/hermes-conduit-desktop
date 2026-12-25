@@ -97,6 +97,13 @@ export function saveRefused(error: unknown): boolean {
 export const saveOutcome = (sent: string, before: string | undefined, now: string | undefined): 'landed' | 'lost' | 'unknown' =>
   now === undefined ? 'unknown' : now === sent ? 'landed' : now === before ? 'lost' : 'unknown'
 
+/**
+ * The words the host may have once a save failed, `earlier` being those of a save before it: its own when it can't be
+ * told, unless it put the original back, which leaves the earlier ones in doubt. A refusal says nothing of them.
+ */
+export const unsettledAfter = (outcome: 'landed' | 'lost' | 'unknown' | 'refused', sent: string, before: string | undefined, earlier: string | undefined): string | undefined =>
+  outcome === 'refused' || (outcome === 'unknown' && sent === before) ? earlier : outcome === 'unknown' ? sent : undefined
+
 /** The file read again after such a save: its folder's date first, so it's never newer than the text. Null when either can't be read. */
 export async function readBack(http: (method: 'GET', path: string, body: undefined, timeoutMs: number) => Promise<unknown>, root: string, path: string, profile?: string): Promise<{ text: string; version: number } | null> {
   try {

@@ -28,7 +28,7 @@ import {
 import { STATUS_PATH, askAgainMs, askPluginStatus, pluginStatus, serves } from '../state/plugin'
 import { dayLabel } from '../state/groups'
 import { changePath, dataUrlPath, listPath as workspaceListPath, parseListing, parsePreview, readTextPath, sizeText } from '../state/workspace'
-import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused } from '../state/artifactEditing'
+import { WORKSPACE_FILES_CAPABILITY, canEditArtifact, editRoot, editVersion, hasUnsavedWords, isConfiguration, isEnvironmentFile, readBack, saveOutcome, saveRefused, unsettledAfter } from '../state/artifactEditing'
 import { usePageDialogs } from '../state/dialogs'
 import { Markdown } from './Markdown'
 import { DocumentEditor } from './DocumentEditor'
@@ -920,9 +920,8 @@ export function ArtifactsPanel({ profile, sessionIds, refreshKey, folder, onShow
       const now = refused ? null : await readBack(gateway.http, root, path, itsProfile)
       const outcome = refused ? 'refused' : saveOutcome(draft, shown.text, now?.text)
       if (outcome === 'landed') return landed(now?.version)
-      // A refusal says nothing of an earlier save that may have landed.
       setViewer(current =>
-        mine(current) ? { ...current!, saving: undefined, unsettled: outcome === 'refused' ? current!.unsettled : outcome === 'unknown' ? draft : undefined } : current
+        mine(current) ? { ...current!, saving: undefined, unsettled: unsettledAfter(outcome, draft, shown.text, current!.unsettled) } : current
       )
       const text = e instanceof Error ? e.message : String(e)
       if ((e as { code?: unknown }).code === 409 && (await dialogs.ask(`${text}\n\n${t('Replace it with your changes?')}`))) {

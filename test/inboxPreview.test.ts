@@ -34,7 +34,10 @@ describe("a scheduled job's preview (hermes-conduit issue 5309)", () => {
     ["```python print('`'); x = 2**3 + 4**5 ``` **Done**", "print('`'); x = 2**3 + 4**5 Done"],
     ['Run ``echo `2**3` 4**5`` **now**', 'Run echo `2**3` 4**5 now'],
     ['| A | |---| | `cat a | grep b` |', 'A · cat a | grep b'],
-    ['~~~text x ~~~~ **Done**', 'x Done']
+    ['~~~text x ~~~~ **Done**', 'x Done'],
+    // Code held inside other code comes back as written, and a fence no other one closes runs to the end.
+    ['Run `foo ``` 2**3 ``` 4**5` **now**', 'Run foo 2**3 4**5 now'],
+    ['~~~~text x ~~~ y', 'x ~~~ y']
   ])('draws %j as plain text', (raw, plain) => {
     expect(inboxPreview(raw)).toBe(plain)
   })
