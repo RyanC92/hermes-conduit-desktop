@@ -11,13 +11,12 @@ import type { GuestAccess, GuestAccessStore } from './guestAccess'
 import { GuestMailboxError, MAX_WAIT_S, type Delivered, type GuestMailboxing } from './guestMailbox'
 import { botsOf, openFromOwner, randomId, sealToOwner } from './guestJoin'
 import { isUsableBot, type GuestBot } from './guestInvite'
-import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
+import { CHUNK_BYTES, FILE_WINDOW, cardsRow, featuresOf, fileRows, fitsMessage, isOfferId, type GuestCardsRow, type GuestFileRow, type GuestUploadRef, type GuestVoiceRef } from '../shared/guestFiles'
 import type { GuestTurnMeta } from '../shared/guestTypes'
 
 export const REQUEST_WAIT_S = 15
 export const LEAVE_WAIT_S = 5
 export const SYNC_EVERY_S = 20
-export const MAX_TEXT = 32_000
 
 /** A refusal from the owner's lane, with its code (`not_yours`, `busy`, `cap_reached`, …), or one of this computer's own: `unreachable`, `revoked`, `slash_refused`, `too_large`. */
 export class GuestRequestError extends Error {
@@ -367,7 +366,7 @@ export class GuestSession {
       files = retried.files ?? []
       voice = retried.voice ?? null
     }
-    if ((!text && !files.length && !voice) || [...text].length > MAX_TEXT) throw new GuestRequestError('too_large')
+    if ((!text && !files.length && !voice) || !fitsMessage(text)) throw new GuestRequestError('too_large')
     const turn = 't' + randomId(21)
     this.access.openTurns.push({ turn, chat, bot: bot ?? '', text, lastContiguous: -1, sentAt: this.now(), retryOf, files, voice, ...(classic ? { classic } : {}) })
     this.transcripts.set(turn, new GuestTranscript(turn))

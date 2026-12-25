@@ -9,8 +9,9 @@ import { t } from '@shared/i18n'
 import type { GuestPrompt } from '@shared/guestTranscript'
 import { isClosed } from '@shared/guestTranscript'
 import type { GuestBotRow, GuestMessageRow, GuestOwner, GuestPageRows, GuestSendProgress, GuestStagedRow, GuestTurnRow } from '@shared/guestTypes'
-import { MAX_FILES_PER_SEND, MAX_FILE_BYTES } from '@shared/guestFiles'
-import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { MAX_FILES_PER_SEND, MAX_FILE_BYTES, fitsMessage } from '@shared/guestFiles'
+import { authorName, chatTurns, guestFileSize, offersAlways, ownUserTexts, ownerLabel, pasteLeftOutMessage, refusedTurn, replyView, requestErrorMessage, retryToolLines, SHARED_REFRESH_MS, stageErrorMessage, tooManyFilesMessage } from '../../state/guestCopy'
+import { LONG_PASTE_CHARACTERS, displayName, pastedTextName } from '../../state/attachments'
 import { blobToBase64, durationLabel, voiceFileName } from '../../state/voice'
 import { useRecorder, type Recording } from '../../state/useRecorder'
 import { GuestClassicBar } from './GuestClassicBar'
@@ -88,6 +89,8 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
   /** Unique per chat mount and window: ids from another mount or window never collide in main's send map. */
   const sendPrefix = useRef(`${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Counts what was left out, so the same notice given again is brought into view again. */
+  const [leftOut, setLeftOut] = useState(0)
   const [draft, setDraft] = useState('')
   /** The files of a send still being stored with the owner: its progress, and a Cancel. */
   const [progress, setProgress] = useState<GuestSendProgress | null>(null)
@@ -347,28 +350,60 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
     }
   }
 
-  /** Keeps files picked, pasted or dropped for the next send. */
-  async function addFiles(list: readonly File[]) {
-    if (!canAttach || !list.length) return
+  function leaveOut(why: string) {
+    setNotice(why)
+    setLeftOut((n) => n + 1)
+  }
+
+  /** Keeps files picked, pasted or dropped for the next send. True when every one was kept. */
+  async function addFiles(list: readonly File[]): Promise<boolean> {
+    if (!canAttach || !list.length) return false
     setNotice(null)
+    let all = true
     if (staged.length + sendingFiles + pending + (stagedVoice ? 1 : 0) + list.length > MAX_FILES_PER_SEND) {
-      setNotice(tooManyFilesMessage())
-      return
+      leaveOut(tooManyFilesMessage())
+      return false
     }
     for (const file of list) {
       if (file.size > MAX_FILE_BYTES) {
-        setNotice(stageErrorMessage('too_large', bot.name, owner.ownerName))
+        leaveOut(stageErrorMessage('too_large', bot.name, owner.ownerName))
+        all = false
         continue
       }
       setPending((n) => n + 1)
       try {
         const kept = await api.stage(inbox, file.name || 'file', file.type || 'application/octet-stream', await blobToBase64(file))
         if (kept.ok) setStaged((rows) => [...rows, kept.value])
-        else setNotice(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+        else {
+          leaveOut(stageErrorMessage(kept.code, bot.name, owner.ownerName))
+          all = false
+        }
       } finally {
         setPending((n) => n - 1)
       }
     }
+    return all
+  }
+
+  /**
+   * Text that would make a message too long to send never goes in the box: it goes as a text file,
+   * as a picked one would, or is left out and the notice says why. Short text always goes in.
+   * True when it was taken here; Send waits while the file is being kept. A drop goes in at the
+   * pointer and replaces nothing, so it passes no selection.
+   */
+  function takesLongText(added: string, from: number, to: number): boolean {
+    if (added.length <= LONG_PASTE_CHARACTERS || fitsMessage(draft.slice(0, from) + added + draft.slice(to))) return false
+    if (!canAttach) {
+      leaveOut(pasteLeftOutMessage())
+      return true
+    }
+    const before = draft
+    void addFiles([new File([added], pastedTextName(), { type: 'text/plain' })]).then((kept) => {
+      // A paste replaces what was selected, once it's kept and unless the words changed meanwhile.
+      if (!kept || from === to) return
+      setDraft((now) => (now === before ? before.slice(0, from) + before.slice(to) : now))
+    })
+    return true
   }
 
   function unstage(file: GuestStagedRow) {
@@ -378,9 +413,21 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = [...event.clipboardData.files]
-    if (!canAttach || !files.length) return
-    event.preventDefault()
-    void addFiles(files)
+    if (canAttach && files.length) {
+      event.preventDefault()
+      void addFiles(files)
+      return
+    }
+    const box = event.currentTarget
+    if (takesLongText(event.clipboardData.getData('text/plain'), box.selectionStart, box.selectionEnd)) event.preventDefault()
+  }
+
+  /** The box's own words dragged within it, which add nothing. */
+  const ownDrag = useRef(false)
+
+  function onTextDrop(event: DragEvent<HTMLTextAreaElement>) {
+    if (ownDrag.current || event.dataTransfer.files.length) return
+    if (takesLongText(event.dataTransfer.getData('text/plain'), 0, 0)) event.preventDefault()
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -453,6 +500,10 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
 
   const bottom = useRef<HTMLDivElement>(null)
   useEffect(() => bottom.current?.scrollIntoView?.({ block: 'end' }), [messages.length, rows])
+  // Why something didn't go, or a paste was left out, is under the last message: brought into view.
+  useEffect(() => {
+    if (notice) bottom.current?.scrollIntoView?.({ block: 'end' })
+  }, [notice, leftOut])
 
   function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -488,9 +539,9 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
           {staged.map((file) => (
             <span key={file.upload} className="guest-staged-file">
               <Icon name={file.kind === 'image' ? 'image' : file.kind === 'audio' ? 'audio' : file.kind === 'video' ? 'video' : 'file'} />
-              <span className="guest-file-name">{file.name}</span>
+              <span className="guest-file-name">{displayName(file.name)}</span>
               <span className="hint">{guestFileSize(file.size)}</span>
-              <button type="button" className="icon-button" onClick={() => unstage(file)} aria-label={t('Remove {name}', { name: file.name })} title={t('Remove')}><Icon name="close" /></button>
+              <button type="button" className="icon-button" onClick={() => unstage(file)} aria-label={t('Remove {name}', { name: displayName(file.name) })} title={t('Remove')}><Icon name="close" /></button>
             </span>
           ))}
           {stagedVoice ? (
@@ -506,7 +557,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
       ) : null}
       {progress ? (
         <div className="guest-sending" role="status">
-          <span className="hint">{t('Sending {name}… {percent}%', { name: progress.name, percent: Math.min(100, Math.round((progress.done / progress.total) * 100)) })}</span>
+          <span className="hint">{t('Sending {name}… {percent}%', { name: displayName(progress.name), percent: Math.min(100, Math.round((progress.done / progress.total) * 100)) })}</span>
           <button type="button" className="link-button" onClick={() => void api.cancelSend?.(inbox, progress.sendId)}>{t('Cancel')}</button>
         </div>
       ) : null}
@@ -533,6 +584,7 @@ export function GuestChat({ owner, bot, chat: openedChat, shared, onChat, onClos
           </>
         ) : null}
         <textarea rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
+          onDrop={onTextDrop} onDragStart={() => { ownDrag.current = true }} onDragEnd={() => { ownDrag.current = false }}
           placeholder={t('Message {bot}', { bot: bot.name })} aria-label={t('Message {bot}', { bot: bot.name })} />
         {canAttach && (!running || recorder.recording) ? (
           <button type="button" className={`icon-button${recorder.recording ? ' recording' : ''}`} onClick={() => void toggleRecording()}
@@ -588,7 +640,7 @@ export function GuestTurn({ row, bot, owner, now, retried, onRetry, onCheckAgain
           <div className="guest-author">{t('You')}</div>
           {row.text ? <Markdown text={row.text} sent /> : null}
           {row.files?.length || row.voice ? (
-            <p className="hint">{[...(row.files ?? []).map((f) => f.name), ...(row.voice ? [t('Voice message')] : [])].join(' · ')}</p>
+            <p className="hint">{[...(row.files ?? []).map((f) => displayName(f.name)), ...(row.voice ? [t('Voice message')] : [])].join(' · ')}</p>
           ) : null}
         </div>
       )}

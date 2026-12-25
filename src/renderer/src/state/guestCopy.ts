@@ -91,6 +91,10 @@ export const stageErrorMessage = (code: string, bot: string, owner: string | nul
 /** At most this many files go with one message (guest_protocol.MAX_FILES_PER_SEND). */
 export const tooManyFilesMessage = () => t('You can send up to 10 files at a time.')
 
+/** A paste or drop too long for a message, where this owner takes no files. */
+export const pasteLeftOutMessage = () =>
+  t("This text is too long for the message box and can't be attached as a file right now, so it wasn't added.")
+
 /** Settings > Notifications' caption for one owner's bots. */
 export const notifyCaption = (bots: readonly string[]) =>
   t('Get a notification for replies and questions from {bots}.', { bots: new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(bots) })
