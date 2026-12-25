@@ -229,7 +229,13 @@ function FileView({ file, name, onClose, profile }: FileViewerProps & { profile?
         content,
         ...(replace || version === undefined ? {} : { expected_mtime: version / 1000 })
       })) as { entry?: { mtime?: unknown } } | null
-      const dated = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
+      // A save answered without a date: list the folder again, else keep the old one, so the next save doesn't ask falsely.
+      let dated = typeof answer?.entry?.mtime === 'number' ? answer.entry.mtime * 1000 : undefined
+      if (dated === undefined)
+        dated = await gateway
+          .http('GET', listPath(root, root, profile))
+          .then(raw => editVersion(path, parseListing(raw)))
+          .catch(() => undefined)
       setVersion(dated ?? version)
       setShown({ text: content })
       // Text typed while the save ran stays as changes on the saved file, as the Folder keeps it.

@@ -13,7 +13,10 @@ const state = vi.hoisted(() => ({
   hold: false,
   release: null as null | (() => void),
   asked: [] as string[],
-  answer: true
+  answer: true,
+  hostMtime: 1,
+  saveWithoutDate: false,
+  listFails: false
 }))
 
 vi.mock('../src/renderer/src/gateway', () => ({
@@ -24,7 +27,9 @@ vi.mock('../src/renderer/src/gateway', () => ({
         return { version: '0.9.0', loaded_version: '0.9.0', restart_needed: false, capabilities: state.capabilities, managed_by: null, degraded: [] }
       if (url.pathname === '/api/plugins/conduit_push/workspace/list') {
         state.listings++
-        return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: url.searchParams.get('profile') === 'two' ? 2 : 1 }] }
+        if (state.listFails) throw new Error('Could not list the folder.')
+        const profile = url.searchParams.get('profile')
+        return { entries: [{ name: 'notes.txt', path: '/r/notes.txt', mtime: profile === 'two' ? 2 : state.hostMtime }] }
       }
       if (url.pathname === '/api/fs/read-text') {
         const file = url.searchParams.get('path')!
@@ -41,9 +46,14 @@ vi.mock('../src/renderer/src/gateway', () => ({
           throw Object.assign(new Error('This file changed on your Hermes host.'), { code })
         }
         const saved = body as { path: string; content: string; expected_mtime?: number }
+        const profile = url.searchParams.get('profile')
+        const mtime = profile === 'two' ? 2 : state.hostMtime
+        if (saved.expected_mtime !== undefined && saved.expected_mtime !== mtime)
+          throw Object.assign(new Error('This file changed on your Hermes host.'), { code: 409 })
         state.saves.push(saved)
         if (state.hold) await new Promise<void>(resolve => (state.release = resolve))
-        return { entry: { mtime: 2 } }
+        if (profile !== 'two') state.hostMtime += 1
+        return state.saveWithoutDate ? {} : { entry: { mtime: profile === 'two' ? 2 : state.hostMtime } }
       }
       return {}
     }
@@ -72,6 +82,9 @@ beforeEach(() => {
   state.release = null
   state.asked = []
   state.answer = true
+  state.hostMtime = 1
+  state.saveWithoutDate = false
+  state.listFails = false
   document.body.innerHTML = ''
   localStorage.clear()
   ;(window as unknown as { conduit: unknown }).conduit = new Proxy(
@@ -438,5 +451,57 @@ describe('a text file the card opens, edited in the viewer (issue 1627)', () => 
     state.capabilities = ['workspace-files']
     const config = await mount({ path: '/r/notes.json' })
     expect(config.button('Edit')).toBeUndefined()
+  })
+
+  it('lists the folder again when a save is answered without a date, so the next save does not ask (issue 2524)', async () => {
+    state.hold = true
+    state.saveWithoutDate = true
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    expect(state.listings).toBe(1)
+    type('first words')
+    act(() => button('Save')!.click())
+    await settle()
+    // Kept in the editor so the next save reuses the version the answerless save left behind.
+    type('more words typed while saving')
+    state.hold = false
+    act(() => state.release!())
+    await settle()
+    expect(state.listings).toBe(2)
+    expect(state.saves.map(save => save.expected_mtime)).toEqual([1])
+    expect(state.asked).toEqual([])
+
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.asked).toEqual([])
+    expect(state.saves.map(save => save.expected_mtime)).toEqual([1, 2])
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('more words typed while saving')
+  })
+
+  it('keeps the old date when the folder cannot be listed after a date-less save, so the next save still asks (issue 2524)', async () => {
+    state.hold = true
+    state.saveWithoutDate = true
+    const { button } = await mount({ path: '/r/notes.txt' })
+    act(() => button('Edit')!.click())
+    await settle()
+    type('first words')
+    act(() => button('Save')!.click())
+    await settle()
+    type('more words typed while saving')
+    state.listFails = true
+    state.hold = false
+    act(() => state.release!())
+    await settle()
+    expect(state.saves.map(save => save.expected_mtime)).toEqual([1])
+
+    act(() => button('Save')!.click())
+    await settle()
+    expect(state.asked[0]).toContain('This file changed on your Hermes host.')
+    expect(state.asked[0]).toContain('Replace it with your changes?')
+    expect(state.saves.map(save => save.expected_mtime)).toEqual([1, undefined])
+    expect(document.body.querySelector('.ws-editor')).toBeNull()
+    expect(document.body.textContent).toContain('more words typed while saving')
   })
 })
