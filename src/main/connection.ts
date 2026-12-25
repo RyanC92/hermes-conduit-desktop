@@ -1056,7 +1056,7 @@ export class Connection {
     }
     const once = async () => {
       const response = await this.request(method, path, body, deadline, 'application/json', undefined, dispatch)
-      eligible = sends === 1 && response.ok && !response.redirected
+      eligible = sends === 1 && response.ok
       return { response, text: await response.text() }
     }
     const { response, text } = await once().catch(async error => {

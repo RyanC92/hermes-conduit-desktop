@@ -201,6 +201,15 @@ const paths = {
       <path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z" />
     </>
   ),
+  /** A callout's tones: a tip, a note, a warning. */
+  lightbulb: <path d="M9 18h6M10 21h4M9 15.5c0-1.6-3-3-3-6.5a6 6 0 0112 0c0 3.5-3 4.9-3 6.5z" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5M12 8h.01" />
+    </>
+  ),
+  warning: <path d="M12 4.5L3.5 19h17zM12 10v4.5M12 16.8h.01" />,
   mic: (
     <>
       <rect x="9" y="3" width="6" height="11" rx="3" />

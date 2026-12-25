@@ -81155,5 +81155,50 @@
     "tr": "{bot} kendi tarayıcısında iki adım arasında",
     "zh-Hans": "{bot}正在自己的浏览器中准备下一步",
     "zh-Hant": "{bot}正在自己的瀏覽器中準備下一步"
+  },
+  "Tip": {
+    "de": "Tipp",
+    "es": "Consejo",
+    "fr": "Astuce",
+    "id": "Tips",
+    "it": "Suggerimento",
+    "ja": "ヒント",
+    "ko": "팁",
+    "pl": "Wskazówka",
+    "pt-BR": "Dica",
+    "ru": "Совет",
+    "tr": "İpucu",
+    "zh-Hans": "提示",
+    "zh-Hant": "提示"
+  },
+  "Note": {
+    "de": "Hinweis",
+    "es": "Nota",
+    "fr": "Remarque",
+    "id": "Catatan",
+    "it": "Nota",
+    "ja": "メモ",
+    "ko": "참고",
+    "pl": "Uwaga",
+    "pt-BR": "Nota",
+    "ru": "Примечание",
+    "tr": "Not",
+    "zh-Hans": "注意",
+    "zh-Hant": "注意"
+  },
+  "{done} of {total} done": {
+    "de": "{done} von {total} erledigt",
+    "es": "{done} de {total} hechas",
+    "fr": "{done} sur {total} faites",
+    "id": "{done} dari {total} selesai",
+    "it": "{done} di {total} completate",
+    "ja": "{total}件中{done}件完了",
+    "ko": "{total}개 중 {done}개 완료",
+    "pl": "Ukończono {done} z {total}",
+    "pt-BR": "{done} de {total} concluídas",
+    "ru": "Готово {done} из {total}",
+    "tr": "{total} işten {done} tanesi bitti",
+    "zh-Hans": "已完成 {done}/{total}",
+    "zh-Hant": "已完成 {done}/{total}"
   }
 }

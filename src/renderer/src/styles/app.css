@@ -8413,7 +8413,7 @@ a.code-link code {
 }
 
 .shown-list,
-.shown-checklist,
+.shown-checklist ul,
 .shown-milestones,
 .shown-day ul {
   margin: 0;
@@ -8451,6 +8451,12 @@ a.code-link code {
 .shown-value {
   font-weight: 600;
   white-space: nowrap;
+}
+
+.shown-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .shown-checklist label {
@@ -8501,17 +8507,43 @@ a.code-link code {
 
 /* A tinted box, no side stripe (Eric, 2026-11-20). */
 .shown-callout {
+  --tone: var(--working);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
   padding: 10px 12px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--working) 10%, transparent);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
 }
 
 .shown-callout.warning {
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
+  --tone: var(--warning);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
 .shown-callout.tip {
-  background: color-mix(in srgb, var(--success) 10%, transparent);
+  --tone: var(--success);
+}
+
+.shown-callout > .ico {
+  flex: none;
+  color: var(--tone);
+}
+
+.shown-callout > div {
+  min-width: 0;
+}
+
+.shown-callout h4 {
+  margin: 0 0 2px;
+}
+
+.shown-callout h4 + * {
+  margin-top: 0;
+}
+
+.shown-callout > div > :last-child {
+  margin-bottom: 0;
 }
 
 .shown-status {

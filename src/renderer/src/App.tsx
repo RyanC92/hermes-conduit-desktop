@@ -92,6 +92,7 @@ import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { ReviewChatContext } from './components/ReviewChanges'
 import { CardChatContext, forgetCardState, useCardChat, useCardTapCapabilities } from './state/cardActions'
+import { forgetChecklists } from './state/checklists'
 import { WorkLinks, type WorkLinkActions } from './components/WorkLinkCard'
 import { readChatAhead } from './state/readAhead'
 import { usePulse } from './state/usePulse'
@@ -508,6 +509,7 @@ export function App() {
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
     forgetCardState(hostList ? hostList.split('\n') : [])
+    forgetChecklists(hostList ? hostList.split('\n') : [])
   }, [hostList])
   // Another dashboard shown: the pets on screen are its bots', not the last one's.
   usePetHosts(url, hostList)
