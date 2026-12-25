@@ -9,6 +9,13 @@ body,
   margin: 0;
 }
 
+/* The window itself never scrolls, only what's in it. `overflow: hidden` (the body's) still lets the page be
+   scrolled by a focus: a side panel's message box takes it while the panel is sliding in from past the window's
+   edge, and the whole window, rail and all, jumped sideways to show it. */
+#root {
+  overflow: clip;
+}
+
 body {
   font-family: var(--font);
   font-size: 15px;
