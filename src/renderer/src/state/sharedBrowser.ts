@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../../shared/i18n'
-import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserBot, type BrowserNote, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
+import { browserKey, emptyBrowser, isWebAddress, siteOf, tabTitle, type BrowserAsk, type BrowserAwayTask, type BrowserBot, type BrowserChat, type BrowserChatRef, type BrowserNote, type BrowserState, type BrowserTab } from '../../../shared/sharedBrowser'
 import { CHAT_LEAST, PANEL_COLUMN, type ColumnBounds } from './columnWidths'
 import { addTurnBrowser, reportBrowserClosed, watchMarksServed } from './turnSurface'
 
@@ -125,8 +125,37 @@ export interface ViewingChip {
 export const botAtWork = (state: Pick<BrowserState, 'working' | 'paused' | 'asking'> | null): boolean => !!state && state.working && !state.paused && !state.asking
 
 /** What the main process hears of the chat a page shows: its session, its bot's browser, and whether its plugin takes marks once that's known. */
-export function chatNote(sessionId: string | null, key: string | null, marks: boolean | null): { sessionId: string | null; key: string | null; marks?: boolean } {
-  return { sessionId: key ? sessionId : null, key, ...(key && marks !== null ? { marks } : {}) }
+export function chatNote(sessionId: string | null, key: string | null, marks: boolean | null, open?: BrowserChatRef): BrowserChat {
+  return { sessionId: key ? sessionId : null, key, ...(key && marks !== null ? { marks } : {}), ...(key && sessionId && open ? { open } : {}) }
+}
+
+/** The browser tasks that go on with their chat off screen, left in this window (desktop issue 2007). */
+export function useAwayBrowsers(): BrowserAwayTask[] {
+  const [tasks, setTasks] = useState<BrowserAwayTask[]>([])
+  useEffect(() => {
+    let live = true
+    let told = false
+    const off = window.conduit.browser.onAway(next => {
+      told = true
+      setTasks(next)
+    })
+    // What was said while this was asked is newer; the website demo, which has no browser, answers with nothing.
+    void window.conduit.browser.away().then(first => live && !told && first && setTasks(first))
+    return () => {
+      live = false
+      off()
+    }
+  }, [])
+  return tasks
+}
+
+/** What such a task is doing, in words. */
+export function awayLine({ botName: bot, state }: Pick<BrowserAwayTask, 'botName' | 'state'>): string {
+  if (state === 'asking') return t('{bot} is waiting for your OK in its chat', { bot })
+  if (state === 'paused') return t('{bot} is paused in its browser', { bot })
+  if (state === 'waiting') return t('{bot} is waiting to use its browser', { bot })
+  if (state === 'between') return t('{bot} is between steps in its browser', { bot })
+  return t('{bot} is working in its browser', { bot })
 }
 
 /** Which page a chat's messages go with: the one on screen in its bot's browser, unless it was left out. */
@@ -151,6 +180,8 @@ export function useChatBrowser(options: {
   sessionId: string | null
   /** The same as it stands this instant: a new chat's is made by its first send, before this page draws it. */
   liveSession?: () => string | null
+  /** How the chat is opened again, for its browser task once it's off screen; none for a chat not stored yet. */
+  open?: BrowserChatRef
   /** The browser's panel is open beside this chat. */
   panelShown: boolean
   /** The bot opened a page: show the browser. */
@@ -177,9 +208,10 @@ export function useChatBrowser(options: {
     return watchMarksServed(taken => setMarksTaken({ key, taken }))
   }, [key])
   const marks = key && marksTaken?.key === key ? marksTaken.taken : null
+  const open = options.open
   useEffect(() => {
-    window.conduit.browser.noteChat(chatNote(sessionId, key, marks))
-  }, [sessionId, key, marks])
+    window.conduit.browser.noteChat(chatNote(sessionId, key, marks, open))
+  }, [sessionId, key, marks, open?.storedId, open?.title, open?.botChat])
   useEffect(() => {
     const offReveal = window.conduit.browser.onReveal(revealed => {
       if (revealed === keyRef.current) latest.current.onReveal()

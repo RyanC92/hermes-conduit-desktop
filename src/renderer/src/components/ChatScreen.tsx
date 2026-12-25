@@ -72,8 +72,9 @@ import { ArtifactsPanel } from './ArtifactsPanel'
 import { FilesPanel } from './FilesPanel'
 import { ColumnDivider } from './ColumnDivider'
 import { SharedBrowserPanel } from './SharedBrowser'
+import { BrowserElsewhere } from './BrowserElsewhere'
 import { browserHeaderButton, useBrowserOpens } from '../state/browserButton'
-import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useChatBrowser } from '../state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, browserBounds, shownBrowserWidth, useAwayBrowsers, useChatBrowser } from '../state/sharedBrowser'
 import { FileLinks } from './Markdown'
 import { ReviewChatContext } from './ReviewChanges'
 import { CardChatContext, useCardChat, useCardTapCapabilities } from '../state/cardActions'
@@ -275,6 +276,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     seekRow,
     react,
     liveSession,
+    shownSession,
     noteCorrection,
     removeNote,
     setFolder,
@@ -486,10 +488,13 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
     }
   }, [embedded])
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
+  // A bot whose browser task goes on in this window while its chat is off screen.
+  const awayBrowsers = useAwayBrowsers()
   const chatBrowser = useChatBrowser({
     bot: browserBot,
-    sessionId: chat.liveId ?? null,
+    sessionId: shownSession,
     liveSession,
+    open: chat.storedId ? { storedId: chat.storedId, ...(headerTitle ? { title: headerTitle } : {}), ...(botChat ? { botChat: true } : {}) } : undefined,
     panelShown: shownTab === 'browser',
     onReveal: () => openTab('browser'),
     onAsk: ask => {
@@ -1342,6 +1347,7 @@ export function ChatScreen({ chat: request, status, place }: { chat: ChatWindowR
         ) : null}
         {calls ? chatCall.view({ requests: openRequests, everyRequest: requests, onSend }) : null}
         <DockMotion chatKey={request.id}>
+          {embedded ? null : <BrowserElsewhere tasks={awayBrowsers} here={shownTab === 'browser' ? chatBrowser.key : null} />}
           <ControlDock liveId={chat.liveId} profile={profile} connected={connected} pulse={turnsDone + outputs} />
           <BackgroundWorkDock
             agents={delegates.agents}

@@ -9171,6 +9171,20 @@ a.code-link code {
   margin-left: auto;
 }
 
+/* A bot at work in its browser with its chat off screen: the same strip, its words giving way to its two buttons. */
+.browser-elsewhere .link {
+  flex: none;
+  margin-left: 0;
+}
+
+.browser-elsewhere-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .voice-call-status {
   display: flex;
   align-items: center;
@@ -19737,6 +19751,11 @@ button.rail-brand-button:hover {
 
 .sb-working-dot.paused {
   background: var(--text-3);
+  animation: none;
+}
+
+/* Between two steps, or waiting for another bot: still its own colour, and still. */
+.sb-working-dot.resting {
   animation: none;
 }
 

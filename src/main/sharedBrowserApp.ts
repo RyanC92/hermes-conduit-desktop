@@ -3,17 +3,18 @@
  * the bot's side. Hermes' requests for a chat (`preview.read`,
  * `preview.act`) and its events (`preview.open`, `preview.close`) arrive on
  * the dashboard's connection, in this process; they're answered here, with
- * the browser of the bot whose chat a window shows.
+ * the browser of the bot whose chat a window shows, or whose chat left the
+ * screen in the middle of its browser task (desktop issue 2007).
  */
 import { BrowserWindow, Menu, app, ipcMain, webContents, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { t } from '../shared/i18n'
-import { IPC, type GatewayEventMessage } from '../shared/ipc'
-import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing, type SigninsCopied } from '../shared/sharedBrowser'
+import { IPC, type GatewayEventMessage, type OpenChatRequest } from '../shared/ipc'
+import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserAwayTask, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing, type SigninsCopied } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
-import { SharedBrowser, type HumanInput } from './sharedBrowser'
-import { BOT_TAB_WAITING, LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
+import { SharedBrowser, type HumanInput, type TurnedDown } from './sharedBrowser'
+import { BOT_TAB_WAITING, LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, OTHER_BOT_BROWSING, turnedDownNote, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, TURN_END_EVENTS, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
 import {
   GUARD_LEVELS,
   GuardBook,
@@ -31,7 +32,7 @@ import {
   type PressProbe
 } from './sharedBrowserGuard'
 import { HIDE_SECRETS, SHOW_SECRETS, actOnPage, actionFrom, landed, reloaded, restScript, stopped, type HandsAction, type HandsGuard, type HandsResult, type StopReason } from './sharedBrowserHands'
-import { clearUploads, copyDown, uploadPaths } from './sharedBrowserFiles'
+import { clearUploads, copyDown, uploadPaths, withoutPicker } from './sharedBrowserFiles'
 import { hostFilePath } from './hostFiles'
 import { MARKING_NOTE } from './sharedBrowserMarks'
 import { VOICE_NO_BROWSER, VOICE_READS_OFF, VOICE_READ_CHARS, voiceAsk, voiceDid, voiceLook, voiceRead } from './sharedBrowserVoice'
@@ -90,6 +91,8 @@ export interface SharedBrowserApp {
    * is with the same bot, else in the browser's own window.
    */
   openPage(contentsId: number, key: string, url: string, label?: string): boolean
+  /** The connection to the dashboard at `host` opened or went: a browser task whose chat is off screen is joined again, or let go. */
+  connected(host: string, open: boolean): void
 }
 
 /** How long the bot waits for the panel (or, popped out, the Browser's window) to come up before it's told the browser isn't on screen. */
@@ -108,6 +111,12 @@ const HOLD_WAIT_MS = 25_000
 /** How long a held press's card stays up unanswered; after it nothing is allowed. */
 const ASK_LASTS_MS = 10 * 60_000
 const MOST_ANSWERED = 500
+/** How long a browser task whose chat is off screen waits for its dashboard to be back. */
+const LOST_LASTS_MS = 5 * 60_000
+/** The waits before Hermes is asked again to join a task's chat, which can be between two states as a socket comes back. */
+const JOIN_RETRY_MS = [400, 1200]
+/** The most steps whose answers are kept, for one Hermes sends again after a reconnect. */
+const MOST_STEPS = 50
 const COULD_NOT_ASK = 'Conduit could not ask the user to allow this, so nothing was pressed. Tell the user what you were about to press and let them decide.'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -136,6 +145,33 @@ export interface SharedBrowserAppDeps {
   rpc?: (host: string, method: string, params: Record<string, unknown>) => Promise<unknown>
   /** A file from the dashboard at `host` (a `/api/fs/download` path), to stream; rejects as Connection.download does, or when that dashboard isn't connected here. */
   download?: (host: string, path: string, signal: AbortSignal) => Promise<Response>
+  /** Whether a window runs the whole app, where another chat takes the place of the one on screen: a browser task left there goes on (desktop issue 2007). */
+  runsShell?: (window: BrowserWindow) => boolean
+  /** Opens a chat in the window that has it or shows it. */
+  openChat?: (chat: OpenChatRequest) => void
+  /** Tells the plugin of the dashboard at `host` what a bot's close did, for a chat no window shows. */
+  closed?: (host: string, closed: BrowserClosed) => void
+}
+
+/** A bot's browser task whose chat left the screen before its turn was over (desktop issue 2007): one a browser. */
+interface AwayTask {
+  key: string
+  host: string
+  sessionId: string
+  open?: BrowserChat['open']
+  /** The window it was left in, where its page goes on. */
+  window: BrowserWindow
+  /** It waits for another bot that is using its browser. */
+  waiting?: boolean
+  /** Its dashboard went: it's let go when this runs out. */
+  lost?: ReturnType<typeof setTimeout>
+}
+
+/** How a chat is opened again, as its page says it. */
+function chatRef(raw: unknown): BrowserChat['open'] {
+  const chat = raw as Partial<NonNullable<BrowserChat['open']>> | null | undefined
+  if (!chat || typeof chat.storedId !== 'string' || !chat.storedId) return undefined
+  return { storedId: chat.storedId, ...(typeof chat.title === 'string' && chat.title ? { title: chat.title } : {}), ...(chat.botChat === true ? { botChat: true } : {}) }
 }
 
 export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBrowserApp {
@@ -196,16 +232,135 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const chat = chats.get(id) ?? lastChats.get(id)
     chats.delete(id)
     lastChats.delete(id)
-    letGo(chat)
+    letGo(chat, id)
+    shells.delete(id)
+    toldAway.delete(id)
   }
-  /** A chat no page shows any more (its page went, or moved to another chat): its turn lets go of the bot's tab. */
-  const letGo = (chat: BrowserChat | undefined): void => {
+  /** A chat no page shows any more (the page `from` went, or moved to another chat): its turn lets go of the bot's tab, unless its browser task goes on. */
+  const letGo = (chat: BrowserChat | undefined, from: number): void => {
     if (!chat?.sessionId || !chat.key) return
     if ([...chats.values()].some(other => other.sessionId === chat.sessionId && other.key === chat.key)) return
     const bot = parseBrowserKey(chat.key)
-    if (bot) line.chatGone(bot.host, chat.sessionId, chat.key)
+    if (bot && !goesOn(chat.key, bot.host, chat.sessionId, chat.open, from)) line.chatGone(bot.host, chat.sessionId, chat.key)
   }
 
+  // --- A browser task whose chat left the screen (desktop issue 2007) ------------------
+
+  /** The windows running the whole app, by the pages in them that show a chat: their own, and a docked chat's. */
+  const shells = new Map<number, BrowserWindow>()
+  const away = new Map<string, AwayTask>()
+  /** The task whose chat the user asked for: its page comes up beside it. */
+  let wanted: string | null = null
+
+  /**
+   * The user opened something else while the bot was in the middle of a browser task: it goes on in its own tab until
+   * its turn ends. Only a turn that has used the browser with its chat on screen, so a bot nobody was watching never
+   * starts here, and only in a window where another chat takes that one's place: a closed window's chat is let go.
+   */
+  const goesOn = (key: string, host: string, sessionId: string, open: BrowserChat['open'], from: number): boolean => {
+    const window = shells.get(from)
+    if (!window || window.isDestroyed()) return false
+    const asked = [...pending].some(ticket => ticket.host === host && ticket.sessionId === sessionId && !ticket.cancelled)
+    if (!asked && !line.uses(host, sessionId, key)) return false
+    const task: AwayTask = { key, host, sessionId, window, ...(open ? { open } : {}) }
+    away.set(key, task)
+    if (down.has(host)) lose(task)
+    browser.setAway(key, window)
+    tellAway()
+    return true
+  }
+  /** The dashboards whose connection is down now: a chat left meanwhile is joined once it's back, as one left before is. */
+  const down = new Set<string>()
+  const lose = (task: AwayTask): void => {
+    task.lost ??= setTimeout(() => dropAway(task), LOST_LASTS_MS)
+  }
+  const awayTask = (host: string, sessionId: unknown): AwayTask | undefined => [...away.values()].find(task => task.host === host && task.sessionId === sessionId && !task.window.isDestroyed())
+  /** The task's chat is on screen again, or its turn is over: the page is the panel's alone. */
+  const back = (task: AwayTask): void => {
+    if (away.get(task.key) !== task) return
+    clearTimeout(task.lost)
+    if (wanted === task.key) wanted = null
+    away.delete(task.key)
+    browser.setAway(task.key, null)
+    tellAway()
+  }
+  /** The task is over without its turn's end having been heard: the bot's tab goes with it. */
+  const dropAway = (task: AwayTask): void => {
+    const action = acting.get(task.key)
+    if (action?.sessionId === task.sessionId) stopActing(task.key, 'cancelled')
+    // One waiting its turn never starts: the page may be another chat's by then.
+    for (const ticket of pending) if (ticket.host === task.host && ticket.sessionId === task.sessionId) ticket.cancelled = true
+    back(task)
+    line.chatGone(task.host, task.sessionId, task.key)
+    browser.release(task.key)
+  }
+  const awayIn = (window: BrowserWindow | undefined): BrowserAwayTask[] =>
+    [...away.values()].flatMap(task => {
+      if (task.window !== window) return []
+      const now = browser.state(task.key)
+      // A bot thinking between two steps still has its task: the user can pause it and go back to it all the while.
+      const state = now.paused ? 'paused' : now.asking ? 'asking' : task.waiting ? 'waiting' : now.working ? 'working' : 'between'
+      return [{ key: task.key, botName: browser.botName(task.key) ?? 'Hermes', state }]
+    })
+  /** What each window was last told, so a page's every title and load isn't told again. */
+  const toldAway = new Map<number, string>()
+  const tellAway = (): void => {
+    for (const [id, window] of shells) {
+      const tasks = awayIn(window)
+      const said = JSON.stringify(tasks)
+      if ((toldAway.get(id) ?? '[]') === said) continue
+      toldAway.set(id, said)
+      sendTo(id, IPC.browserAway, tasks)
+    }
+  }
+  /** One bot at a time once a chat is off screen: its press waits while another bot is using its browser. False when it still is, or the press was called off. */
+  const itsTurn = async (key: string, host: string, sessionId: string, cancelled: () => boolean): Promise<boolean> => {
+    const until = Date.now() + (answeredIn.has(sessionId) ? HOLD_WAIT_MS : HOLD_WAIT_FIRST_MS)
+    const waits = () => !browserFor(host, sessionId) && line.busyElsewhere(key)
+    const say = (waiting: boolean): void => {
+      const task = away.get(key)
+      if (!task || !!task.waiting === waiting) return
+      task.waiting = waiting
+      tellAway()
+    }
+    try {
+      while (waits()) {
+        if (cancelled() || Date.now() >= until) return false
+        say(true)
+        await sleep(200)
+      }
+      return true
+    } finally {
+      say(false)
+    }
+  }
+  /** Hermes sends a chat's requests only to a connection that joined it, and a new one has joined only the chat on screen. */
+  const joinAgain = async (task: AwayTask): Promise<void> => {
+    const profile = parseBrowserKey(task.key)?.profile
+    const params = { session_id: task.open?.storedId ?? task.sessionId, ...(profile && profile !== 'default' ? { profile } : {}), cols: 96, source: 'desktop', omit_messages: true }
+    for (let tried = 0; away.get(task.key) === task && !task.lost; tried++) {
+      try {
+        const chat = (await deps.rpc?.(task.host, 'session.resume', params)) as { session_id?: unknown; running?: unknown } | null | undefined
+        // Its turn ended meanwhile, or Hermes started again and the chat is another session there: nothing goes on.
+        if (away.get(task.key) === task && (chat?.running !== true || chat.session_id !== task.sessionId)) dropAway(task)
+        return
+      } catch {
+        const wait = JOIN_RETRY_MS[tried]
+        if (wait === undefined) {
+          // The connection went again: its next one asks.
+          if (!task.lost) dropAway(task)
+          return
+        }
+        await sleep(wait)
+      }
+    }
+  }
+
+  /** What each browser's page, out of view, was turned down since its bot was last told. */
+  const turnedDown = new Map<string, Set<TurnedDown>>()
+  const turnDown = (key: string, what: TurnedDown) => void turnedDown.set(key, (turnedDown.get(key) ?? new Set()).add(what))
+  /** What the bots' last steps answered, by dashboard and request. */
+  const steps = new Map<string, Promise<Record<string, unknown>>>()
   /** The browsers whose page may have the bot's pointer on it. */
   const pointing = new Set<string>()
 
@@ -328,7 +483,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   }
 
   const browser = new SharedBrowser({
-    onState: state => broadcast(IPC.browserStateChanged, state),
+    onState: state => {
+      broadcast(IPC.browserStateChanged, state)
+      if (away.has(state.key)) tellAway()
+    },
     onHumanInput: (key, tabId, kind) => {
       // The user's own tab while the bot uses another (desktop issue 1928): what they do there is theirs, and the bot goes on.
       if (browser.botPage(key)?.tabId !== tabId) return
@@ -340,6 +498,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       // The user's input comes first: what the bot was doing stops where it is. A bot waiting for their say on a held press isn't doing anything: they may look the page over before they answer.
       if (!deciding.has(key)) stopActing(key, 'user')
     },
+    onTurnedDown: (key, what) => turnDown(key, what),
     onPaused: (key, paused) => {
       if (paused) stopActing(key, 'paused')
     },
@@ -369,6 +528,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     window.on('closed', () => {
       browser.forget(id)
       chatGone(id)
+      for (const task of [...away.values()]) if (task.window === window) dropAway(task)
+      for (const [page, shell] of shells) if (shell === window) shells.delete(page)
     })
   })
   app.on('before-quit', () => browser.closeAll())
@@ -475,10 +636,12 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     // The page moving to another chat (or to none) leaves the one it showed, as its going would.
     const before = chats.get(id) ?? lastChats.get(id)
     const moved = before && (before.sessionId !== sessionId || before.key !== key) ? before : undefined
+    const shell = deps.runsShell ? menuWindow(event.sender) : null
+    if (shell && !shell.isDestroyed() && deps.runsShell?.(shell)) shells.set(id, shell)
     if (!sessionId && !key) {
       lastChats.delete(id)
       chats.delete(id)
-      return void letGo(moved)
+      return void letGo(moved, id)
     }
     // A docked chat's frame goes without its window closing: its chat goes with it. One listener per page,
     // however often the reloaded chat says again where it is (desktop#1091).
@@ -489,9 +652,18 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         chatGone(id)
       })
     }
-    chats.set(id, { sessionId, key })
-    lastChats.set(id, { sessionId, key })
-    letGo(moved)
+    const open = chatRef(chat?.open)
+    const shown: BrowserChat = { sessionId, key, ...(open ? { open } : {}) }
+    chats.set(id, shown)
+    lastChats.set(id, shown)
+    letGo(moved, id)
+    // The chat of a browser task that went on off screen is here again: its panel has the page from now.
+    const task = key ? away.get(key) : undefined
+    if (task && task.sessionId === sessionId) {
+      const comesUp = wanted === key
+      back(task)
+      if (comesUp) reveal(id, task.key)
+    }
     // What the bot opened for this chat while it was off screen opens now, in front of the user.
     const host = key ? parseBrowserKey(key)?.host : undefined
     if (sessionId && key && host) {
@@ -501,6 +673,23 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     }
     // Mark shows in a browser's bar once a chat beside it can send the marks on.
     if (key && typeof chat?.marks === 'boolean') browser.setCanMark(key, chat.marks)
+  })
+  ipcMain.handle(IPC.browserAway, event => awayIn(shells.get(event.sender.id) ?? menuWindow(event.sender) ?? undefined))
+  ipcMain.on(IPC.browserShowAway, (_event, key: unknown) => {
+    const task = typeof key === 'string' ? away.get(key) : undefined
+    const bot = task && parseBrowserKey(task.key)
+    if (!task || !bot || !deps.openChat) return
+    wanted = task.key
+    // The tab the bot is using, whichever the user last looked at there.
+    const page = browser.botPage(task.key)
+    if (page) browser.activate(task.key, page.tabId)
+    deps.openChat({
+      storedId: task.open?.storedId ?? task.sessionId,
+      host: bot.host,
+      ...(bot.profile !== 'default' ? { profile: bot.profile } : {}),
+      ...(task.open?.title ? { title: task.open.title } : {}),
+      ...(task.open?.botChat ? { botChat: true } : {})
+    })
   })
   ipcMain.handle(IPC.browserViewing, async (_event, key: unknown): Promise<BrowserViewing | null> => {
     if (typeof key !== 'string') return null
@@ -561,7 +750,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const scope = { host, sessionId }
     if (asked.operation === 'open') {
       // Only a chat pins a page this way; the user's own fill pins before it asks.
-      const found = browserFor(host, sessionId)
+      // Never for a chat off screen, its task going on or not: a sign-in goes only into a page the user can see.
+      const found = onScreen(host, sessionId)
       if (!found) return null
       if (browser.paused(found.key)) return said({ success: false, error: VAULT_PAUSED })
       // A sign-in goes only into a page the user can see: the bot's tab comes back on screen for it (desktop issue 1928).
@@ -671,6 +861,21 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     return null
   }
 
+  /** The same, for a step of that chat's bot. A task of the bot's in another chat, off screen, gives this one the browser: one chat uses it at a time. */
+  const onScreen = (host: string, sessionId: unknown): { key: string; contentsId: number } | null => {
+    const found = browserFor(host, sessionId)
+    const other = found && away.get(found.key)
+    if (other && other.sessionId !== sessionId) dropAway(other)
+    return found
+  }
+  /** The browser a step of that chat's bot goes to: the one a window shows its chat beside, else the one its task goes on in off screen. */
+  const stepIn = (host: string, sessionId: unknown): { key: string; contentsId: number } | null => {
+    const found = onScreen(host, sessionId)
+    if (found) return found
+    const task = awayTask(host, sessionId)
+    return task ? { key: task.key, contentsId: task.window.webContents.id } : null
+  }
+
   const read = async (key: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
     browser.claims(key)
     const page = browser.botPage(key)
@@ -772,17 +977,21 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     return mine
   }
 
-  /** The page on screen for the bot's hands, bringing the panel up in the chat's window when it's closed, or raising the popped-out Browser. */
-  const handsFor = async (found: { key: string; contentsId: number }) => {
+  /** The page on screen for the bot's hands, bringing the panel up in the chat's window when it's closed, or raising the popped-out Browser. With its chat off screen nothing comes up: the page goes on out of view. */
+  const handsFor = async (found: { key: string; contentsId: number; host: string; sessionId: string }) => {
     let hands = browser.hands(found.key)
     if (hands) return hands
-    reveal(found.contentsId, found.key)
+    if (!found.sessionId || browserFor(found.host, found.sessionId)) reveal(found.contentsId, found.key)
     for (let waited = 0; waited < REVEAL_WAIT_MS && !hands; waited += 100) {
       await sleep(100)
       hands = browser.hands(found.key)
     }
     return hands
   }
+
+  /** A press in a page out of view opens no file picker over the chat the user is in; an upload holds its own. */
+  const inView = (key: string, contents: WebContents, action: HandsAction, step: () => Promise<HandsResult>): Promise<HandsResult> =>
+    away.has(key) && (action.kind === 'click' || action.kind === 'type' || action.kind === 'press') ? withoutPicker(contents, step, () => turnDown(key, 'picker')) : step()
 
   const actNow = async (found: { key: string; contentsId: number; host: string; sessionId: string }, params: Record<string, unknown>, id: string | undefined, cancelled: () => boolean): Promise<HandsResult> => {
     const { key } = found
@@ -794,6 +1003,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if ('error' in asked) return { success: false, error: asked.error }
     browser.claims(key)
     if (!browser.botPage(key)?.url) return { success: false, error: NO_PAGE }
+    if (found.sessionId && away.has(key) && !(await itsTurn(key, found.host, found.sessionId, cancelled))) return cancelled() ? stopped('cancelled') : { success: false, error: OTHER_BOT_BROWSING }
     const hands = await handsFor(found)
     if (!hands) return { success: false, error: browser.lookingAway(key) && browser.shown(key) ? BOT_TAB_WAITING : NOT_ON_SCREEN }
     // The tab it acts in is the bot's for the rest of its turn, wherever the user looks meanwhile (desktop issue 1928).
@@ -842,7 +1052,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
             ? stop.signal.aborted
               ? stopped(stop.signal.reason === 'paused' || stop.signal.reason === 'user' ? stop.signal.reason : 'cancelled')
               : { success: false, error: action.error }
-            : await actOnPage(hands.page, action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal))
+            : await inView(key, hands.contents, action, () => actOnPage(hands.page, action, stop.signal, guardFor(found.host, key, found.sessionId, hands.page.who, stop.signal)))
       } catch (error) {
         result = stop.signal.aborted ? stopped('gone') : { success: false, error: `The page rejected the action: ${error instanceof Error ? error.message : String(error)}` }
       } finally {
@@ -856,6 +1066,9 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const now = browser.botPage(key)
     if (now && now.tabId !== hands.tabId) notes.push(`A new tab opened (${now.title || now.url}): what you do next happens there. Call elements to see it.`)
     if (did?.size) notes.push(userDid(did))
+    const down = turnedDown.get(key)
+    turnedDown.delete(key)
+    if (down) notes.push(turnedDownNote(down))
     const note = notes.filter(Boolean).join(' ')
     return note ? { ...result, note } : result
   }
@@ -987,9 +1200,17 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
           if (ticket.host === host && ticket.sessionId && ticket.sessionId === event.session_id) ticket.cancelled = true
         }
       }
+      // Its turn is over, or the next one started and its end was never heard: what went on off screen ends with it.
+      const over = TURN_END_EVENTS.has(event.type) || (event.type === 'message.start' && !event.replayed)
+      const ended = over ? awayTask(host, event.session_id) : undefined
+      if (ended) {
+        back(ended)
+        if (event.type === 'message.start') line.chatGone(host, ended.sessionId, ended.key)
+      }
       line.event(host, event)
       if (event.type !== 'preview.open' && event.type !== 'preview.close') return
-      const found = browserFor(host, event.session_id)
+      const found = stepIn(host, event.session_id)
+      const offScreen = !browserFor(host, event.session_id)
       const payload = (event.payload ?? {}) as { url?: unknown; label?: unknown }
       if (!found) {
         // No window shows the chat: the page waits for one that does. An open Conduit is only catching up
@@ -1012,16 +1233,20 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         const done = browser.closeForBot(found.key, payload.url)
         stepped()
         // Told to the window whose chat asked, which tells the plugin: Hermes has already answered the bot "closed".
-        if (!event.replayed) sendTo(found.contentsId, IPC.browserClosed, { key: found.key, sessionId: String(event.session_id), ...done } satisfies BrowserClosed)
+        const closed: BrowserClosed = { key: found.key, sessionId: String(event.session_id), ...done }
+        if (event.replayed) return
+        if (offScreen) deps.closed?.(host, closed)
+        else sendTo(found.contentsId, IPC.browserClosed, closed)
         return
       }
-      const away = browser.lookingAway(found.key)
+      const elsewhere = browser.lookingAway(found.key)
       const opened = browser.openForBot(found.key, payload.url, typeof payload.label === 'string' ? payload.label.slice(0, 120) : undefined)
       stepped()
       // The page the bot opened is put in front of the user: the Browser's own window when it's popped out (raised without taking focus; on macOS a minimized one stays down), else the panel in the window whose chat asked.
       // Not while the user looks at another tab of the browser: it loads in the bot's tab, under theirs (desktop issue 1928).
       // A browser no window shows comes up as before.
-      if (opened && !(away && browser.shown(found.key))) reveal(found.contentsId, found.key)
+      // Nor with its chat off screen: nothing comes up over what the user went to (desktop issue 2007).
+      if (opened && !offScreen && !(elsewhere && browser.shown(found.key))) reveal(found.contentsId, found.key)
     },
     chatBrowser: contentsId => chats.get(contentsId)?.key ?? null,
     openLink(contentsId, url) {
@@ -1039,14 +1264,36 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       if (!BOT_METHODS.has(method)) return null
       // A vault fill's steps: the bot's come with its chat, the user's own with none.
       if (method === 'preview.act' && params.action === 'vault') return vault(host, params, id)
-      const found = browserFor(host, params.session_id)
+      // A step Hermes sends again after a reconnect is the one it sent before: it's done once, and answered with what that did.
+      const again = id ? steps.get(`${host}\u001f${id}`) : undefined
+      if (again) return again
+      const found = stepIn(host, params.session_id)
       if (!found) return null
+      const sessionId = String(params.session_id)
       if (method === 'preview.read') {
-        line.began(found.key, { host, sessionId: String(params.session_id) })
+        line.began(found.key, { host, sessionId })
         return read(found.key, params).finally(() => line.ended(found.key))
       }
-      if (method === 'preview.act' && String(params.action ?? '').trim().toLowerCase() === LOOK_ACTION) return lookInTurn({ ...found, host, sessionId: String(params.session_id) }, id)
-      return act({ ...found, host, sessionId: String(params.session_id) }, params, id)
+      if (String(params.action ?? '').trim().toLowerCase() === LOOK_ACTION) return lookInTurn({ ...found, host, sessionId }, id)
+      const did = act({ ...found, host, sessionId }, params, id)
+      if (id) {
+        steps.set(`${host}\u001f${id}`, did)
+        if (steps.size > MOST_STEPS) steps.delete(steps.keys().next().value as string)
+      }
+      return did
+    },
+    connected(host, open) {
+      if (open) down.delete(host)
+      else down.add(host)
+      for (const task of [...away.values()]) {
+        if (task.host !== host) continue
+        if (!open) lose(task)
+        else if (task.lost) {
+          clearTimeout(task.lost)
+          task.lost = undefined
+          void joinAgain(task)
+        }
+      }
     }
   }
 }

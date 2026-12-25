@@ -46,6 +46,8 @@ export interface SectionRailProps {
   onSettings: () => void
   /** A Conduit update is downloaded and waits for Restart to Update. */
   settingsDot?: boolean
+  /** What a bot is doing in its browser while its chat is off screen, when no chat here says so: Chats has a dot for it. */
+  browserLine?: string
   onChangeLayout: (next: RailLayout) => void
   /** Pages Hermes Desktop plugins put in the sidebar, shown under the sections. */
   pluginPages?: readonly PluginNavItem[]
@@ -88,6 +90,7 @@ export function SectionRail({
   onSelect,
   onSettings,
   settingsDot,
+  browserLine,
   onChangeLayout,
   pluginPages = [],
   activePluginPath = null,
@@ -171,6 +174,7 @@ export function SectionRail({
     if (section === 'pulse' && pulseUnseen) return t('Pulse, new cards')
     if (section === 'inbox' && inboxUnread) return t('Inbox, {count}', { count: inboxUnread })
     if (section === 'needs' && needsCount) return t('Needs you, {count}', { count: needsCount })
+    if (section === 'chats' && browserLine) return `${sectionTitle(section)}, ${browserLine}`
     return sectionTitle(section)
   }
 
@@ -223,12 +227,13 @@ export function SectionRail({
                 key={section}
                 section={section}
                 label={ariaLabelFor(section)}
-                title={sectionTitle(section)}
+                title={section === 'chats' && browserLine ? browserLine : sectionTitle(section)}
                 keys={shortcutForSection(section, pinned, mac)}
                 current={activeSection === section}
                 onSelect={() => onSelect(section)}
               >
                 <NavGlyph name={section} />
+                {section === 'chats' && browserLine ? <span className="rail-dot" aria-hidden="true" /> : null}
                 {section === 'pulse' && pulseUnseen > 0 && activeSection !== 'pulse' ? (
                   <span className="badge">{pulseUnseen > 99 ? '99+' : pulseUnseen}</span>
                 ) : null}

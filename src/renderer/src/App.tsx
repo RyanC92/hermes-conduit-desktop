@@ -85,8 +85,9 @@ import { Workbench } from './components/Workbench'
 import { CodeTerminalResume } from './components/CodeTerminalResume'
 import { BENCH_COLUMN, benchHold, benchPlace, chatBelongs, codeFolder, readBenchOpen, shownBenchWidth, writeBenchOpen } from './state/workbench'
 import { botPanelKey, readBotPanelTab, writeBotPanelTab } from './state/botPanelTab'
-import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
+import { BROWSER_COLUMN, askedDraft, browserBounds, readBrowserOpen, shownBrowserWidth, awayLine, useAwayBrowsers, useChatBrowser, writeBrowserOpen } from './state/sharedBrowser'
 import { SharedBrowserPanel } from './components/SharedBrowser'
+import { BrowserElsewhere } from './components/BrowserElsewhere'
 import { browserHeaderButton, useBrowserOpens } from './state/browserButton'
 import { FileLinks } from './components/Markdown'
 import { ReviewChatContext } from './components/ReviewChanges'
@@ -868,6 +869,7 @@ function Shell({
     olderRows,
     seekRow,
     liveSession,
+    shownSession,
     removeNote,
     compressing,
     react: reactTo
@@ -2091,8 +2093,9 @@ function Shell({
   const sendRef = useRef<((text: string) => Promise<unknown>) | null>(null)
   const chatBrowser = useChatBrowser({
     bot: dockedChat ? null : browserBot,
-    sessionId: chat.liveId ?? null,
+    sessionId: shownSession,
     liveSession,
+    open: chat.storedId ?? selected.id ? { storedId: (chat.storedId ?? selected.id)!, ...(selected.title ? { title: selected.title } : {}), ...(inBotChat ? { botChat: true } : {}) } : undefined,
     panelShown: browserShown,
     onReveal: () => openTabRef.current('browser'),
     onAsk: ask => {
@@ -2104,6 +2107,8 @@ function Shell({
     // An "allow" given after the bot stopped waiting goes to it as the user's message, the way they'd have typed it.
     onGoAhead: text => void sendRef.current?.(text)
   })
+  // A bot whose browser task goes on while its chat is off screen.
+  const awayBrowsers = useAwayBrowsers()
   const workDot = workHere ? workCount(work.snapshot) : null
   // The tabs show where there's more than one to pick between.
   const panelTabBar = shownTab && panelTabs.length > 1 ? <PanelTabs tabs={panelTabs} shown={shownTab} onPick={openTab} work={work.snapshot} paneTitles={paneTitles} /> : null
@@ -5026,6 +5031,7 @@ function Shell({
           needsCount={needsCount}
           onSelect={selectRailSection}
           onSettings={() => setSection('settings')}
+          browserLine={section !== 'chats' && awayBrowsers.length ? awayBrowsers.map(awayLine).join(' · ') : undefined}
           settingsDot={appUpdate?.phase === 'ready'}
           onChangeLayout={changeRailLayout}
           pluginPages={pluginPages}
@@ -5392,6 +5398,7 @@ function Shell({
                 ) : null}
               </div>
               <DockMotion chatKey={selected.id ?? 'new'}>
+                <BrowserElsewhere tasks={awayBrowsers} here={browserShown ? chatBrowser.key : null} />
                 <ControlDock liveId={chat.liveId} profile={selected.profile} connected={connected} pulse={controlPulse} />
                 <BackgroundWorkDock
                   agents={delegates.agents}

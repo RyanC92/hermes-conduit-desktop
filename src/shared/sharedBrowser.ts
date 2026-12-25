@@ -355,6 +355,13 @@ export interface BrowserClosed {
   matched: number
 }
 
+export const BROWSER_CLOSED_PATH = '/api/plugins/conduit_push/browser/closed'
+
+/** The plugin's body for what a bot's close did (`BrowserClosed`). */
+export function closedBody(closed: BrowserClosed): Record<string, unknown> {
+  return { session_id: closed.sessionId, url: closed.asked, closed: closed.closed, open: closed.open, open_total: closed.openTotal, matched: closed.matched }
+}
+
 /** What the user picked on a page to ask the bot about (the page menu's Ask). */
 export interface BrowserAsk {
   key: string
@@ -453,6 +460,26 @@ export interface BrowserChat {
   key: string | null
   /** The chat's plugin takes the user's marks with a message. */
   marks?: boolean
+  /** How the chat is opened again: its stored id, its title and whether it's the bot's Bot Chat. */
+  open?: BrowserChatRef
+}
+
+/** A chat as it's opened again: where a browser task whose chat is off screen leads back to. */
+export interface BrowserChatRef {
+  storedId: string
+  title?: string
+  botChat?: boolean
+}
+
+/**
+ * A bot's browser task that goes on while its chat is off screen (desktop issue 2007), as the window it was left in
+ * says so: at work, between two steps of it, paused by the user, held for their OK, or waiting for another bot that is
+ * using its browser.
+ */
+export interface BrowserAwayTask {
+  key: string
+  botName: string
+  state: 'working' | 'between' | 'paused' | 'asking' | 'waiting'
 }
 
 /** The shared browser, as a window's page reaches it. */
@@ -481,6 +508,11 @@ export interface SharedBrowserApi {
   /** The bot closed tabs, or named some and none closed: what happened, for the plugin to tell it. */
   onClosed(listener: (closed: BrowserClosed) => void): () => void
   noteChat(chat: BrowserChat): void
+  /** The browser tasks that go on with their chat off screen, left in this window, now and as they change (desktop issue 2007). */
+  away(): Promise<BrowserAwayTask[]>
+  onAway(listener: (tasks: BrowserAwayTask[]) => void): () => void
+  /** Opens the chat such a task is in, with the page the bot is using beside it. */
+  showAway(key: string): void
   /** The page on screen, with what's selected on it, for a message sent with it. */
   viewing(key: string): Promise<BrowserViewing | null>
   /**

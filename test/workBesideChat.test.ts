@@ -194,7 +194,7 @@ beforeEach(() => {
     dockedToPane: () => undefined,
     onChatWindows: () => () => undefined,
     openScreenWindow: () => undefined,
-    browser: { onState: () => () => undefined, state: async () => null }
+    browser: { onState: () => () => undefined, state: async () => null, away: async () => [], onAway: () => () => undefined }
   }
   chatState.running = false
   chatState.queue = []

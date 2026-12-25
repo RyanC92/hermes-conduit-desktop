@@ -1,6 +1,6 @@
 import { pendingInbox } from './listenPending'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { BrowserAsk, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
+import type { BrowserAsk, BrowserAwayTask, BrowserClosed, BrowserGoAhead, BrowserNote, BrowserState } from '../shared/sharedBrowser'
 import {
   IPC,
   type AppIconChoice,
@@ -350,6 +350,9 @@ const api: ConduitApi = {
     onReveal: listener => listen<string>(IPC.browserReveal, listener),
     onClosed: listener => listen<BrowserClosed>(IPC.browserClosed, listener),
     noteChat: chat => ipcRenderer.send(IPC.browserChat, chat),
+    away: () => ipcRenderer.invoke(IPC.browserAway),
+    onAway: listener => listen<BrowserAwayTask[]>(IPC.browserAway, listener),
+    showAway: key => ipcRenderer.send(IPC.browserShowAway, key),
     viewing: key => ipcRenderer.invoke(IPC.browserViewing, key),
     voice: ask => ipcRenderer.invoke(IPC.browserVoice, ask),
     clear: key => ipcRenderer.invoke(IPC.browserClear, key),

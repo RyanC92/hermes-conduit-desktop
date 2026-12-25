@@ -1008,6 +1008,8 @@ export const IPC = {
   browserVaultMenu: 'conduit:browser-vault-menu',
   browserZoomMenu: 'conduit:browser-zoom-menu',
   browserNote: 'conduit:browser-note',
+  browserAway: 'conduit:browser-away',
+  browserShowAway: 'conduit:browser-show-away',
   screenWindows: 'conduit:screen-windows',
   screenWindowsChanged: 'conduit:screen-windows-changed',
   noteScreenViewer: 'conduit:note-screen-viewer',

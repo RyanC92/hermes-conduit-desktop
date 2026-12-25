@@ -15,7 +15,7 @@
  * asked to use it with nothing open said it had no browser tools until a
  * page went with a message (Hermes defers them, so they aren't in its list).
  */
-import { marksNamed, type BrowserClosed, type BrowserViewing } from '../../../shared/sharedBrowser'
+import { BROWSER_CLOSED_PATH, closedBody, marksNamed, type BrowserClosed, type BrowserViewing } from '../../../shared/sharedBrowser'
 import { gateway, GatewayError, shownHostHttp } from '../gateway'
 import { STATUS_PATH, askAgainMs, onPluginStatusRead, pluginStatus } from './plugin'
 
@@ -382,13 +382,7 @@ async function withTurnSurface(
   return send
 }
 
-export const BROWSER_CLOSED_PATH = '/api/plugins/conduit_push/browser/closed'
 export const BROWSER_CLOSED_CAPABILITY = 'browser-closed'
-
-/** The plugin's body for what a bot's close did (`BrowserClosed`). */
-export function closedBody(closed: BrowserClosed): Record<string, unknown> {
-  return { session_id: closed.sessionId, url: closed.asked, closed: closed.closed, open: closed.open, open_total: closed.openTotal, matched: closed.matched }
-}
 
 /**
  * Tells the plugin what a bot's close of a tab did. Hermes sends the close as an event and answers the bot

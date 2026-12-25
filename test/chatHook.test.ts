@@ -94,6 +94,37 @@ const mount: typeof renderHook = (hook, props) => {
 }
 const emit = (event: Event) => act(() => listeners.forEach(l => l(event)))
 
+describe('the session a chat on screen is known by (desktop issue 2007)', () => {
+  it('is never the last chat’s while the page already names the next bot', async () => {
+    const drawn: string[] = []
+    const seen = (props: Props) => {
+      const chat = chatInApp(props)
+      drawn.push(`${props.profile} ${props.storedId}: ${chat.shownSession}`)
+      return chat
+    }
+    const hook = mount(seen, { storedId: 'a', connected: true, profile: 'furina' })
+    await settle()
+    expect(hook.result().shownSession).toBe('live-a')
+    hook.rerender({ storedId: 'b', connected: true, profile: 'raiden' })
+    await settle()
+    expect(hook.result().shownSession).toBe('live-b')
+    hook.rerender({ storedId: null, connected: true, profile: 'herta' })
+    await settle()
+    expect(hook.result().shownSession).toBeNull()
+    expect([...new Set(drawn)]).toEqual(['furina a: null', 'furina a: live-a', 'raiden b: null', 'raiden b: live-b', 'herta null: null'])
+  })
+
+  it('stays a chat’s own as its first message makes it', async () => {
+    const hook = mount(chatInApp, { storedId: null, connected: true, profile: 'furina' })
+    await settle()
+    await act(async () => void (await hook.result().send('hello', [])))
+    await settle()
+    expect(hook.result().shownSession).toBe('live-new')
+    hook.rerender({ storedId: 'new', connected: true, profile: 'furina' })
+    expect(hook.result().shownSession).toBe('live-new')
+  })
+})
+
 describe('tapbacks after a reset or compression', () => {
   const open = async () => {
     resumes.a = { messages: [

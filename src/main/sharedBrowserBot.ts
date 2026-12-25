@@ -8,7 +8,8 @@
  * upstream/test_shared_browser.py checks each shape against a real gateway).
  *
  * Only a chat a window here shows is answered, with the browser of that
- * chat's bot. Kept free of Electron so the rules are tested on their own.
+ * chat's bot, and one that left the screen in the middle of its browser task
+ * until that turn ends (desktop issue 2007). Kept free of Electron so the rules are tested on their own.
  */
 
 import { botAddress } from '../shared/sharedBrowser'
@@ -29,6 +30,20 @@ export const PAUSED = 'The user paused you in the shared browser. Wait for them:
 export const NOT_ON_SCREEN =
   'The shared browser isn’t on screen in Conduit right now (its panel is closed, or something is open over it), so nothing was done. You act in it only where the user can watch: ask them to open the Browser panel beside this chat, then try again.'
 export const USER_BUSY = 'The user is using the page themselves right now, so nothing was done. Their input comes first: wait for them, then look at the page again (elements) before acting.'
+
+/** Said to a bot whose chat is off screen while another bot uses its own browser: one at a time (desktop issue 2007). */
+export const OTHER_BOT_BROWSING =
+  'Another bot is using its browser right now, so nothing was done. Your tab is as you left it. Try again in a moment; if it is still busy then, carry on with what doesn’t need the browser and come back to it.'
+
+/** Said to a bot whose page, out of view, asked something of the user: nothing opens over the chat they are in (desktop issue 2007). */
+export function turnedDownNote(what: ReadonlySet<'box' | 'download' | 'picker'>): string {
+  const said = [
+    ...(what.has('box') ? ['put up an alert or a question, which was answered as Cancel'] : []),
+    ...(what.has('download') ? ['started a download, which was not saved'] : []),
+    ...(what.has('picker') ? ['opened a file picker, which was closed (the upload action takes your own files)'] : [])
+  ]
+  return said.length ? `The page ${said.join(', and ')}: the user is in another chat, and nothing opens over it. If you need it, ask them to open this chat, then do it again.` : ''
+}
 
 /** How long the working line stays after a step no chat's turn is behind (the user's own fill), so it doesn't flicker between two. */
 export const WORKING_LINGERS_MS = 2500
@@ -119,6 +134,16 @@ export class WorkingLine {
     const held = this.turns.has(key)
     this.event(host, { type: 'session.interrupted', session_id: sessionId })
     if (!held && !this.running.has(key) && !this.lingering.has(key)) this.release(key)
+  }
+
+  /** Whether that chat's turn has used the browser and isn't over. */
+  uses(host: string, sessionId: string, key: string): boolean {
+    return this.turns.get(key)?.has(turnKey(host, sessionId)) === true
+  }
+
+  /** Whether a browser other than this one is in use now: a step running, or one just over. */
+  busyElsewhere(key: string): boolean {
+    return [...this.running.keys(), ...this.lingering.keys()].some(other => other !== key)
   }
 
   /** The line goes off for a pause between steps; the turn's chats stay. */

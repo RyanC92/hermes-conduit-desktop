@@ -2590,6 +2590,11 @@ export function useChat(storedId: string | null, profile: string | undefined, se
      */
     chatOpening: connected && !!storedId && storedId !== created.current && (loading || openedFor.current !== `${storedId}\n${profile ?? ''}\n${connected}`),
     liveSession,
+    /**
+     * The live session of the chat asked for. In the render that moves to another chat `chat` is still the last one's,
+     * whose session would be taken for the next bot's (its browser, desktop issue 2007): none until the open has begun.
+     */
+    shownSession: (storedId && storedId === created.current) || openedFor.current === `${storedId ?? ''}\n${profile ?? ''}\n${connected}` ? chat.liveId : null,
     removeNote,
     /** The chat compresses now (compress.ts): the composer says so, and Compress Now waits. */
     compressing,
